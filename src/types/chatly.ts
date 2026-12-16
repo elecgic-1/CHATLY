@@ -1,0 +1,173 @@
+import type { Timestamp } from 'firebase/firestore';
+
+export type ThemeMode = 'light' | 'dark' | 'system';
+export type PrivacyScope = 'everyone' | 'contacts' | 'nobody';
+
+export interface UserSettings {
+  theme: ThemeMode;
+  messageNotifications: boolean;
+  groupNotifications: boolean;
+  soundEnabled: boolean;
+  pushNotifications: boolean;
+}
+
+export interface UserPublicProfile {
+  uid: string;
+  displayName: string;
+  displayNameLowercase: string;
+  username: string;
+  usernameLowercase: string;
+  avatar?: string;
+  bio?: string;
+  isOnline: boolean;
+  lastSeen?: Timestamp | null;
+  privacyOnlineStatus?: PrivacyScope;
+  privacyLastSeen?: PrivacyScope;
+  privacyReadReceipts?: boolean;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export interface UserPrivateInfo {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  provider: 'password' | 'google.com';
+  settings: UserSettings;
+  fcmTokens?: string[];
+  updatedAt: Timestamp;
+}
+
+export interface BlockedUserRecord {
+  targetUid: string;
+  blockedBy: string;
+  displayName?: string;
+  username?: string;
+  createdAt: Timestamp;
+}
+
+export interface DeviceSessionRecord {
+  sessionId: string;
+  uid: string;
+  deviceLabel: string;
+  revoked: boolean;
+  lastActiveAt: Timestamp;
+  createdAt: Timestamp;
+}
+
+export interface Conversation {
+  id: string;
+  type: 'direct' | 'group';
+  directKey?: string;
+  participants: string[];
+  adminIds: string[];
+  groupName?: string;
+  groupAvatar?: string;
+  createdBy: string;
+  lastMessageText?: string;
+  lastMessageType?: string;
+  lastMessageSenderId?: string;
+  lastMessageAt?: Timestamp | null;
+  pinnedMessageId?: string;
+  pinnedMessageText?: string;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export interface ConversationMember {
+  uid: string;
+  role: 'admin' | 'member';
+  muted: boolean;
+  unreadCount: number;
+  lastReadAt?: Timestamp | null;
+  joinedAt: Timestamp;
+}
+
+export interface MessageAttachment {
+  url: string;
+  name: string;
+  size: number;
+  mimeType: string;
+  storagePath: string;
+  kind: 'image' | 'video' | 'file';
+}
+
+export interface MessageReplyPreview {
+  messageId: string;
+  senderId: string;
+  senderName: string;
+  content: string;
+  type: string;
+}
+
+export type MessageType = 'text' | 'image' | 'video' | 'file' | 'system' | 'call';
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName?: string;
+  content: string;
+  type: MessageType;
+  attachments?: MessageAttachment[];
+  replyTo?: MessageReplyPreview;
+  reactions?: Record<string, string[]>;
+  readBy: string[];
+  deliveredTo: string[];
+  deletedFor?: string[];
+  unsent: boolean;
+  forwarded?: boolean;
+  editedAt?: Timestamp | null;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+  // Client-only optimistic flag
+  pending?: boolean;
+}
+
+export interface TypingState {
+  uid: string;
+  displayName: string;
+  isTyping: boolean;
+  updatedAt: Timestamp;
+}
+
+export type NotificationType = 'message' | 'group_invite' | 'group_added' | 'incoming_call' | 'system';
+
+export interface AppNotification {
+  id: string;
+  userId: string;
+  senderId: string;
+  type: NotificationType;
+  title: string;
+  content: string;
+  conversationId?: string;
+  isRead: boolean;
+  createdAt: Timestamp;
+}
+
+export type CallType = 'voice' | 'video';
+export type CallStatus = 'ringing' | 'accepted' | 'rejected' | 'ended' | 'missed';
+
+export interface CallSession {
+  id: string;
+  conversationId: string;
+  callerId: string;
+  callerName?: string;
+  callerAvatar?: string;
+  calleeId: string;
+  participantIds: string[];
+  callType: CallType;
+  status: CallStatus;
+  offer?: { type: string; sdp: string };
+  answer?: { type: string; sdp: string };
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export interface PendingRegistrationData {
+  displayName: string;
+  email: string;
+  username: string;
+  password: string;
+  maskedEmail: string;
+}

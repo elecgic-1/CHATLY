@@ -1,0 +1,6 @@
+{
+  "name": "CHATLY",
+  "description": "Connect. Chat. Together. Real-time messaging platform with private chats, groups, media sharing, and WebRTC voice & video calls.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

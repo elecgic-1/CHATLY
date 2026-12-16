@@ -1,0 +1,338 @@
+import React, { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, Camera, CheckCircle2, AlertCircle, Loader2, Calendar, Mail } from 'lucide-react';
+import { Avatar } from '../../components/common/Avatar';
+import { ChatlyLogo } from '../../components/common/ChatlyLogo';
+import { useAuth } from '../../contexts/AuthContext';
+import { useToast } from '../../contexts/ToastContext';
+import { uploadUserAvatar } from '../../services/storage/storageService';
+import { isUsernameAvailable, updateUserProfile } from '../../services/users/userService';
+import { changeCurrentPassword } from '../../services/auth/authService';
+import {
+  evaluatePasswordStrength,
+  formatLastSeen,
+  LIMITS,
+  validateDisplayName,
+  validateUsername,
+} from '../../utils/validation';
+
+export default function ProfilePage() {
+  const { profile, privateInfo } = useAuth();
+  const { showToast } = useToast();
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [displayName, setDisplayName] = useState(profile?.displayName || '');
+  const [username, setUsername] = useState(profile?.username || '');
+  const [bio, setBio] = useState(profile?.bio || '');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!profile) return null;
+
+  const isPasswordProvider = privateInfo?.provider === 'password';
+  const strength = evaluatePasswordStrength(newPassword);
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAvatar(true);
+    try {
+      const url = await uploadUserAvatar(profile.uid, file);
+      await updateUserProfile({
+        uid: profile.uid,
+        currentUsername: profile.username,
+        avatar: url,
+      });
+      showToast('Avatar updated', 'success');
+    } catch (err: unknown) {
+      showToast('Upload failed', 'error', (err as Error).message);
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleProfileSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    const nameErr = validateDisplayName(displayName);
+    if (nameErr) {
+      setError(nameErr);
+      return;
+    }
+    const userErr = validateUsername(username);
+    if (userErr) {
+      setError(userErr);
+      return;
+    }
+
+    setSavingProfile(true);
+    try {
+      if (username.trim().toLowerCase() !== profile.usernameLowercase) {
+        const available = await isUsernameAvailable(username);
+        if (!available) {
+          setError('That username is already taken.');
+          setSavingProfile(false);
+          return;
+        }
+      }
+
+      await updateUserProfile({
+        uid: profile.uid,
+        currentUsername: profile.username,
+        displayName: displayName.trim(),
+        username: username.trim(),
+        bio: bio.trim(),
+      });
+      showToast('Profile saved', 'success');
+    } catch (err: unknown) {
+      setError((err as Error).message || 'Could not update profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (!strength.valid) {
+      setError('New password must be at least 8 characters with uppercase, lowercase, and a number.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError('New passwords do not match.');
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      await changeCurrentPassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      showToast('Password changed', 'success');
+    } catch (err: unknown) {
+      setError((err as Error).message || 'Could not change password. Check your current password.');
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A] text-slate-900 dark:text-slate-100">
+      <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
+          <Link
+            to="/chat"
+            className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Messages
+          </Link>
+          <ChatlyLogo size="sm" />
+        </div>
+      </header>
+
+      <main className="max-w-4xl mx-auto px-6 py-8 space-y-8">
+        {/* Profile Header Card */}
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 flex flex-col sm:flex-row items-center sm:items-start gap-6">
+          <div className="relative">
+            <Avatar
+              src={profile.avatar}
+              name={profile.displayName}
+              size="xl"
+              isOnline={profile.isOnline}
+              showPresence
+            />
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={handleAvatarUpload}
+            />
+            <button
+              type="button"
+              disabled={uploadingAvatar}
+              onClick={() => avatarInputRef.current?.click()}
+              title="Change avatar"
+              className="absolute bottom-0 right-0 p-2 rounded-full bg-[#2563EB] hover:bg-blue-700 text-white shadow-md transition-colors cursor-pointer"
+            >
+              {uploadingAvatar ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Camera className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+
+          <div className="flex-1 text-center sm:text-left">
+            <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+              {profile.displayName}
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">@{profile.username}</p>
+
+            <div className="mt-4 flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs text-slate-600 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                {profile.isOnline ? 'Online' : formatLastSeen(profile.lastSeen)}
+              </span>
+              {privateInfo?.email && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-slate-400" />
+                  {privateInfo.email} (Only visible to you)
+                </span>
+              )}
+              {profile.createdAt?.toDate && (
+                <span className="inline-flex items-center gap-1.5 tabular-nums">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  Joined {profile.createdAt.toDate().toLocaleDateString()}
+                </span>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {error && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-4 text-sm text-rose-700 dark:text-rose-300">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Edit Profile Form */}
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8">
+          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white mb-5">
+            Profile Information
+          </h2>
+          <form onSubmit={handleProfileSave} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Display Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={LIMITS.DISPLAY_NAME_MAX}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Username
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm">
+                    @
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={LIMITS.USERNAME_MAX}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Bio</label>
+                <span className="text-xs text-slate-400 tabular-nums">
+                  {bio.length}/{LIMITS.BIO_MAX}
+                </span>
+              </div>
+              <textarea
+                rows={3}
+                maxLength={LIMITS.BIO_MAX}
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder="Tell people a bit about yourself..."
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {savingProfile ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        {/* Change Password */}
+        {isPasswordProvider && (
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8">
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white mb-5">
+              Change Password
+            </h2>
+            <form onSubmit={handlePasswordChange} className="space-y-4 max-w-md">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Current Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  New Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+                {newPassword && (
+                  <p className="mt-1 text-xs text-slate-500">Strength: {strength.label}</p>
+                )}
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Confirm New Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingPassword}
+                className="px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-60 cursor-pointer"
+              >
+                {savingPassword ? 'Updating...' : 'Update Password'}
+              </button>
+            </form>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}

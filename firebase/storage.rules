@@ -1,0 +1,55 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAllowedImage() {
+      return request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+        && request.resource.size <= 10 * 1024 * 1024;
+    }
+
+    function isAllowedAttachment() {
+      return (
+        request.resource.contentType in [
+          'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+          'video/mp4', 'video/webm', 'video/quicktime',
+          'application/pdf',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'application/msword', 'application/vnd.ms-excel',
+          'text/plain', 'application/zip'
+        ]
+      ) && (
+        (request.resource.contentType.matches('video/.*') && request.resource.size <= 50 * 1024 * 1024)
+        || (!request.resource.contentType.matches('video/.*') && request.resource.size <= 20 * 1024 * 1024)
+      );
+    }
+
+    // User profile avatars
+    match /avatars/{uid}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == uid && isAllowedImage();
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Group avatars (scoped by group conversation id)
+    match /groups/{conversationId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && isAllowedImage();
+      allow delete: if isSignedIn();
+    }
+
+    // Conversation media & document attachments
+    match /conversations/{conversationId}/{senderUid}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == senderUid && isAllowedAttachment();
+      allow delete: if isSignedIn() && request.auth.uid == senderUid;
+    }
+  }
+}

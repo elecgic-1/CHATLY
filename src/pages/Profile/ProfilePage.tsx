@@ -17,7 +17,7 @@ import {
 } from '../../utils/validation';
 
 export default function ProfilePage() {
-  const { profile, privateInfo } = useAuth();
+  const { firebaseUser, profile, privateInfo } = useAuth();
   const { showToast } = useToast();
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -35,7 +35,9 @@ export default function ProfilePage() {
 
   if (!profile) return null;
 
-  const isPasswordProvider = privateInfo?.provider === 'password';
+  const isPasswordProvider =
+    privateInfo?.provider === 'password' ||
+    Boolean(firebaseUser?.providerData.some((p) => p.providerId === 'password'));
   const strength = evaluatePasswordStrength(newPassword);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {

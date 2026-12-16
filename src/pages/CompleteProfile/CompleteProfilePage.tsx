@@ -1,13 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { Avatar } from '../../components/common/Avatar';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
-import { createCompleteUserProfile, isUsernameAvailable } from '../../services/users/userService';
-import { validateDisplayName, validateUsername } from '../../utils/validation';
-import { logoutCurrentUser } from '../../services/auth/authService';
+import { isUsernameAvailable } from '../../services/users/userService';
+import {
+  evaluatePasswordStrength,
+  validateDisplayName,
+  validateUsername,
+} from '../../utils/validation';
+import { completeGoogleUserSetup, logoutCurrentUser } from '../../services/auth/authService';
 
 export default function CompleteProfilePage() {
   const navigate = useNavigate();
@@ -16,10 +20,18 @@ export default function CompleteProfilePage() {
 
   const [displayName, setDisplayName] = useState(firebaseUser?.displayName || '');
   const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+
   const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
   const [usernameMsg, setUsernameMsg] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const strength = evaluatePasswordStrength(password);
+  const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword;
 
   useEffect(() => {
     if (!firebaseUser) {
@@ -73,9 +85,20 @@ export default function CompleteProfilePage() {
       setError(nameErr);
       return;
     }
+
     const userErr = validateUsername(username);
     if (userErr) {
       setError(userErr);
+      return;
+    }
+
+    if (!strength.valid) {
+      setError('Password must be at least 8 characters with uppercase, lowercase, and a number.');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setError('Confirm password does not match.');
       return;
     }
 
@@ -85,21 +108,18 @@ export default function CompleteProfilePage() {
       if (!available) {
         setUsernameStatus('taken');
         setUsernameMsg('This username is already taken.');
+        setError('Please choose a different username.');
         setSaving(false);
         return;
       }
 
-      await createCompleteUserProfile({
-        uid: firebaseUser.uid,
+      await completeGoogleUserSetup({
         displayName: displayName.trim(),
         username: username.trim(),
-        email: firebaseUser.email || '',
-        emailVerified: Boolean(firebaseUser.emailVerified),
-        provider: 'google.com',
-        avatar: firebaseUser.photoURL || undefined,
+        password,
       });
 
-      showToast('Welcome to CHATLY!', 'success', 'Your profile setup is complete.');
+      showToast('Welcome to CHATLY!', 'success', 'Your profile and password setup is complete.');
       navigate('/chat', { replace: true });
     } catch (err: unknown) {
       setError((err as Error).message || 'Could not complete profile setup.');
@@ -116,7 +136,7 @@ export default function CompleteProfilePage() {
           <button
             type="button"
             onClick={() => logoutCurrentUser()}
-            className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white"
+            className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
           >
             Switch account
           </button>
@@ -136,7 +156,7 @@ export default function CompleteProfilePage() {
           </div>
 
           <p className="text-sm text-slate-600 dark:text-slate-400 mb-6">
-            Choose a unique CHATLY username so friends can find and message you.
+            Set your Display Name, unique CHATLY Username, and Password so you can also sign in with your username anytime.
           </p>
 
           {error && (
@@ -146,7 +166,8 @@ export default function CompleteProfilePage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            {/* 1. Display Name */}
             <div>
               <label
                 htmlFor="cp-displayName"
@@ -161,10 +182,12 @@ export default function CompleteProfilePage() {
                 maxLength={60}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                placeholder="Alex Rivera"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
               />
             </div>
 
+            {/* 2. Username */}
             <div>
               <label
                 htmlFor="cp-username"
@@ -184,7 +207,7 @@ export default function CompleteProfilePage() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
                   placeholder="your_username"
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-9 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-9 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                 />
                 {usernameStatus === 'checking' && (
                   <Loader2 className="w-4 h-4 animate-spin text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
@@ -205,6 +228,95 @@ export default function CompleteProfilePage() {
                   }`}
                 >
                   {usernameMsg}
+                </p>
+              )}
+            </div>
+
+            {/* 3. Password */}
+            <div>
+              <label
+                htmlFor="cp-password"
+                className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  id="cp-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 pr-10 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {password.length > 0 && (
+                <div className="mt-2 space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    {[0, 1, 2, 3].map((step) => (
+                      <div
+                        key={step}
+                        className={`h-1.5 flex-1 rounded-full transition-colors ${
+                          step <= strength.score
+                            ? strength.score <= 1
+                              ? 'bg-rose-500'
+                              : strength.score === 2
+                                ? 'bg-amber-500'
+                                : 'bg-emerald-500'
+                            : 'bg-slate-200 dark:bg-slate-800'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                    <span>Strength: {strength.label}</span>
+                    <span>8+ chars, upper, lower, number</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 4. Confirm Password */}
+            <div>
+              <label
+                htmlFor="cp-confirm"
+                className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                Confirm Password
+              </label>
+              <div className="relative">
+                <input
+                  id="cp-confirm"
+                  type={showConfirm ? 'text' : 'password'}
+                  required
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter your password"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 pr-10 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirm((prev) => !prev)}
+                  aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {confirmPassword.length > 0 && !passwordsMatch && (
+                <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                  Passwords do not match.
                 </p>
               )}
             </div>

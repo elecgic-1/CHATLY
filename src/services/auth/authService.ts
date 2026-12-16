@@ -8,6 +8,8 @@ import {
   verifyPasswordResetCode,
   updateProfile,
   updatePassword,
+  linkWithCredential,
+  reauthenticateWithPopup,
   EmailAuthProvider,
   reauthenticateWithCredential,
   setPersistence,
@@ -15,7 +17,7 @@ import {
   browserSessionPersistence,
   fetchSignInMethodsForEmail,
 } from 'firebase/auth';
-import { auth, googleProvider } from '../firebase/config';
+import { auth, firebaseConfig, googleProvider } from '../firebase/config';
 import {
   createCompleteUserProfile,
   getUserPublicProfile,
@@ -153,11 +155,84 @@ export async function signInWithGoogleAccount(): Promise<{
         `An account already exists with ${fbErr.customData.email} using ${methods.join(', ') || 'password'}. Sign in with your username and password first to keep your account secure.`
       );
     }
+    if (fbErr.code === 'auth/unauthorized-domain') {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      throw new Error(
+        `Domain "${host}" is not authorized in Firebase Authentication yet. Add "${host}" in Firebase Console (Project: ${firebaseConfig.projectId || 'your-project'}) → Authentication → Settings → Authorized domains.`
+      );
+    }
+    if (fbErr.code === 'auth/popup-blocked') {
+      throw new Error('The Google sign-in popup was blocked by your browser. Please allow popups for this site and try again.');
+    }
+    if (fbErr.code === 'auth/operation-not-allowed') {
+      throw new Error('Google sign-in is not enabled in Firebase Console. Enable Authentication → Sign-in method → Google.');
+    }
     if (fbErr.code === 'auth/popup-closed-by-user') {
       throw new Error('Google sign-in window was closed before completing.');
     }
     throw err;
   }
+}
+
+export async function completeGoogleUserSetup(params: {
+  displayName: string;
+  username: string;
+  password: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('Your Google session expired. Please sign in with Google again.');
+  }
+
+  const hasPasswordProvider = user.providerData.some((p) => p.providerId === 'password');
+  const credential = EmailAuthProvider.credential(user.email, params.password);
+
+  const attachOrUpdatePassword = async () => {
+    if (hasPasswordProvider) {
+      await updatePassword(user, params.password);
+      return;
+    }
+    try {
+      await linkWithCredential(user, credential);
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/provider-already-linked') {
+        await updatePassword(user, params.password);
+        return;
+      }
+      throw err;
+    }
+  };
+
+  try {
+    await attachOrUpdatePassword();
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'auth/requires-recent-login') {
+      await reauthenticateWithPopup(user, googleProvider);
+      await attachOrUpdatePassword();
+    } else if (code === 'auth/operation-not-allowed') {
+      throw new Error(
+        'Email/Password sign-in is not enabled in Firebase Console yet. Enable Authentication → Sign-in method → Email/Password so Google accounts can also set a password.'
+      );
+    } else {
+      throw err;
+    }
+  }
+
+  await updateProfile(user, {
+    displayName: params.displayName.trim(),
+  });
+
+  await createCompleteUserProfile({
+    uid: user.uid,
+    displayName: params.displayName.trim(),
+    username: params.username.trim(),
+    email: user.email,
+    emailVerified: Boolean(user.emailVerified),
+    provider: 'google.com',
+    avatar: user.photoURL || undefined,
+  });
 }
 
 export async function sendForgotPasswordEmail(email: string): Promise<void> {

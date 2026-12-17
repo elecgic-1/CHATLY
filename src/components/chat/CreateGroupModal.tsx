@@ -37,6 +37,8 @@ export function CreateGroupModal({
       try {
         const users = await searchUsers(queryText, currentUid);
         if (!cancelled) setDirectory(users);
+      } catch {
+        if (!cancelled) setDirectory([]);
       } finally {
         if (!cancelled) setLoadingUsers(false);
       }

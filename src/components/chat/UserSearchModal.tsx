@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Search, MessageSquare, X, Loader2, UserSearch } from 'lucide-react';
+import { Search, MessageSquare, X, Loader2, UserSearch, AlertCircle } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { searchUsers } from '../../services/users/userService';
 import type { UserPublicProfile } from '../../types/chatly';
 
 interface UserSearchPanelProps {
   currentUid: string;
+  initialQuery?: string;
   onStartChat: (user: UserPublicProfile) => Promise<void>;
   onClose?: () => void;
   embedded?: boolean;
@@ -13,30 +14,54 @@ interface UserSearchPanelProps {
 
 export function UserSearchPanel({
   currentUid,
+  initialQuery = '',
   onStartChat,
   onClose,
   embedded = false,
 }: UserSearchPanelProps) {
-  const [queryText, setQueryText] = useState('');
+  const [queryText, setQueryText] = useState(initialQuery);
   const [results, setResults] = useState<UserPublicProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [searchError, setSearchError] = useState('');
   const [startingUid, setStartingUid] = useState<string | null>(null);
+
+  useEffect(() => {
+    setQueryText(initialQuery);
+  }, [initialQuery]);
+
+  useEffect(() => {
+    if (!onClose || embedded) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [onClose, embedded]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setSearchError('');
     const timer = window.setTimeout(async () => {
       try {
         const users = await searchUsers(queryText, currentUid);
         if (!cancelled) {
           setResults(users);
         }
-      } catch {
-        if (!cancelled) setResults([]);
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setResults([]);
+          const rawMsg = (err as Error)?.message || 'Unable to load people right now.';
+          setSearchError(
+            rawMsg.startsWith('{')
+              ? 'Could not search directory due to permissions or connection. Please refresh and try again.'
+              : rawMsg
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
-    }, 250);
+    }, 180);
 
     return () => {
       cancelled = true;
@@ -53,6 +78,8 @@ export function UserSearchPanel({
     }
   };
 
+  const trimmedQuery = queryText.trim();
+
   const content = (
     <div className="flex flex-col h-full">
       <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
@@ -67,7 +94,7 @@ export function UserSearchPanel({
             type="button"
             onClick={onClose}
             aria-label="Close user search"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -82,10 +109,25 @@ export function UserSearchPanel({
             autoFocus
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
-            placeholder="Search by username or display name..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+            placeholder="Type a few letters of a name or @username..."
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-9 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
           />
+          {queryText && (
+            <button
+              type="button"
+              onClick={() => setQueryText('')}
+              aria-label="Clear search"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          {trimmedQuery
+            ? `Showing matching people (${results.length})`
+            : 'Type a few letters to filter, or pick someone from the list below.'}
+        </p>
       </div>
 
       <div className="flex-1 overflow-y-auto p-3 space-y-1.5 max-h-[420px]">
@@ -94,9 +136,16 @@ export function UserSearchPanel({
             <Loader2 className="w-4 h-4 animate-spin" />
             Searching directory...
           </div>
+        ) : searchError ? (
+          <div className="m-2 flex items-start gap-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-3.5 text-sm text-rose-700 dark:text-rose-300">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{searchError}</span>
+          </div>
         ) : results.length === 0 ? (
-          <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-            No users found matching &ldquo;{queryText}&rdquo;.
+          <div className="py-10 px-4 text-center text-sm text-slate-500 dark:text-slate-400">
+            {trimmedQuery
+              ? `No users found matching "${trimmedQuery}".`
+              : 'No other users have completed their CHATLY profile yet.'}
           </div>
         ) : (
           results.map((user) => {
@@ -154,8 +203,12 @@ export function UserSearchPanel({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
+      onClick={onClose}
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden">
+      <div
+        className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {content}
       </div>
     </div>

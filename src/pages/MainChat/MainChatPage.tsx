@@ -62,6 +62,7 @@ export default function MainChatPage() {
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [showSearchInChat, setShowSearchInChat] = useState(false);
   const [showNewMessageModal, setShowNewMessageModal] = useState(false);
+  const [newMessageInitialQuery, setNewMessageInitialQuery] = useState('');
   const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
   const [forwardingMessage, setForwardingMessage] = useState<ChatMessage | null>(null);
   const [lightboxMedia, setLightboxMedia] = useState<{ url: string; title?: string } | null>(null);
@@ -253,7 +254,10 @@ export default function MainChatPage() {
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
           onSelectConversation={(id) => navigate(`/chat/${id}`)}
-          onOpenNewMessage={() => setShowNewMessageModal(true)}
+          onOpenNewMessage={(initialQuery) => {
+            setNewMessageInitialQuery(initialQuery || '');
+            setShowNewMessageModal(true);
+          }}
           onOpenCreateGroup={() => setShowCreateGroupModal(true)}
         />
       </div>
@@ -314,7 +318,10 @@ export default function MainChatPage() {
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => setShowNewMessageModal(true)}
+                onClick={() => {
+                  setNewMessageInitialQuery('');
+                  setShowNewMessageModal(true);
+                }}
                 className="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold transition-colors cursor-pointer"
               >
                 New Message
@@ -379,6 +386,7 @@ export default function MainChatPage() {
       {showNewMessageModal && (
         <UserSearchPanel
           currentUid={profile.uid}
+          initialQuery={newMessageInitialQuery}
           onStartChat={handleStartDirectChat}
           onClose={() => setShowNewMessageModal(false)}
         />

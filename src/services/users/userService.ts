@@ -8,7 +8,6 @@ import {
   collection,
   query,
   where,
-  orderBy,
   limit,
   writeBatch,
   serverTimestamp,
@@ -271,47 +270,113 @@ export async function updateUserSettings(uid: string, settings: UserSettings): P
   }
 }
 
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .trim();
+}
+
 export async function searchUsers(searchTerm: string, currentUid: string): Promise<UserPublicProfile[]> {
-  const qLower = searchTerm.trim().toLowerCase().replace(/^@/, '');
+  const rawQuery = searchTerm.trim().replace(/^@+/, '');
+  const qLower = rawQuery.toLowerCase();
+  const qNorm = normalizeSearchText(rawQuery);
   const path = 'users';
+
   try {
-    if (!qLower) {
-      const snap = await getDocs(
-        query(collection(db, 'users'), orderBy('usernameLowercase'), limit(20))
-      );
-      return snap.docs
-        .map((d) => d.data() as UserPublicProfile)
-        .filter((u) => u.uid !== currentUid);
-    }
-
-    const endBound = qLower + '\uf8ff';
-    const [byUsername, byDisplayName] = await Promise.all([
-      getDocs(
-        query(
-          collection(db, 'users'),
-          where('usernameLowercase', '>=', qLower),
-          where('usernameLowercase', '<=', endBound),
-          limit(15)
-        )
-      ),
-      getDocs(
-        query(
-          collection(db, 'users'),
-          where('displayNameLowercase', '>=', qLower),
-          where('displayNameLowercase', '<=', endBound),
-          limit(15)
-        )
-      ),
-    ]);
-
+    // Query without orderBy/where so it never fails on missing Enterprise single-field indexes
+    const baseSnap = await getDocs(query(collection(db, 'users'), limit(150)));
     const merged = new Map<string, UserPublicProfile>();
-    for (const d of [...byUsername.docs, ...byDisplayName.docs]) {
+    for (const d of baseSnap.docs) {
       const user = d.data() as UserPublicProfile;
-      if (user.uid !== currentUid) {
+      if (user?.uid && user.uid !== currentUid) {
         merged.set(user.uid, user);
       }
     }
-    return Array.from(merged.values());
+
+    // Optional prefix queries when directory exceeds 150 users (non-blocking if index unavailable)
+    if (qLower && baseSnap.docs.length >= 150) {
+      const endBound = qLower + '\uf8ff';
+      const extra = await Promise.allSettled([
+        getDocs(
+          query(
+            collection(db, 'users'),
+            where('usernameLowercase', '>=', qLower),
+            where('usernameLowercase', '<=', endBound),
+            limit(20)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'users'),
+            where('displayNameLowercase', '>=', qLower),
+            where('displayNameLowercase', '<=', endBound),
+            limit(20)
+          )
+        ),
+      ]);
+      for (const res of extra) {
+        if (res.status === 'fulfilled') {
+          for (const d of res.value.docs) {
+            const user = d.data() as UserPublicProfile;
+            if (user?.uid && user.uid !== currentUid) {
+              merged.set(user.uid, user);
+            }
+          }
+        }
+      }
+    }
+
+    const candidates = Array.from(merged.values());
+
+    if (!qLower) {
+      return candidates
+        .sort((a, b) => (a.displayName || a.username).localeCompare(b.displayName || b.username))
+        .slice(0, 30);
+    }
+
+    const scored: Array<{ user: UserPublicProfile; score: number }> = [];
+    for (const user of candidates) {
+      const uname = (user.usernameLowercase || user.username || '').toLowerCase();
+      const unameNorm = normalizeSearchText(user.username || '');
+      const dname = (user.displayNameLowercase || user.displayName || '').toLowerCase();
+      const dnameNorm = normalizeSearchText(user.displayName || '');
+
+      let score = -1;
+      if (uname === qLower || dname === qLower) {
+        score = 100;
+      } else if (uname.startsWith(qLower) || dname.startsWith(qLower)) {
+        score = 80;
+      } else if (unameNorm.startsWith(qNorm) || dnameNorm.startsWith(qNorm)) {
+        score = 70;
+      } else if (
+        dnameNorm.split(/\s+/).some((word) => word.startsWith(qNorm)) ||
+        unameNorm.split(/[_\-.]+/).some((part) => part.startsWith(qNorm))
+      ) {
+        score = 60;
+      } else if (uname.includes(qLower) || dname.includes(qLower)) {
+        score = 45;
+      } else if (qNorm && (unameNorm.includes(qNorm) || dnameNorm.includes(qNorm))) {
+        score = 35;
+      }
+
+      if (score > 0) {
+        scored.push({ user, score });
+      }
+    }
+
+    return scored
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return (a.user.displayName || a.user.username).localeCompare(
+          b.user.displayName || b.user.username
+        );
+      })
+      .map((entry) => entry.user)
+      .slice(0, 30);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }

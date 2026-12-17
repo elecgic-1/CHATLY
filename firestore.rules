@@ -241,7 +241,7 @@ service cloud.firestore {
     // --- Collection Rules ---
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid);
-      allow list: if isSignedIn() && resource.data.uid is string && resource.data.usernameLowercase is string;
+      allow list: if isSignedIn() && resource.data.uid is string;
       allow create: if isOwner(uid)
         && isValidId(uid)
         && isValidPublicProfile(incoming())

@@ -175,8 +175,11 @@ export default function EmailVerificationPage() {
           <p className="text-sm text-slate-600 dark:text-slate-400 mb-1">
             We've sent a verification code to your email address.
           </p>
-          <p className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-200 mb-6">
+          <p className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-200 mb-3">
             {pendingRegistration.maskedEmail}
+          </p>
+          <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 mb-6">
+            Didn&apos;t see the code in your inbox? Please check your <span className="font-semibold">Spam</span> or <span className="font-semibold">Junk</span> folder.
           </p>
 
           {error && (

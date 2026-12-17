@@ -362,16 +362,22 @@ async function startServer() {
         return;
       }
 
-      const sanitizedBase = path
-        .basename(originalName)
+      const rawBase = path.basename(originalName);
+      const rawExt = path.extname(rawBase).toLowerCase().replace(/[^a-z0-9.]/g, '');
+      const rawStem = path
+        .basename(rawBase, path.extname(rawBase))
         .replace(/[^a-zA-Z0-9._-]/g, '_')
-        .slice(0, 80) || 'file';
-      const extFromName = path.extname(sanitizedBase).toLowerCase();
-      const safeExt = extFromName || ALLOWED_UPLOAD_MIME_TO_EXT[mimeRaw] || '';
-      if (!ALLOWED_UPLOAD_MIME_TO_EXT[mimeRaw] && !Object.values(ALLOWED_UPLOAD_MIME_TO_EXT).includes(safeExt)) {
+        .replace(/^[._-]+/, '');
+      const safeExt =
+        (Object.values(ALLOWED_UPLOAD_MIME_TO_EXT).includes(rawExt) ? rawExt : '') ||
+        ALLOWED_UPLOAD_MIME_TO_EXT[mimeRaw] ||
+        '';
+      if (!safeExt) {
         res.status(400).json({ message: `Unsupported file type (${mimeRaw}).` });
         return;
       }
+      const safeStem = (rawStem || 'file').slice(0, 64);
+      const sanitizedBase = `${safeStem}${safeExt}`;
 
       const storedFileName = `${Date.now()}_${crypto.randomUUID().slice(0, 8)}_${sanitizedBase}`;
       const ownerFolder = decoded.uid.replace(/[^a-zA-Z0-9_-]/g, '');

@@ -175,15 +175,21 @@ export function subscribeIncomingCalls(
 ): Unsubscribe {
   const q = query(
     collection(db, 'calls'),
-    where('participantIds', 'array-contains', uid),
-    where('status', '==', 'ringing')
+    where('participantIds', 'array-contains', uid)
   );
   return onSnapshot(
     q,
     (snap) => {
+      const nowMs = Date.now();
       const incoming = snap.docs
         .map((d) => ({ ...(d.data() as Omit<CallSession, 'id'>), id: d.id }))
-        .find((c) => c.calleeId === uid);
+        .filter((c) => {
+          if (c.status !== 'ringing' || c.calleeId !== uid) return false;
+          const createdMs = c.createdAt?.toMillis?.() ?? nowMs;
+          // Ignore abandoned ringing docs older than 3 minutes
+          return nowMs - createdMs < 3 * 60 * 1000;
+        })
+        .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))[0];
       onCall(incoming || null);
     },
     (error) => handleFirestoreError(error, OperationType.LIST, 'calls')

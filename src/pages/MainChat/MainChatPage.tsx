@@ -466,6 +466,11 @@ export default function MainChatPage() {
       {/* WebRTC Voice / Video Call Modal */}
       {(outgoingCallTarget || activeIncomingCall) && (
         <CallModal
+          key={
+            outgoingCallTarget
+              ? `out-${outgoingCallTarget.conversationId}-${outgoingCallTarget.callType}`
+              : `in-${activeIncomingCall?.id}`
+          }
           currentUid={profile.uid}
           currentDisplayName={profile.displayName}
           currentAvatar={profile.avatar}

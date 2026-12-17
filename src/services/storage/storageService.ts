@@ -15,10 +15,23 @@ import {
 import type { MessageAttachment } from '../../types/chatly';
 
 // Fail fast if Firebase Storage bucket is unprovisioned on Spark plan
-storage.maxUploadRetryTime = 8000;
-storage.maxOperationRetryTime = 8000;
+storage.maxUploadRetryTime = 3000;
+storage.maxOperationRetryTime = 3000;
 
-let firebaseStorageUnavailable = false;
+const STORAGE_UNAVAILABLE_KEY = 'chatly_fb_storage_unavailable';
+let firebaseStorageUnavailable =
+  typeof window !== 'undefined' && sessionStorage.getItem(STORAGE_UNAVAILABLE_KEY) === '1';
+
+function markFirebaseStorageUnavailable() {
+  firebaseStorageUnavailable = true;
+  if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.setItem(STORAGE_UNAVAILABLE_KEY, '1');
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+}
 
 const EXTENSION_MIME_MAP: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -92,18 +105,15 @@ export function validateAttachmentFile(file: File): { kind: 'image' | 'video' | 
 
 function shouldFallbackToServerUpload(error: unknown): boolean {
   const code = (error as { code?: string })?.code || '';
+  if (code === 'storage/canceled') return false;
+  if (code.startsWith('storage/')) return true;
   const message = ((error as Error)?.message || '').toLowerCase();
   return (
-    code === 'storage/unauthorized' ||
-    code === 'storage/unauthenticated' ||
-    code === 'storage/bucket-not-found' ||
-    code === 'storage/project-not-found' ||
-    code === 'storage/retry-limit-exceeded' ||
-    code === 'storage/unknown' ||
     message.includes('cors') ||
     message.includes('network') ||
     message.includes('unauthorized') ||
-    message.includes('retry')
+    message.includes('retry') ||
+    message.includes('unknown')
   );
 }
 
@@ -223,7 +233,7 @@ export function uploadChatAttachment(params: {
         if (!shouldFallbackToServerUpload(err)) {
           throw err;
         }
-        firebaseStorageUnavailable = true;
+        markFirebaseStorageUnavailable();
       }
     }
 
@@ -279,7 +289,7 @@ export async function uploadUserAvatar(uid: string, file: File): Promise<string>
       if (!shouldFallbackToServerUpload(err)) {
         throw err;
       }
-      firebaseStorageUnavailable = true;
+      markFirebaseStorageUnavailable();
     }
   }
 
@@ -312,7 +322,7 @@ export async function uploadGroupAvatar(conversationId: string, file: File): Pro
       if (!shouldFallbackToServerUpload(err)) {
         throw err;
       }
-      firebaseStorageUnavailable = true;
+      markFirebaseStorageUnavailable();
     }
   }
 

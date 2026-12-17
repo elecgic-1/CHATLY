@@ -283,9 +283,153 @@ async function verifyBearerToken(req: express.Request): Promise<{ uid: string; e
   }
 }
 
+const UPLOAD_ROOT = path.join(DATA_DIR, 'uploads');
+const SAFE_UPLOAD_FOLDERS = new Set(['conversations', 'avatars', 'groups']);
+const ALLOWED_UPLOAD_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'video/quicktime': '.mov',
+  'application/pdf': '.pdf',
+  'application/msword': '.doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.ms-excel': '.xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'application/vnd.ms-powerpoint': '.ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+  'text/plain': '.txt',
+  'text/csv': '.csv',
+  'text/markdown': '.md',
+  'application/json': '.json',
+  'application/zip': '.zip',
+  'application/x-zip-compressed': '.zip',
+  'application/vnd.rar': '.rar',
+  'application/x-rar-compressed': '.rar',
+  'application/x-7z-compressed': '.7z',
+};
+const INLINE_SAFE_MIME_PREFIXES = ['image/', 'video/'];
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Authenticated file upload endpoint (fallback when Firebase Storage is unprovisioned)
+  app.post(
+    '/api/uploads',
+    express.raw({ type: '*/*', limit: '52mb' }),
+    async (req, res) => {
+      const decoded = await verifyBearerToken(req);
+      if (!decoded) {
+        res.status(401).json({ message: 'Authentication required to upload files.' });
+        return;
+      }
+
+      const folderHeader = String(req.headers['x-upload-folder'] || 'conversations').trim();
+      const folder = SAFE_UPLOAD_FOLDERS.has(folderHeader) ? folderHeader : 'conversations';
+      const rawNameHeader = String(req.headers['x-file-name'] || 'attachment');
+      let originalName = 'attachment';
+      try {
+        originalName = decodeURIComponent(rawNameHeader);
+      } catch {
+        originalName = rawNameHeader;
+      }
+
+      const mimeRaw = String(req.headers['x-file-type'] || 'application/octet-stream')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+
+      const bodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (bodyBuffer.length === 0) {
+        res.status(400).json({ message: 'Uploaded file is empty.' });
+        return;
+      }
+
+      const isImage = mimeRaw.startsWith('image/');
+      const isVideo = mimeRaw.startsWith('video/');
+      const maxBytes = isVideo ? 50 * 1024 * 1024 : isImage ? 10 * 1024 * 1024 : 20 * 1024 * 1024;
+      if (bodyBuffer.length > maxBytes) {
+        res.status(413).json({
+          message: isVideo
+            ? 'Videos must be 50 MB or smaller.'
+            : isImage
+              ? 'Images must be 10 MB or smaller.'
+              : 'Files must be 20 MB or smaller.',
+        });
+        return;
+      }
+
+      const sanitizedBase = path
+        .basename(originalName)
+        .replace(/[^a-zA-Z0-9._-]/g, '_')
+        .slice(0, 80) || 'file';
+      const extFromName = path.extname(sanitizedBase).toLowerCase();
+      const safeExt = extFromName || ALLOWED_UPLOAD_MIME_TO_EXT[mimeRaw] || '';
+      if (!ALLOWED_UPLOAD_MIME_TO_EXT[mimeRaw] && !Object.values(ALLOWED_UPLOAD_MIME_TO_EXT).includes(safeExt)) {
+        res.status(400).json({ message: `Unsupported file type (${mimeRaw}).` });
+        return;
+      }
+
+      const storedFileName = `${Date.now()}_${crypto.randomUUID().slice(0, 8)}_${sanitizedBase}`;
+      const ownerFolder = decoded.uid.replace(/[^a-zA-Z0-9_-]/g, '');
+      const targetDir = path.resolve(UPLOAD_ROOT, folder, ownerFolder);
+      const targetPath = path.resolve(targetDir, storedFileName);
+      if (!targetPath.startsWith(UPLOAD_ROOT + path.sep)) {
+        res.status(400).json({ message: 'Invalid upload path.' });
+        return;
+      }
+
+      fs.mkdirSync(targetDir, { recursive: true });
+      fs.writeFileSync(targetPath, bodyBuffer, { mode: 0o600 });
+
+      const url = `/api/uploads/file/${folder}/${encodeURIComponent(ownerFolder)}/${encodeURIComponent(storedFileName)}`;
+      res.json({
+        url,
+        storagePath: `server:${folder}/${ownerFolder}/${storedFileName}`,
+        size: bodyBuffer.length,
+        mimeType: mimeRaw,
+      });
+    }
+  );
+
+  // Serve uploaded files safely (no inline HTML/SVG execution)
+  app.get('/api/uploads/file/:folder/:ownerUid/:fileName', (req, res) => {
+    const { folder, ownerUid, fileName } = req.params;
+    if (
+      !SAFE_UPLOAD_FOLDERS.has(folder) ||
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(ownerUid) ||
+      !/^[a-zA-Z0-9._-]{1,160}$/.test(fileName)
+    ) {
+      res.status(400).json({ message: 'Invalid file request.' });
+      return;
+    }
+
+    const filePath = path.resolve(UPLOAD_ROOT, folder, ownerUid, fileName);
+    if (!filePath.startsWith(UPLOAD_ROOT + path.sep) || !fs.existsSync(filePath)) {
+      res.status(404).json({ message: 'File not found.' });
+      return;
+    }
+
+    const ext = path.extname(fileName).toLowerCase();
+    const matchedMime =
+      Object.entries(ALLOWED_UPLOAD_MIME_TO_EXT).find(([, e]) => e === ext)?.[0] ||
+      'application/octet-stream';
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Content-Type', matchedMime);
+    const isInlineSafe =
+      INLINE_SAFE_MIME_PREFIXES.some((p) => matchedMime.startsWith(p)) ||
+      matchedMime === 'application/pdf';
+    if (!isInlineSafe) {
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName.replace(/^\d+_[a-f0-9]+_/, '')}"`);
+    }
+    res.sendFile(filePath);
+  });
+
   app.use(express.json({ limit: '64kb' }));
 
   // Health & capabilities check (never exposes secrets)

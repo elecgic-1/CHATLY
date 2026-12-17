@@ -24,10 +24,19 @@ export const ALLOWED_FILE_TYPES = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'application/msword',
   'application/vnd.ms-excel',
+  'application/vnd.ms-powerpoint',
   'text/plain',
+  'text/csv',
+  'text/markdown',
+  'application/json',
   'application/zip',
+  'application/x-zip-compressed',
+  'application/vnd.rar',
+  'application/x-rar-compressed',
+  'application/x-7z-compressed',
 ];
 
 export interface PasswordStrength {

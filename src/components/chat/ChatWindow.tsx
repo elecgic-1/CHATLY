@@ -264,7 +264,13 @@ export function ChatWindow({
       .map((u) => u.attachment)
       .filter((a): a is MessageAttachment => Boolean(a));
 
-    if (!draft.trim() && readyAttachments.length === 0) return;
+    if (!draft.trim() && readyAttachments.length === 0) {
+      const failedUpload = pendingUploads.find((u) => u.error);
+      if (failedUpload) {
+        showToast('Upload failed', 'error', failedUpload.error);
+      }
+      return;
+    }
 
     const textToSend = draft;
     setDraft('');
@@ -962,14 +968,18 @@ export function ChatWindow({
                       <p className="text-xs font-medium text-slate-900 dark:text-white truncate">
                         {item.file.name}
                       </p>
-                      <div className="mt-1 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full transition-all ${
-                            item.error ? 'bg-rose-500' : 'bg-[#2563EB]'
-                          }`}
-                          style={{ width: `${item.progress}%` }}
-                        />
-                      </div>
+                      {item.error ? (
+                        <p className="mt-0.5 text-[11px] text-rose-600 dark:text-rose-400 truncate">
+                          {item.error}
+                        </p>
+                      ) : (
+                        <div className="mt-1 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full transition-all bg-[#2563EB]"
+                            style={{ width: `${item.progress}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -1008,7 +1018,7 @@ export function ChatWindow({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.zip"
+              accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.md,.json,.zip,.rar,.7z"
               multiple
               className="hidden"
               onChange={(e) => {

@@ -241,7 +241,7 @@ service cloud.firestore {
     // --- Collection Rules ---
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid);
-      allow list: if isSignedIn() && resource.data.uid is string;
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 150;
       allow create: if isOwner(uid)
         && isValidId(uid)
         && isValidPublicProfile(incoming())
@@ -280,7 +280,7 @@ service cloud.firestore {
 
       match /blockedUsers/{targetUid} {
         allow get: if isOwner(uid) && isValidId(uid) && isValidId(targetUid);
-        allow list: if isOwner(uid) && resource.data.blockedBy == request.auth.uid;
+        allow list: if isOwner(uid);
         allow create: if isOwner(uid)
           && isValidId(uid) && isValidId(targetUid)
           && isValidBlockedUser(incoming())
@@ -291,7 +291,7 @@ service cloud.firestore {
 
       match /sessions/{sessionId} {
         allow get: if isOwner(uid) && isValidId(uid) && isValidId(sessionId);
-        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow list: if isOwner(uid);
         allow create: if isOwner(uid)
           && isValidId(uid) && isValidId(sessionId)
           && isValidDeviceSession(incoming())
@@ -372,7 +372,7 @@ service cloud.firestore {
 
       match /members/{uid} {
         allow get: if isValidId(conversationId) && isValidId(uid) && isConversationParticipant(conversationId);
-        allow list: if isConversationParticipant(conversationId) && resource.data.uid is string;
+        allow list: if isConversationParticipant(conversationId);
         allow create: if isSignedIn()
           && isValidId(conversationId) && isValidId(uid)
           && isValidConversationMember(incoming(), uid)
@@ -437,7 +437,7 @@ service cloud.firestore {
 
       match /typing/{uid} {
         allow get: if isValidId(conversationId) && isValidId(uid) && isConversationParticipant(conversationId);
-        allow list: if isConversationParticipant(conversationId) && resource.data.uid is string;
+        allow list: if isConversationParticipant(conversationId);
         allow create, update: if isOwner(uid)
           && isValidId(conversationId) && isValidId(uid)
           && isValidTypingState(incoming(), uid)
@@ -503,8 +503,7 @@ service cloud.firestore {
           && isValidId(callId) && isValidId(candidateId)
           && request.auth.uid in get(/databases/$(database)/documents/calls/$(callId)).data.participantIds;
         allow list: if isSignedIn()
-          && request.auth.uid in get(/databases/$(database)/documents/calls/$(callId)).data.participantIds
-          && resource.data.senderId is string;
+          && request.auth.uid in get(/databases/$(database)/documents/calls/$(callId)).data.participantIds;
         allow create: if isSignedIn()
           && isValidId(callId) && isValidId(candidateId)
           && isValidIceCandidate(incoming())

@@ -52,11 +52,16 @@ export function UserSearchPanel({
         if (!cancelled) {
           setResults([]);
           const rawMsg = (err as Error)?.message || 'Unable to load people right now.';
-          setSearchError(
-            rawMsg.startsWith('{')
-              ? 'Could not search directory due to permissions or connection. Please refresh and try again.'
-              : rawMsg
-          );
+          let displayMsg = rawMsg;
+          if (rawMsg.startsWith('{')) {
+            try {
+              const parsed = JSON.parse(rawMsg) as { error?: string };
+              displayMsg = parsed.error || 'Could not search directory. Please refresh and try again.';
+            } catch {
+              displayMsg = 'Could not search directory. Please refresh and try again.';
+            }
+          }
+          setSearchError(displayMsg);
         }
       } finally {
         if (!cancelled) setLoading(false);

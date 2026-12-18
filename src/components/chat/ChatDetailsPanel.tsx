@@ -20,11 +20,14 @@ import {
   Play,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
+import { AvatarCropModal, type AvatarOutputSize } from '../common/AvatarCropModal';
 import { ConfirmModal } from '../common/ConfirmModal';
 import {
+  ALLOWED_IMAGE_TYPES,
   CHAT_THEMES,
   extractUrls,
   formatFileSize,
+  LIMITS,
 } from '../../utils/validation';
 import {
   addGroupMember,
@@ -89,6 +92,7 @@ export function ChatDetailsPanel({
   const [editingNickUid, setEditingNickUid] = useState<string | null>(null);
   const [nickDraft, setNickDraft] = useState('');
   const [sharedTab, setSharedTab] = useState<'media' | 'files' | 'links'>('media');
+  const [pendingGroupAvatarFile, setPendingGroupAvatarFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
 
   const isGroup = conversation.type === 'group';
@@ -125,14 +129,28 @@ export function ChatDetailsPanel({
     return Array.from(urls);
   }, [messages]);
 
-  const handleGroupAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleGroupAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (file.type && !ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      showToast('Invalid image', 'error', 'Group photo must be JPG, PNG, WEBP, or GIF.');
+      return;
+    }
+    if (file.size > LIMITS.MAX_IMAGE_BYTES) {
+      showToast('File too large', 'error', 'Group photo must be 10 MB or smaller.');
+      return;
+    }
+    setPendingGroupAvatarFile(file);
+  };
+
+  const handleConfirmGroupAvatar = async (croppedFile: File, outputSize: AvatarOutputSize) => {
     try {
       setBusy(true);
-      const url = await uploadGroupAvatar(conversation.id, file);
+      const url = await uploadGroupAvatar(conversation.id, croppedFile, outputSize);
       await updateGroupDetails({ conversationId: conversation.id, groupAvatar: url });
-      showToast('Group photo updated', 'success');
+      setPendingGroupAvatarFile(null);
+      showToast('Group photo updated', 'success', `Saved at ${outputSize} × ${outputSize} px.`);
     } catch (err: unknown) {
       showToast('Upload failed', 'error', (err as Error).message);
     } finally {
@@ -270,7 +288,7 @@ export function ChatDetailsPanel({
               <input
                 ref={groupAvatarInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/jpeg,image/png,image/webp,image/gif"
                 className="hidden"
                 onChange={handleGroupAvatarChange}
               />
@@ -767,6 +785,14 @@ export function ChatDetailsPanel({
         loading={busy}
         onConfirm={handleLeaveGroup}
         onCancel={() => setConfirmLeaveOpen(false)}
+      />
+
+      <AvatarCropModal
+        file={pendingGroupAvatarFile}
+        title="Crop & Resize Group Photo"
+        onCancel={() => setPendingGroupAvatarFile(null)}
+        onPickAnother={() => groupAvatarInputRef.current?.click()}
+        onConfirm={handleConfirmGroupAvatar}
       />
     </aside>
   );

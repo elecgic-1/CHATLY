@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../services/firebase/config';
 import { useAuth } from '../../contexts/AuthContext';
+import { useCall } from '../../contexts/CallContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
@@ -27,7 +28,6 @@ import { CreateGroupModal } from '../../components/chat/CreateGroupModal';
 import { CreatePollModal } from '../../components/chat/CreatePollModal';
 import { StatusNoteModal } from '../../components/chat/StatusNoteModal';
 import { ForwardModal } from '../../components/chat/ForwardModal';
-import { CallModal } from '../../components/chat/CallModal';
 import {
   getOrCreateDirectConversation,
   subscribeConversationMembers,
@@ -36,7 +36,6 @@ import {
 import {
   loadOlderMessages,
   markMessagesReadAndDelivered,
-  sendCallLogMessage,
   sendMessage,
   subscribeMessages,
   subscribeTypingStates,
@@ -50,7 +49,6 @@ import { triggerDesktopAlert } from '../../services/notifications/notificationSe
 import { logoutCurrentUser } from '../../services/auth/authService';
 import { playChimeSound } from '../../utils/validation';
 import type {
-  CallType,
   ChatMessage,
   Conversation,
   ConversationMember,
@@ -67,8 +65,8 @@ export default function MainChatPage() {
     privateInfo,
     blockedUsers,
     unreadNotificationsCount,
-    incomingCall,
   } = useAuth();
+  const { startCall } = useCall();
   const { resolvedTheme, setTheme } = useTheme();
   const { showToast } = useToast();
 
@@ -98,15 +96,6 @@ export default function MainChatPage() {
     title?: string;
     kind?: 'image' | 'video';
   } | null>(null);
-  const [outgoingCallTarget, setOutgoingCallTarget] = useState<{
-    conversationId: string;
-    calleeId: string;
-    calleeName: string;
-    calleeAvatar?: string;
-    participantIds: string[];
-    callType: CallType;
-  } | null>(null);
-  const [dismissedCallId, setDismissedCallId] = useState<string | null>(null);
 
   const prevLastMsgIdsRef = useRef<Record<string, string>>({});
   const soundEnabled = privateInfo?.settings?.soundEnabled !== false;
@@ -311,9 +300,6 @@ export default function MainChatPage() {
     });
   };
 
-  const activeIncomingCall =
-    incomingCall && incomingCall.id !== dismissedCallId ? incomingCall : null;
-
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-[#F4F6FA] dark:bg-[#090D16]">
       {/* Column 0: Slim Desktop Workspace Navigation Dock */}
@@ -501,7 +487,7 @@ export default function MainChatPage() {
             onLoadOlder={handleLoadOlder}
             onStartCall={(callType) => {
               if (!partner) return;
-              setOutgoingCallTarget({
+              startCall({
                 conversationId: activeConversation.id,
                 calleeId: partner.uid,
                 calleeName: partner.displayName,
@@ -706,36 +692,6 @@ export default function MainChatPage() {
         </div>
       )}
 
-      {/* WebRTC Voice / Video Call Modal */}
-      {(outgoingCallTarget || activeIncomingCall) && (
-        <CallModal
-          key={
-            outgoingCallTarget
-              ? `out-${outgoingCallTarget.conversationId}-${outgoingCallTarget.callType}`
-              : `in-${activeIncomingCall?.id}`
-          }
-          currentUid={profile.uid}
-          currentDisplayName={profile.displayName}
-          currentAvatar={profile.avatar}
-          incomingCall={activeIncomingCall}
-          outgoingTarget={outgoingCallTarget}
-          soundEnabled={soundEnabled}
-          onCallLog={(convId, summary) => {
-            sendCallLogMessage({
-              conversationId: convId,
-              senderId: profile.uid,
-              senderName: profile.displayName,
-              summary,
-            });
-          }}
-          onClose={() => {
-            if (activeIncomingCall) {
-              setDismissedCallId(activeIncomingCall.id);
-            }
-            setOutgoingCallTarget(null);
-          }}
-        />
-      )}
     </div>
   );
 }

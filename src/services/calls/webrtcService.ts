@@ -14,6 +14,17 @@ import { auth, db, OperationType, handleFirestoreError } from '../firebase/confi
 import type { CallSession, CallType } from '../../types/chatly';
 import { createNotification } from '../notifications/notificationService';
 
+const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
+  {
+    urls: [
+      'stun:stun.l.google.com:19302',
+      'stun:stun1.l.google.com:19302',
+      'stun:stun2.l.google.com:19302',
+      'stun:stun.cloudflare.com:3478',
+    ],
+  },
+];
+
 export async function fetchIceServers(): Promise<RTCIceServer[]> {
   try {
     const token = await auth.currentUser?.getIdToken();
@@ -30,7 +41,22 @@ export async function fetchIceServers(): Promise<RTCIceServer[]> {
   } catch {
     // Fall back to public STUN
   }
-  return [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  return DEFAULT_STUN_SERVERS;
+}
+
+function buildIceCandidatePayload(senderId: string, candidate: RTCIceCandidateInit) {
+  const payload: Record<string, unknown> = {
+    senderId,
+    candidate: candidate.candidate || '',
+    createdAt: serverTimestamp(),
+  };
+  if (typeof candidate.sdpMid === 'string' && candidate.sdpMid.length > 0) {
+    payload.sdpMid = candidate.sdpMid.slice(0, 64);
+  }
+  if (typeof candidate.sdpMLineIndex === 'number' && Number.isInteger(candidate.sdpMLineIndex)) {
+    payload.sdpMLineIndex = candidate.sdpMLineIndex;
+  }
+  return payload;
 }
 
 export async function startOutgoingCall(params: {
@@ -47,22 +73,17 @@ export async function startOutgoingCall(params: {
   const callRef = doc(db, 'calls', callId);
   const candidatesRef = collection(db, 'calls', callId, 'candidates');
 
-  // Queue ICE candidates once call doc exists
+  // Queue ICE candidates until call doc exists in Firestore
   const pendingCandidates: RTCIceCandidateInit[] = [];
   let docCreated = false;
 
   pcBindIce(params.pc, (candidate) => {
+    if (!candidate.candidate) return;
     if (!docCreated) {
       pendingCandidates.push(candidate);
       return;
     }
-    addDoc(candidatesRef, {
-      senderId: params.callerId,
-      candidate: candidate.candidate || '',
-      sdpMid: candidate.sdpMid || '',
-      sdpMLineIndex: candidate.sdpMLineIndex ?? 0,
-      createdAt: serverTimestamp(),
-    }).catch(() => {});
+    addDoc(candidatesRef, buildIceCandidatePayload(params.callerId, candidate)).catch(() => {});
   });
 
   const offer = await params.pc.createOffer();
@@ -74,7 +95,9 @@ export async function startOutgoingCall(params: {
     callerId: params.callerId,
     callerName: params.callerName.slice(0, 60),
     calleeId: params.calleeId,
-    participantIds: Array.from(new Set([params.callerId, params.calleeId, ...params.participantIds])).slice(0, 10),
+    participantIds: Array.from(
+      new Set([params.callerId, params.calleeId, ...params.participantIds])
+    ).slice(0, 10),
     callType: params.callType,
     status: 'ringing',
     offer: { type: offer.type, sdp: offer.sdp || '' },
@@ -90,13 +113,7 @@ export async function startOutgoingCall(params: {
     docCreated = true;
 
     for (const c of pendingCandidates) {
-      await addDoc(candidatesRef, {
-        senderId: params.callerId,
-        candidate: c.candidate || '',
-        sdpMid: c.sdpMid || '',
-        sdpMLineIndex: c.sdpMLineIndex ?? 0,
-        createdAt: serverTimestamp(),
-      }).catch(() => {});
+      await addDoc(candidatesRef, buildIceCandidatePayload(params.callerId, c)).catch(() => {});
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `calls/${callId}`);
@@ -123,13 +140,8 @@ export async function answerIncomingCall(params: {
   const candidatesRef = collection(db, 'calls', params.call.id, 'candidates');
 
   pcBindIce(params.pc, (candidate) => {
-    addDoc(candidatesRef, {
-      senderId: params.currentUid,
-      candidate: candidate.candidate || '',
-      sdpMid: candidate.sdpMid || '',
-      sdpMLineIndex: candidate.sdpMLineIndex ?? 0,
-      createdAt: serverTimestamp(),
-    }).catch(() => {});
+    if (!candidate.candidate) return;
+    addDoc(candidatesRef, buildIceCandidatePayload(params.currentUid, candidate)).catch(() => {});
   });
 
   if (params.call.offer?.sdp) {
@@ -173,10 +185,7 @@ export function subscribeIncomingCalls(
   uid: string,
   onCall: (call: CallSession | null) => void
 ): Unsubscribe {
-  const q = query(
-    collection(db, 'calls'),
-    where('participantIds', 'array-contains', uid)
-  );
+  const q = query(collection(db, 'calls'), where('participantIds', 'array-contains', uid));
   return onSnapshot(
     q,
     (snap) => {
@@ -203,7 +212,9 @@ export function subscribeCallSession(
   return onSnapshot(
     doc(db, 'calls', callId),
     (snap) => {
-      onUpdate(snap.exists() ? ({ ...(snap.data() as Omit<CallSession, 'id'>), id: snap.id }) : null);
+      onUpdate(
+        snap.exists() ? ({ ...(snap.data() as Omit<CallSession, 'id'>), id: snap.id }) : null
+      );
     },
     (error) => handleFirestoreError(error, OperationType.GET, `calls/${callId}`)
   );
@@ -222,12 +233,17 @@ export function subscribeRemoteIceCandidates(
         if (change.type === 'added' && !seenIds.has(change.doc.id)) {
           seenIds.add(change.doc.id);
           const data = change.doc.data();
-          if (data.senderId !== localUid && data.candidate) {
-            onCandidate({
+          if (data.senderId !== localUid && typeof data.candidate === 'string' && data.candidate) {
+            const candidateInit: RTCIceCandidateInit = {
               candidate: data.candidate,
-              sdpMid: data.sdpMid,
-              sdpMLineIndex: data.sdpMLineIndex,
-            });
+            };
+            if (typeof data.sdpMid === 'string' && data.sdpMid.length > 0) {
+              candidateInit.sdpMid = data.sdpMid;
+            }
+            if (typeof data.sdpMLineIndex === 'number') {
+              candidateInit.sdpMLineIndex = data.sdpMLineIndex;
+            }
+            onCandidate(candidateInit);
           }
         }
       }

@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Avatar } from '../../components/common/Avatar';
+import { AvatarCropModal, type AvatarOutputSize } from '../../components/common/AvatarCropModal';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -23,6 +24,7 @@ import {
 } from '../../services/users/userService';
 import { changeCurrentPassword } from '../../services/auth/authService';
 import {
+  ALLOWED_IMAGE_TYPES,
   evaluatePasswordStrength,
   formatLastSeen,
   LIMITS,
@@ -44,6 +46,7 @@ export default function ProfilePage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -67,23 +70,36 @@ export default function ProfilePage() {
   const strength = evaluatePasswordStrength(newPassword);
   const activeNote = isStatusNoteActive(profile);
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (file.type && !ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      showToast('Invalid image', 'error', 'Avatar must be JPG, PNG, WEBP, or GIF.');
+      return;
+    }
+    if (file.size > LIMITS.MAX_IMAGE_BYTES) {
+      showToast('File too large', 'error', 'Avatar image must be 10 MB or smaller.');
+      return;
+    }
+    setPendingAvatarFile(file);
+  };
+
+  const handleConfirmCroppedAvatar = async (croppedFile: File, outputSize: AvatarOutputSize) => {
     setUploadingAvatar(true);
     try {
-      const url = await uploadUserAvatar(profile.uid, file);
+      const url = await uploadUserAvatar(profile.uid, croppedFile, outputSize);
       await updateUserProfile({
         uid: profile.uid,
         currentUsername: profile.username,
         avatar: url,
       });
-      showToast('Avatar updated', 'success');
+      setPendingAvatarFile(null);
+      showToast('Avatar updated', 'success', `Saved at ${outputSize} × ${outputSize} px.`);
     } catch (err: unknown) {
       showToast('Upload failed', 'error', (err as Error).message);
     } finally {
       setUploadingAvatar(false);
-      e.target.value = '';
     }
   };
 
@@ -196,9 +212,9 @@ export default function ProfilePage() {
             <input
               ref={avatarInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/jpeg,image/png,image/webp,image/gif"
               className="hidden"
-              onChange={handleAvatarUpload}
+              onChange={handleAvatarFileSelected}
             />
             <button
               type="button"
@@ -437,6 +453,14 @@ export default function ProfilePage() {
           </section>
         )}
       </main>
+
+      <AvatarCropModal
+        file={pendingAvatarFile}
+        title="Crop & Resize Avatar"
+        onCancel={() => setPendingAvatarFile(null)}
+        onPickAnother={() => avatarInputRef.current?.click()}
+        onConfirm={handleConfirmCroppedAvatar}
+      />
     </div>
   );
 }

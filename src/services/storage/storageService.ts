@@ -286,7 +286,11 @@ export function uploadChatAttachment(params: {
   };
 }
 
-export async function uploadUserAvatar(uid: string, file: File): Promise<string> {
+export async function uploadUserAvatar(
+  uid: string,
+  file: File,
+  maxDimension = 512
+): Promise<string> {
   const mimeType = resolveAttachmentMimeType(file);
   if (!ALLOWED_IMAGE_TYPES.includes(mimeType)) {
     throw new Error('Avatar must be JPG, PNG, WEBP, or GIF.');
@@ -294,7 +298,7 @@ export async function uploadUserAvatar(uid: string, file: File): Promise<string>
   if (file.size > LIMITS.MAX_IMAGE_BYTES) {
     throw new Error('Avatar image must be 10 MB or smaller.');
   }
-  const compressed = await compressImageFile(file, 512, 0.85);
+  const compressed = await compressImageFile(file, maxDimension, 0.88);
   const effectiveMime = compressed.type || mimeType;
 
   if (!firebaseStorageUnavailable) {
@@ -319,7 +323,11 @@ export async function uploadUserAvatar(uid: string, file: File): Promise<string>
   return uploaded.url;
 }
 
-export async function uploadGroupAvatar(conversationId: string, file: File): Promise<string> {
+export async function uploadGroupAvatar(
+  conversationId: string,
+  file: File,
+  maxDimension = 512
+): Promise<string> {
   const mimeType = resolveAttachmentMimeType(file);
   if (!ALLOWED_IMAGE_TYPES.includes(mimeType)) {
     throw new Error('Group photo must be JPG, PNG, WEBP, or GIF.');
@@ -327,7 +335,7 @@ export async function uploadGroupAvatar(conversationId: string, file: File): Pro
   if (file.size > LIMITS.MAX_IMAGE_BYTES) {
     throw new Error('Group photo must be 10 MB or smaller.');
   }
-  const compressed = await compressImageFile(file, 512, 0.85);
+  const compressed = await compressImageFile(file, maxDimension, 0.88);
   const effectiveMime = compressed.type || mimeType;
 
   if (!firebaseStorageUnavailable) {

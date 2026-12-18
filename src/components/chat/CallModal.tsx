@@ -7,6 +7,7 @@ import {
   Video,
   VideoOff,
   RefreshCw,
+  Volume2,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import {
@@ -41,6 +42,17 @@ interface CallModalProps {
   onClose: () => void;
 }
 
+type CallPhase = 'ringing' | 'connecting' | 'connected' | 'reconnecting' | 'failed';
+
+const HARDWARE_FALLBACK_ERRORS = new Set([
+  'NotFoundError',
+  'DevicesNotFoundError',
+  'NotReadableError',
+  'TrackStartError',
+  'OverconstrainedError',
+  'AbortError',
+]);
+
 export function CallModal({
   currentUid,
   currentDisplayName,
@@ -52,14 +64,17 @@ export function CallModal({
   onClose,
 }: CallModalProps) {
   const { showToast } = useToast();
-  const [activeCallId, setActiveCallId] = useState<string | null>(null);
+  const [activeCallId, setActiveCallId] = useState<string | null>(incomingCall?.id || null);
   const [callState, setCallState] = useState<CallSession | null>(incomingCall);
-  const [connected, setConnected] = useState(false);
+  const [acceptedLocally, setAcceptedLocally] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [callPhase, setCallPhase] = useState<CallPhase>('ringing');
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [durationSec, setDurationSec] = useState(0);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -69,8 +84,10 @@ export function CallModal({
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const remoteDescAppliedRef = useRef(false);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
-  const cancelledRef = useRef(false);
-  const activeCallIdRef = useRef<string | null>(null);
+  const activeCallIdRef = useRef<string | null>(incomingCall?.id || null);
+  const loggedRef = useRef(false);
+  const closedRef = useRef(false);
+  const durationRef = useRef(0);
 
   const activeCallType: CallType = outgoingTarget?.callType || incomingCall?.callType || 'voice';
   const partnerName =
@@ -80,7 +97,17 @@ export function CallModal({
   const isIncomingRinging =
     Boolean(incomingCall) &&
     !outgoingTarget &&
-    (callState?.status === 'ringing' || !activeCallId);
+    !acceptedLocally &&
+    callState?.status !== 'accepted';
+
+  const connected = callPhase === 'connected';
+
+  const formatDuration = (secs: number) =>
+    `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+
+  useEffect(() => {
+    durationRef.current = durationSec;
+  }, [durationSec]);
 
   useEffect(() => {
     if (!isIncomingRinging || !soundEnabled) return;
@@ -108,11 +135,18 @@ export function CallModal({
       if (remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
         remoteAudioRef.current.srcObject = remoteStreamRef.current;
       }
-      remoteAudioRef.current.play().catch(() => {});
+      remoteAudioRef.current
+        .play()
+        .then(() => setAudioBlocked(false))
+        .catch((err: unknown) => {
+          const name = (err as { name?: string })?.name;
+          if (name === 'NotAllowedError') {
+            setAudioBlocked(true);
+          }
+        });
     }
   };
 
-  // Re-attach streams whenever video elements mount (e.g., after accepting incoming call)
   useEffect(() => {
     syncMediaElements();
   }, [isIncomingRinging, connected, activeCallId, activeCallType, hasRemoteVideo]);
@@ -123,6 +157,10 @@ export function CallModal({
       localStreamRef.current = null;
     }
     if (pcRef.current) {
+      pcRef.current.ontrack = null;
+      pcRef.current.onconnectionstatechange = null;
+      pcRef.current.oniceconnectionstatechange = null;
+      pcRef.current.onicecandidate = null;
       pcRef.current.close();
       pcRef.current = null;
     }
@@ -131,7 +169,20 @@ export function CallModal({
     pendingIceRef.current = [];
   };
 
-  const acquireMediaStream = async (callType: CallType): Promise<MediaStream> => {
+  const safeClose = () => {
+    if (closedRef.current) return;
+    closedRef.current = true;
+    cleanupMedia();
+    onClose();
+  };
+
+  const postCallLogOnce = (conversationId: string | undefined, summary: string) => {
+    if (loggedRef.current || !conversationId) return;
+    loggedRef.current = true;
+    onCallLog?.(conversationId, summary);
+  };
+
+  const acquireMediaStream = async (callType: CallType): Promise<MediaStream | null> => {
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
       throw new Error('Camera and microphone require HTTPS or localhost in your browser.');
     }
@@ -141,30 +192,48 @@ export function CallModal({
         return await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
       } catch (err) {
         const name = (err as { name?: string })?.name || '';
-        // If camera is unavailable/in-use, fall back to audio-only so call still connects
-        if (
-          name === 'NotFoundError' ||
-          name === 'DevicesNotFoundError' ||
-          name === 'NotReadableError' ||
-          name === 'TrackStartError' ||
-          name === 'OverconstrainedError'
-        ) {
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          throw new Error(
+            'Camera/microphone permission was denied. Please allow access in your browser.'
+          );
+        }
+        if (HARDWARE_FALLBACK_ERRORS.has(name)) {
           try {
-            const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            const audioOnly = await navigator.mediaDevices.getUserMedia({
+              audio: true,
+              video: false,
+            });
             setCameraOff(true);
             showToast(
               'Camera unavailable',
               'info',
-              'Continuing call with microphone only because no camera could be accessed.'
+              'Continuing with microphone only because no camera could be accessed.'
             );
             return audioOnly;
-          } catch {
-            // Try video-only if mic is missing
-            return await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+          } catch (audioErr) {
+            const audioErrName = (audioErr as { name?: string })?.name || '';
+            if (audioErrName === 'NotAllowedError' || audioErrName === 'PermissionDeniedError') {
+              throw new Error('Microphone permission was denied. Please allow access.');
+            }
+            try {
+              const videoOnly = await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: true,
+              });
+              setMuted(true);
+              showToast('Microphone unavailable', 'info', 'Continuing with camera only.');
+              return videoOnly;
+            } catch {
+              setMuted(true);
+              setCameraOff(true);
+              showToast(
+                'Listen-only mode',
+                'info',
+                'No microphone or camera detected — you can still hear/watch the call.'
+              );
+              return null;
+            }
           }
-        }
-        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-          throw new Error('Camera/microphone permission was denied. Please allow access in your browser.');
         }
         throw err;
       }
@@ -175,23 +244,36 @@ export function CallModal({
     } catch (err) {
       const name = (err as { name?: string })?.name || '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        throw new Error('Microphone permission was denied. Please allow microphone access in your browser.');
+        throw new Error(
+          'Microphone permission was denied. Please allow microphone access in your browser.'
+        );
       }
-      if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        throw new Error('No microphone was found on this device.');
+      if (HARDWARE_FALLBACK_ERRORS.has(name)) {
+        setMuted(true);
+        showToast(
+          'Listen-only mode',
+          'info',
+          'No microphone detected — you can still listen to the call.'
+        );
+        return null;
       }
       throw err;
     }
   };
 
-  const createPeerConnection = async (callType: CallType) => {
+  const createPeerConnection = async (callType: CallType, isCaller: boolean) => {
     const stream = await acquireMediaStream(callType);
-    if (cancelledRef.current) {
-      stream.getTracks().forEach((t) => t.stop());
+    if (closedRef.current) {
+      stream?.getTracks().forEach((t) => t.stop());
       throw new Error('Call cancelled.');
     }
 
     const iceServers = await fetchIceServers();
+    if (closedRef.current) {
+      stream?.getTracks().forEach((t) => t.stop());
+      throw new Error('Call cancelled.');
+    }
+
     const pc = new RTCPeerConnection({ iceServers });
     pcRef.current = pc;
 
@@ -217,28 +299,53 @@ export function CallModal({
     };
 
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') {
-        setConnected(true);
-      } else if (pc.connectionState === 'failed') {
-        setConnected(false);
+      const state = pc.connectionState;
+      if (state === 'connected') {
+        setCallPhase('connected');
+      } else if (state === 'connecting') {
+        setCallPhase((prev) => (prev === 'connected' ? 'connected' : 'connecting'));
+      } else if (state === 'disconnected') {
+        setCallPhase('reconnecting');
+      } else if (state === 'failed') {
+        setCallPhase('failed');
         showToast(
           'Call connection failed',
           'error',
           'Peer-to-peer connection could not be established across this network.'
         );
-      } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
-        setConnected(false);
       }
     };
 
     pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-        setConnected(true);
+      const iceState = pc.iceConnectionState;
+      if (iceState === 'connected' || iceState === 'completed') {
+        setCallPhase('connected');
+      } else if (iceState === 'checking') {
+        setCallPhase((prev) => (prev === 'connected' ? 'connected' : 'connecting'));
+      } else if (iceState === 'disconnected') {
+        setCallPhase((prev) => (prev === 'connected' ? 'reconnecting' : prev));
+      } else if (iceState === 'failed') {
+        setCallPhase('failed');
       }
     };
 
     localStreamRef.current = stream;
-    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+    if (stream) {
+      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+    }
+
+    // Guarantee SDP m-lines exist when caller lacks mic/camera so partner can still send media
+    if (isCaller) {
+      const hasAudio = Boolean(stream?.getAudioTracks().length);
+      const hasVideo = Boolean(stream?.getVideoTracks().length);
+      if (!hasAudio) {
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+      }
+      if (callType === 'video' && !hasVideo) {
+        pc.addTransceiver('video', { direction: 'recvonly' });
+      }
+    }
+
     syncMediaElements();
     return pc;
   };
@@ -246,13 +353,13 @@ export function CallModal({
   // Start outgoing call automatically
   useEffect(() => {
     if (!outgoingTarget) return;
-    cancelledRef.current = false;
+    let effectCancelled = false;
 
     (async () => {
       try {
-        const pc = await createPeerConnection(outgoingTarget.callType);
-        if (cancelledRef.current) {
-          cleanupMedia();
+        const pc = await createPeerConnection(outgoingTarget.callType, true);
+        if (effectCancelled || closedRef.current) {
+          pc.close();
           return;
         }
         const callId = await startOutgoingCall({
@@ -265,30 +372,46 @@ export function CallModal({
           callType: outgoingTarget.callType,
           pc,
         });
-        if (cancelledRef.current) {
+        if (effectCancelled || closedRef.current) {
           await updateCallStatus(callId, 'ended');
-          cleanupMedia();
           return;
         }
         activeCallIdRef.current = callId;
         setActiveCallId(callId);
       } catch (err: unknown) {
-        if ((err as Error)?.message !== 'Call cancelled.') {
+        if (!effectCancelled && (err as Error)?.message !== 'Call cancelled.') {
           showToast(
             'Could not start call',
             'error',
             (err as Error).message || 'Please allow microphone/camera permissions.'
           );
         }
-        cleanupMedia();
-        onClose();
+        if (!effectCancelled) {
+          safeClose();
+        }
       }
     })();
 
     return () => {
-      cancelledRef.current = true;
+      effectCancelled = true;
     };
   }, [outgoingTarget]);
+
+  // 45-second unanswered ring timeout for outgoing calls
+  useEffect(() => {
+    if (!outgoingTarget || !activeCallId || callState?.status === 'accepted' || connected) {
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      if (closedRef.current) return;
+      await updateCallStatus(activeCallId, 'missed');
+      const label = outgoingTarget.callType === 'video' ? 'video call' : 'voice call';
+      postCallLogOnce(outgoingTarget.conversationId, `Missed ${label}`);
+      showToast('No answer', 'info', `${outgoingTarget.calleeName} did not answer.`);
+      safeClose();
+    }, 45_000);
+    return () => window.clearTimeout(timer);
+  }, [outgoingTarget, activeCallId, callState?.status, connected]);
 
   // Listen to call signaling updates & ICE candidates
   useEffect(() => {
@@ -304,8 +427,7 @@ export function CallModal({
         session.status === 'ended' ||
         session.status === 'missed'
       ) {
-        cleanupMedia();
-        onClose();
+        safeClose();
         return;
       }
 
@@ -316,19 +438,26 @@ export function CallModal({
         !remoteDescAppliedRef.current &&
         session.callerId === currentUid
       ) {
-        remoteDescAppliedRef.current = true;
-        await pcRef.current.setRemoteDescription(
-          new RTCSessionDescription({
-            type: session.answer.type as RTCSdpType,
-            sdp: session.answer.sdp,
-          })
-        );
-        for (const c of pendingIceRef.current) {
-          await pcRef.current.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+        if (pcRef.current.signalingState !== 'have-local-offer') {
+          return;
         }
-        pendingIceRef.current = [];
-        setConnected(true);
-        syncMediaElements();
+        remoteDescAppliedRef.current = true;
+        setCallPhase((prev) => (prev === 'connected' ? 'connected' : 'connecting'));
+        try {
+          await pcRef.current.setRemoteDescription(
+            new RTCSessionDescription({
+              type: session.answer.type as RTCSdpType,
+              sdp: session.answer.sdp,
+            })
+          );
+          for (const c of pendingIceRef.current) {
+            await pcRef.current.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+          }
+          pendingIceRef.current = [];
+          syncMediaElements();
+        } catch {
+          setCallPhase('failed');
+        }
       }
     });
 
@@ -346,7 +475,7 @@ export function CallModal({
     };
   }, [activeCallId, incomingCall?.id, currentUid]);
 
-  // Call duration timer
+  // Call duration timer (starts once peer connection connects)
   useEffect(() => {
     if (!connected) return;
     const timer = window.setInterval(() => {
@@ -357,7 +486,7 @@ export function CallModal({
 
   useEffect(() => {
     return () => {
-      cancelledRef.current = true;
+      closedRef.current = true;
       cleanupMedia();
     };
   }, []);
@@ -365,10 +494,17 @@ export function CallModal({
   if (!outgoingTarget && !incomingCall) return null;
 
   const handleAccept = async () => {
-    if (!incomingCall) return;
-    cancelledRef.current = false;
+    if (!incomingCall || accepting) return;
+    setAccepting(true);
+    setAcceptedLocally(true);
+    setCallPhase('connecting');
+
     try {
-      const pc = await createPeerConnection(incomingCall.callType);
+      const pc = await createPeerConnection(incomingCall.callType, false);
+      if (closedRef.current) {
+        pc.close();
+        return;
+      }
       activeCallIdRef.current = incomingCall.id;
       setActiveCallId(incomingCall.id);
       remoteDescAppliedRef.current = true;
@@ -381,51 +517,56 @@ export function CallModal({
         await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
       }
       pendingIceRef.current = [];
-      setConnected(true);
       syncMediaElements();
     } catch (err: unknown) {
       if ((err as Error)?.message !== 'Call cancelled.') {
-        showToast('Call error', 'error', (err as Error).message || 'Unable to access microphone/camera.');
+        showToast(
+          'Call error',
+          'error',
+          (err as Error).message || 'Unable to access microphone/camera.'
+        );
       }
       await updateCallStatus(incomingCall.id, 'ended');
-      cleanupMedia();
-      onClose();
+      safeClose();
+    } finally {
+      setAccepting(false);
     }
   };
 
   const handleReject = async () => {
-    cancelledRef.current = true;
     if (incomingCall) {
       await updateCallStatus(incomingCall.id, 'rejected');
-      onCallLog?.(
+      postCallLogOnce(
         incomingCall.conversationId,
         `Declined ${incomingCall.callType === 'video' ? 'video' : 'voice'} call`
       );
     }
-    cleanupMedia();
-    onClose();
+    safeClose();
   };
 
   const handleEnd = async () => {
-    cancelledRef.current = true;
     const id = activeCallIdRef.current || activeCallId || incomingCall?.id;
     const convId = outgoingTarget?.conversationId || incomingCall?.conversationId;
     if (id) {
       await updateCallStatus(id, 'ended');
     }
-    if (convId) {
-      const label = activeCallType === 'video' ? 'Video call' : 'Voice call';
-      const summary =
-        durationSec > 0 ? `${label} · ${formatTimer}` : `Missed ${label.toLowerCase()}`;
-      onCallLog?.(convId, summary);
-    }
-    cleanupMedia();
-    onClose();
+    const label = activeCallType === 'video' ? 'Video call' : 'Voice call';
+    const summary =
+      durationRef.current > 0
+        ? `${label} · ${formatDuration(durationRef.current)}`
+        : callState?.status === 'accepted' || acceptedLocally
+          ? `${label} ended`
+          : `Missed ${label.toLowerCase()}`;
+    postCallLogOnce(convId, summary);
+    safeClose();
   };
 
   const toggleMute = () => {
     const stream = localStreamRef.current;
-    if (!stream) return;
+    if (!stream || stream.getAudioTracks().length === 0) {
+      showToast('No microphone detected', 'info', 'Your device has no active microphone track.');
+      return;
+    }
     const nextMuted = !muted;
     stream.getAudioTracks().forEach((t) => {
       t.enabled = !nextMuted;
@@ -435,7 +576,10 @@ export function CallModal({
 
   const toggleCamera = () => {
     const stream = localStreamRef.current;
-    if (!stream) return;
+    if (!stream) {
+      showToast('No camera detected', 'info', 'Your device has no active camera track.');
+      return;
+    }
     const videoTracks = stream.getVideoTracks();
     if (videoTracks.length === 0) {
       showToast('No camera detected', 'info', 'Your device has no active camera track.');
@@ -474,9 +618,20 @@ export function CallModal({
     }
   };
 
-  const formatTimer = `${String(Math.floor(durationSec / 60)).padStart(2, '0')}:${String(
-    durationSec % 60
-  ).padStart(2, '0')}`;
+  const formattedTimer = formatDuration(durationSec);
+  const statusSubtitle = isIncomingRinging
+    ? `Incoming ${activeCallType} call...`
+    : callPhase === 'connected'
+      ? formattedTimer
+      : callPhase === 'reconnecting'
+        ? 'Reconnecting...'
+        : callPhase === 'failed'
+          ? 'Connection failed'
+          : callState?.status === 'accepted' || acceptedLocally || callPhase === 'connecting'
+            ? 'Connecting...'
+            : outgoingTarget
+              ? 'Ringing...'
+              : 'Connecting...';
 
   return (
     <div
@@ -484,7 +639,7 @@ export function CallModal({
       role="dialog"
       aria-modal="true"
     >
-      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+      <audio ref={remoteAudioRef} autoPlay playsInline className="sr-only" />
 
       <div className="relative w-full max-w-2xl rounded-3xl border border-slate-800 bg-slate-900 text-white overflow-hidden shadow-2xl">
         {activeCallType === 'video' && !isIncomingRinging ? (
@@ -500,14 +655,12 @@ export function CallModal({
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/75">
                 <Avatar src={partnerAvatar} name={partnerName} size="xl" />
                 <p className="mt-4 font-display text-xl font-bold">{partnerName}</p>
-                <p className="text-sm text-slate-400 mt-1 tabular-nums">
-                  {connected ? formatTimer : outgoingTarget ? 'Ringing...' : 'Connecting video...'}
-                </p>
+                <p className="text-sm text-slate-400 mt-1 tabular-nums">{statusSubtitle}</p>
               </div>
             )}
             {connected && hasRemoteVideo && (
               <span className="absolute top-4 left-4 px-3 py-1 rounded-full bg-slate-950/70 text-xs font-medium text-white tabular-nums">
-                {formatTimer}
+                {formattedTimer}
               </span>
             )}
             <video
@@ -522,34 +675,41 @@ export function CallModal({
           <div className="py-14 px-6 flex flex-col items-center justify-center text-center">
             <Avatar src={partnerAvatar} name={partnerName} size="xl" />
             <h2 className="mt-5 font-display text-2xl font-bold">{partnerName}</h2>
-            <p className="mt-1.5 text-sm text-slate-400 tabular-nums">
-              {isIncomingRinging
-                ? `Incoming ${activeCallType} call...`
-                : connected
-                  ? formatTimer
-                  : 'Calling...'}
-            </p>
+            <p className="mt-1.5 text-sm text-slate-400 tabular-nums">{statusSubtitle}</p>
           </div>
         )}
 
-        <div className="px-6 py-5 bg-slate-950/90 border-t border-slate-800 flex items-center justify-center gap-4">
+        <div className="px-6 py-5 bg-slate-950/90 border-t border-slate-800 flex flex-wrap items-center justify-center gap-4">
+          {audioBlocked && !isIncomingRinging && (
+            <button
+              type="button"
+              onClick={() => syncMediaElements()}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold cursor-pointer"
+            >
+              <Volume2 className="w-4 h-4" />
+              Enable Audio
+            </button>
+          )}
+
           {isIncomingRinging ? (
             <>
               <button
                 type="button"
+                disabled={accepting}
                 onClick={handleReject}
-                className="flex items-center gap-2 px-6 py-3 rounded-full bg-rose-600 hover:bg-rose-700 text-sm font-semibold transition-colors cursor-pointer"
+                className="flex items-center gap-2 px-6 py-3 rounded-full bg-rose-600 hover:bg-rose-700 text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
               >
                 <PhoneOff className="w-4 h-4" />
                 Decline
               </button>
               <button
                 type="button"
+                disabled={accepting}
                 onClick={handleAccept}
-                className="flex items-center gap-2 px-6 py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-sm font-semibold transition-colors cursor-pointer"
+                className="flex items-center gap-2 px-6 py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
               >
                 <Phone className="w-4 h-4" />
-                Accept
+                {accepting ? 'Connecting...' : 'Accept'}
               </button>
             </>
           ) : (

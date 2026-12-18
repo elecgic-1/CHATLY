@@ -85,8 +85,8 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A] text-slate-900 dark:text-slate-100">
-      <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+      <header className="border-b border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525]">
         <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link
             to="/chat"
@@ -105,13 +105,13 @@ export default function SettingsPage() {
         </h1>
 
         {/* Account & Profile Shortcuts */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+        <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] divide-y divide-slate-100 dark:divide-slate-800">
           <Link
             to="/profile"
-            className="flex items-center justify-between p-5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+            className="flex items-center justify-between p-5 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
           >
             <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-[#2563EB]/10 text-[#2563EB] flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-blue-400 flex items-center justify-center">
                 <User className="w-5 h-5" />
               </div>
               <div>
@@ -128,10 +128,10 @@ export default function SettingsPage() {
 
           <Link
             to="/settings/privacy"
-            className="flex items-center justify-between p-5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+            className="flex items-center justify-between p-5 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
           >
             <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-[#6366F1]/10 text-[#6366F1] flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-[#0D9488]/10 text-[#0D9488] dark:text-[#2DD4BF] flex items-center justify-center">
                 <Shield className="w-5 h-5" />
               </div>
               <div>
@@ -148,7 +148,7 @@ export default function SettingsPage() {
         </section>
 
         {/* Appearance */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+        <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6">
           <h2 className="font-display text-base font-bold text-slate-900 dark:text-white mb-4">
             Appearance
           </h2>
@@ -169,7 +169,7 @@ export default function SettingsPage() {
                   onClick={() => handleThemeSelect(opt.id)}
                   className={`flex flex-col items-center justify-center gap-2 p-4 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                     active
-                      ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB] dark:text-blue-400'
+                      ? 'border-[#1D4ED8] bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-blue-400'
                       : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
@@ -182,9 +182,9 @@ export default function SettingsPage() {
         </section>
 
         {/* Notifications */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6 space-y-4">
           <div className="flex items-center gap-2.5 mb-2">
-            <Bell className="w-4 h-4 text-[#2563EB]" />
+            <Bell className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
               Notifications
             </h2>
@@ -204,7 +204,7 @@ export default function SettingsPage() {
             {
               key: 'soundEnabled' as const,
               label: 'Notification Sound',
-              desc: 'Play a subtle chime when messages arrive',
+              desc: 'Play subtle CHATLY chimes when messages or calls arrive',
             },
           ].map((row) => (
             <div key={row.key} className="flex items-center justify-between gap-4">
@@ -218,7 +218,7 @@ export default function SettingsPage() {
                 aria-checked={settings[row.key]}
                 onClick={() => persistSettings({ ...settings, [row.key]: !settings[row.key] })}
                 className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer ${
-                  settings[row.key] ? 'bg-[#2563EB]' : 'bg-slate-300 dark:bg-slate-700'
+                  settings[row.key] ? 'bg-[#1D4ED8]' : 'bg-slate-300 dark:bg-slate-700'
                 }`}
               >
                 <span
@@ -245,7 +245,7 @@ export default function SettingsPage() {
               aria-checked={settings.pushNotifications}
               onClick={handlePushToggle}
               className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer ${
-                settings.pushNotifications ? 'bg-[#2563EB]' : 'bg-slate-300 dark:bg-slate-700'
+                settings.pushNotifications ? 'bg-[#1D4ED8]' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <span
@@ -258,7 +258,7 @@ export default function SettingsPage() {
         </section>
 
         {/* Security & Sessions */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6 space-y-4">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
@@ -292,7 +292,7 @@ export default function SettingsPage() {
               return (
                 <div
                   key={sess.sessionId}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40"
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-[#F4F6FA] dark:bg-[#090D16]"
                 >
                   <div className="flex items-center gap-3">
                     <Laptop className="w-4 h-4 text-slate-500" />
@@ -302,7 +302,9 @@ export default function SettingsPage() {
                         {isCurrent ? ' (This device)' : ''}
                       </p>
                       <p className="text-[11px] text-slate-500 tabular-nums">
-                        {sess.revoked ? 'Signed out' : `Active ${formatConversationTime(sess.lastActiveAt)}`}
+                        {sess.revoked
+                          ? 'Signed out'
+                          : `Active ${formatConversationTime(sess.lastActiveAt)}`}
                       </p>
                     </div>
                   </div>

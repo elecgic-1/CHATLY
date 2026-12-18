@@ -3,9 +3,10 @@ import {
   doc,
   setDoc,
   updateDoc,
+  getDoc,
   getDocs,
+  runTransaction,
   query,
-  where,
   orderBy,
   limit,
   startAfter,
@@ -22,6 +23,7 @@ import { db, OperationType, handleFirestoreError } from '../firebase/config';
 import type {
   ChatMessage,
   MessageAttachment,
+  MessagePoll,
   MessageReplyPreview,
   MessageType,
   TypingState,
@@ -36,7 +38,6 @@ export function subscribeMessages(
 ): Unsubscribe {
   const q = query(
     collection(db, 'conversations', conversationId, 'messages'),
-    where('conversationId', '==', conversationId),
     orderBy('createdAt', 'desc'),
     limit(pageSize)
   );
@@ -66,7 +67,6 @@ export async function loadOlderMessages(
   try {
     const q = query(
       collection(db, 'conversations', conversationId, 'messages'),
-      where('conversationId', '==', conversationId),
       orderBy('createdAt', 'desc'),
       startAfter(cursor),
       limit(pageSize)
@@ -97,13 +97,15 @@ export async function sendMessage(params: {
   content: string;
   type?: MessageType;
   attachments?: MessageAttachment[];
+  poll?: MessagePoll;
   replyTo?: MessageReplyPreview;
   forwarded?: boolean;
   conversationTitle?: string;
 }): Promise<string> {
   const trimmed = params.content.trim().slice(0, LIMITS.MESSAGE_MAX);
-  const type: MessageType = params.type || (params.attachments?.length ? params.attachments[0].kind : 'text');
-  if (!trimmed && (!params.attachments || params.attachments.length === 0)) {
+  const type: MessageType =
+    params.type || (params.poll ? 'poll' : params.attachments?.length ? params.attachments[0].kind : 'text');
+  if (!trimmed && !params.poll && (!params.attachments || params.attachments.length === 0)) {
     throw new Error('Cannot send an empty message.');
   }
 
@@ -116,7 +118,7 @@ export async function sendMessage(params: {
     conversationId: params.conversationId,
     senderId: params.senderId,
     senderName: params.senderName.slice(0, 60),
-    content: trimmed,
+    content: trimmed || (params.poll ? params.poll.question : ''),
     type,
     readBy: [params.senderId],
     deliveredTo: [params.senderId],
@@ -127,6 +129,9 @@ export async function sendMessage(params: {
   if (params.attachments?.length) {
     messagePayload.attachments = params.attachments.slice(0, 5);
   }
+  if (params.poll) {
+    messagePayload.poll = params.poll;
+  }
   if (params.replyTo) {
     messagePayload.replyTo = params.replyTo;
   }
@@ -135,14 +140,18 @@ export async function sendMessage(params: {
   }
 
   const previewText =
-    trimmed ||
-    (type === 'image'
-      ? 'Sent a photo'
-      : type === 'video'
-        ? 'Sent a video'
-        : type === 'file'
-          ? `Sent a file: ${params.attachments?.[0]?.name || 'Attachment'}`
-          : 'Sent a message');
+    type === 'poll'
+      ? `Poll: ${params.poll?.question || trimmed}`
+      : trimmed ||
+        (type === 'image'
+          ? 'Sent a photo'
+          : type === 'video'
+            ? 'Sent a video'
+            : type === 'audio'
+              ? 'Sent a voice message'
+              : type === 'file'
+                ? `Sent a file: ${params.attachments?.[0]?.name || 'Attachment'}`
+                : 'Sent a message');
 
   const batch = writeBatch(db);
   batch.set(msgRef, messagePayload);
@@ -265,7 +274,11 @@ export async function editMessageContent(
   }
 }
 
-export async function unsendMessage(conversationId: string, messageId: string): Promise<void> {
+export async function unsendMessage(
+  conversationId: string,
+  messageId: string,
+  isLatestMessage = false
+): Promise<void> {
   const now = serverTimestamp();
   try {
     await updateDoc(doc(db, 'conversations', conversationId, 'messages', messageId), {
@@ -273,8 +286,106 @@ export async function unsendMessage(conversationId: string, messageId: string): 
       unsent: true,
       updatedAt: now,
     });
+    if (isLatestMessage) {
+      await updateDoc(doc(db, 'conversations', conversationId), {
+        lastMessageText: 'Message unsent',
+        updatedAt: now,
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/messages/${messageId}`);
+  }
+}
+
+export async function voteInPoll(params: {
+  conversationId: string;
+  messageId: string;
+  optionId: string;
+  uid: string;
+}): Promise<void> {
+  const msgRef = doc(db, 'conversations', params.conversationId, 'messages', params.messageId);
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(msgRef);
+      if (!snap.exists()) return;
+      const data = snap.data() as ChatMessage;
+      const poll = data.poll;
+      if (!poll || !Array.isArray(poll.options)) return;
+
+      const targetOpt = poll.options.find((o) => o.id === params.optionId);
+      if (!targetOpt) return;
+      const alreadyVotedTarget = targetOpt.votes.includes(params.uid);
+
+      const nextOptions = poll.options.map((opt) => {
+        const currentVotes = Array.isArray(opt.votes) ? opt.votes : [];
+        if (opt.id === params.optionId) {
+          return {
+            ...opt,
+            votes: alreadyVotedTarget
+              ? currentVotes.filter((v) => v !== params.uid)
+              : Array.from(new Set([...currentVotes, params.uid])),
+          };
+        }
+        if (!poll.allowMultiple && !alreadyVotedTarget) {
+          return {
+            ...opt,
+            votes: currentVotes.filter((v) => v !== params.uid),
+          };
+        }
+        return opt;
+      });
+
+      tx.update(msgRef, {
+        poll: {
+          ...poll,
+          options: nextOptions,
+        },
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.UPDATE,
+      `conversations/${params.conversationId}/messages/${params.messageId}`
+    );
+  }
+}
+
+export async function sendCallLogMessage(params: {
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  summary: string;
+}): Promise<void> {
+  try {
+    const convSnap = await getDoc(doc(db, 'conversations', params.conversationId));
+    if (!convSnap.exists()) return;
+    const msgId = `msg_${crypto.randomUUID().replace(/-/g, '').slice(0, 22)}`;
+    const now = serverTimestamp();
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'conversations', params.conversationId, 'messages', msgId), {
+      conversationId: params.conversationId,
+      senderId: params.senderId,
+      senderName: params.senderName.slice(0, 60),
+      content: params.summary.slice(0, 200),
+      type: 'call',
+      readBy: [params.senderId],
+      deliveredTo: [params.senderId],
+      unsent: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    batch.update(doc(db, 'conversations', params.conversationId), {
+      lastMessageText: params.summary.slice(0, 200),
+      lastMessageType: 'call',
+      lastMessageSenderId: params.senderId,
+      lastMessageAt: now,
+      updatedAt: now,
+    });
+    await batch.commit();
+  } catch {
+    // Non-fatal call log
   }
 }
 

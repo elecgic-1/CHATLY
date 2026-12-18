@@ -65,18 +65,20 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A] flex flex-col justify-center py-10 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#090D16] chat-canvas-bg flex flex-col justify-center py-10 px-4 sm:px-6">
       <div className="max-w-md w-full mx-auto">
         <div className="mb-6 flex items-center justify-center">
           <ChatlyLogo size="sm" />
         </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-sm">
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6 sm:p-8 shadow-sm">
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white mb-1.5">
             Reset Password
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mb-6">
-            {email ? `Choose a new password for ${email}` : 'Set a strong new password for your account.'}
+            {email
+              ? `Choose a new password for ${email}`
+              : 'Set a strong new password for your account.'}
           </p>
 
           {checking ? (
@@ -94,7 +96,7 @@ export default function ResetPasswordPage() {
               </div>
               <Link
                 to="/forgot-password"
-                className="block w-full text-center py-2.5 px-4 rounded-xl bg-[#2563EB] text-white text-sm font-semibold"
+                className="block w-full text-center py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors"
               >
                 Request a new link
               </Link>
@@ -118,20 +120,18 @@ export default function ResetPasswordPage() {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 pr-10 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] px-3.5 pr-10 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 cursor-pointer"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
                 {password && (
-                  <p className="mt-1.5 text-xs text-slate-500">
-                    Strength: {strength.label}
-                  </p>
+                  <p className="mt-1.5 text-xs text-slate-500">Strength: {strength.label}</p>
                 )}
               </div>
 
@@ -144,14 +144,14 @@ export default function ResetPasswordPage() {
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold transition-colors disabled:opacity-60"
+                className="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {loading ? 'Updating password...' : 'Update Password'}
               </button>

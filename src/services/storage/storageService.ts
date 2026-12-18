@@ -6,6 +6,7 @@ import {
 } from 'firebase/storage';
 import { auth, storage } from '../firebase/config';
 import {
+  ALLOWED_AUDIO_TYPES,
   ALLOWED_FILE_TYPES,
   ALLOWED_IMAGE_TYPES,
   ALLOWED_VIDEO_TYPES,
@@ -42,6 +43,11 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
   mp4: 'video/mp4',
   webm: 'video/webm',
   mov: 'video/quicktime',
+  weba: 'audio/webm',
+  ogg: 'audio/ogg',
+  m4a: 'audio/mp4',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
   pdf: 'application/pdf',
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -78,11 +84,14 @@ export interface UploadHandle {
   cancel: () => void;
 }
 
-export function validateAttachmentFile(file: File): { kind: 'image' | 'video' | 'file'; mimeType: string } {
-  const mimeType = resolveAttachmentMimeType(file);
+export function validateAttachmentFile(file: File): {
+  kind: 'image' | 'video' | 'file' | 'audio';
+  mimeType: string;
+} {
+  const mimeType = resolveAttachmentMimeType(file).split(';')[0].trim();
   if (!ALLOWED_FILE_TYPES.includes(mimeType)) {
     throw new Error(
-      `Unsupported file type (${file.type || file.name.split('.').pop() || 'unknown'}). Allowed: JPG, PNG, WEBP, GIF, MP4, WEBM, MOV, PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV, MD, JSON, ZIP, RAR, 7Z.`
+      `Unsupported file type (${file.type || file.name.split('.').pop() || 'unknown'}). Allowed: JPG, PNG, WEBP, GIF, MP4, WEBM, MOV, Audio, PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV, MD, JSON, ZIP, RAR, 7Z.`
     );
   }
   if (ALLOWED_IMAGE_TYPES.includes(mimeType)) {
@@ -96,6 +105,12 @@ export function validateAttachmentFile(file: File): { kind: 'image' | 'video' | 
       throw new Error('Videos must be 50 MB or smaller.');
     }
     return { kind: 'video', mimeType };
+  }
+  if (ALLOWED_AUDIO_TYPES.includes(mimeType)) {
+    if (file.size > LIMITS.MAX_AUDIO_BYTES) {
+      throw new Error('Voice messages must be 15 MB or smaller.');
+    }
+    return { kind: 'audio', mimeType };
   }
   if (file.size > LIMITS.MAX_FILE_BYTES) {
     throw new Error('Files must be 20 MB or smaller.');
@@ -174,6 +189,7 @@ export function uploadChatAttachment(params: {
   conversationId: string;
   senderUid: string;
   file: File;
+  durationSec?: number;
   onProgress?: (percent: number) => void;
 }): UploadHandle {
   const { kind, mimeType } = validateAttachmentFile(params.file);
@@ -218,6 +234,7 @@ export function uploadChatAttachment(params: {
                   mimeType: effectiveMime,
                   storagePath,
                   kind,
+                  ...(typeof params.durationSec === 'number' ? { durationSec: params.durationSec } : {}),
                 });
               } catch (err) {
                 reject(err);
@@ -255,6 +272,7 @@ export function uploadChatAttachment(params: {
       mimeType: uploaded.mimeType || effectiveMime,
       storagePath: uploaded.storagePath,
       kind,
+      ...(typeof params.durationSec === 'number' ? { durationSec: params.durationSec } : {}),
     };
   })();
 

@@ -11,6 +11,8 @@ export interface UserSettings {
   pushNotifications: boolean;
 }
 
+export type ChatThemeId = 'signal' | 'ocean' | 'coral' | 'violet' | 'mint' | 'obsidian';
+
 export interface UserPublicProfile {
   uid: string;
   displayName: string;
@@ -19,6 +21,8 @@ export interface UserPublicProfile {
   usernameLowercase: string;
   avatar?: string;
   bio?: string;
+  statusNote?: string;
+  statusNoteAt?: Timestamp | null;
   isOnline: boolean;
   lastSeen?: Timestamp | null;
   privacyOnlineStatus?: PrivacyScope;
@@ -63,6 +67,9 @@ export interface Conversation {
   adminIds: string[];
   groupName?: string;
   groupAvatar?: string;
+  themeId?: ChatThemeId;
+  quickEmoji?: string;
+  nicknames?: Record<string, string>;
   createdBy: string;
   lastMessageText?: string;
   lastMessageType?: string;
@@ -89,7 +96,20 @@ export interface MessageAttachment {
   size: number;
   mimeType: string;
   storagePath: string;
-  kind: 'image' | 'video' | 'file';
+  kind: 'image' | 'video' | 'file' | 'audio';
+  durationSec?: number;
+}
+
+export interface PollOption {
+  id: string;
+  text: string;
+  votes: string[];
+}
+
+export interface MessagePoll {
+  question: string;
+  options: PollOption[];
+  allowMultiple: boolean;
 }
 
 export interface MessageReplyPreview {
@@ -100,7 +120,7 @@ export interface MessageReplyPreview {
   type: string;
 }
 
-export type MessageType = 'text' | 'image' | 'video' | 'file' | 'system' | 'call';
+export type MessageType = 'text' | 'image' | 'video' | 'file' | 'audio' | 'poll' | 'system' | 'call';
 
 export interface ChatMessage {
   id: string;
@@ -110,6 +130,7 @@ export interface ChatMessage {
   content: string;
   type: MessageType;
   attachments?: MessageAttachment[];
+  poll?: MessagePoll;
   replyTo?: MessageReplyPreview;
   reactions?: Record<string, string[]>;
   readBy: string[];

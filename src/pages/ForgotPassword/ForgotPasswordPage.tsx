@@ -31,7 +31,7 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A] flex flex-col justify-center py-10 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#090D16] chat-canvas-bg flex flex-col justify-center py-10 px-4 sm:px-6">
       <div className="max-w-md w-full mx-auto">
         <div className="mb-6 flex items-center justify-between">
           <Link
@@ -44,7 +44,7 @@ export default function ForgotPasswordPage() {
           <ChatlyLogo size="sm" />
         </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-sm">
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6 sm:p-8 shadow-sm">
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white mb-1.5">
             Forgot Password
           </h1>
@@ -65,7 +65,8 @@ export default function ForgotPasswordPage() {
               <div>
                 <p className="font-semibold mb-1">Check your inbox</p>
                 <p className="text-xs leading-relaxed">
-                  If an account is registered with that email address, a password reset link has been sent.
+                  If an account is registered with that email address, a password reset link has
+                  been sent. Don&apos;t forget to check your Spam folder if you don&apos;t see it.
                 </p>
               </div>
             </div>
@@ -85,14 +86,14 @@ export default function ForgotPasswordPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {loading ? 'Sending reset link...' : 'Send Reset Link'}
               </button>

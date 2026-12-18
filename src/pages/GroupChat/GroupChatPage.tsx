@@ -25,8 +25,8 @@ export default function GroupChatPage() {
   if (!profile) return null;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A] text-slate-900 dark:text-slate-100">
-      <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+      <header className="border-b border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525]">
         <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
           <Link
             to="/chat"
@@ -52,7 +52,7 @@ export default function GroupChatPage() {
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Create Group
@@ -60,8 +60,8 @@ export default function GroupChatPage() {
         </div>
 
         {groups.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center">
-            <Users className="w-10 h-10 text-[#6366F1] mx-auto mb-3" />
+          <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-12 text-center">
+            <Users className="w-10 h-10 text-[#0D9488] dark:text-[#2DD4BF] mx-auto mb-3" />
             <h2 className="font-display text-lg font-bold mb-1">No group chats yet</h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 mb-5">
               Create a group room to collaborate with multiple friends or teammates.
@@ -69,7 +69,7 @@ export default function GroupChatPage() {
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="px-5 py-2.5 rounded-xl bg-[#2563EB] text-white text-sm font-semibold cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold cursor-pointer"
             >
               Start a Group
             </button>
@@ -79,7 +79,7 @@ export default function GroupChatPage() {
             {groups.map((group) => (
               <div
                 key={group.id}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex items-center justify-between gap-4"
+                className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-5 flex items-center justify-between gap-4"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <Avatar
@@ -106,7 +106,7 @@ export default function GroupChatPage() {
                 <button
                   type="button"
                   onClick={() => navigate(`/chat/${group.id}`)}
-                  className="p-2.5 rounded-xl bg-[#2563EB]/10 text-[#2563EB] hover:bg-[#2563EB] hover:text-white transition-colors shrink-0 cursor-pointer"
+                  className="p-2.5 rounded-xl bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-blue-400 hover:bg-[#1D4ED8] hover:text-white transition-colors shrink-0 cursor-pointer"
                   aria-label={`Open ${group.groupName}`}
                 >
                   <MessageSquare className="w-4 h-4" />

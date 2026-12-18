@@ -22,8 +22,8 @@ export default function NotificationsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A] text-slate-900 dark:text-slate-100">
-      <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+      <header className="border-b border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525]">
         <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link
             to="/chat"
@@ -50,15 +50,15 @@ export default function NotificationsPage() {
             <button
               type="button"
               onClick={() => markAllNotificationsRead(profile.uid)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1525] text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
-              <CheckCheck className="w-4 h-4 text-[#2563EB]" />
+              <CheckCheck className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
               Mark All as Read
             </button>
           )}
         </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
           {notifications.length === 0 ? (
             <div className="py-14 px-6 text-center">
               <Bell className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
@@ -77,8 +77,8 @@ export default function NotificationsPage() {
                   key={item.id}
                   className={`flex items-start justify-between gap-4 p-4 transition-colors ${
                     item.isRead
-                      ? 'bg-white dark:bg-slate-900'
-                      : 'bg-blue-50/50 dark:bg-blue-950/20'
+                      ? 'bg-white dark:bg-[#0E1525]'
+                      : 'bg-[#1D4ED8]/[0.05] dark:bg-[#1D4ED8]/10'
                   }`}
                 >
                   <button
@@ -97,7 +97,7 @@ export default function NotificationsPage() {
                       className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                         item.isRead
                           ? 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                          : 'bg-[#2563EB]/10 text-[#2563EB] dark:text-blue-400'
+                          : 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-blue-400'
                       }`}
                     >
                       <Icon className="w-4 h-4" />
@@ -108,7 +108,7 @@ export default function NotificationsPage() {
                           {item.title}
                         </p>
                         {!item.isRead && (
-                          <span className="w-2 h-2 rounded-full bg-[#2563EB] shrink-0" />
+                          <span className="w-2 h-2 rounded-full bg-[#1D4ED8] shrink-0" />
                         )}
                       </div>
                       <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2">

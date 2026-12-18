@@ -9,6 +9,8 @@ import {
   Image as ImageIcon,
   Send,
   ChevronLeft,
+  ChevronUp,
+  ChevronDown,
   X,
   Check,
   CheckCheck,
@@ -23,14 +25,22 @@ import {
   FileText,
   Download,
   Loader2,
+  Mic,
+  BarChart3,
+  ArrowDown,
+  PhoneCall,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { EmojiPickerPopover, QUICK_REACTIONS } from './EmojiPickerPopover';
+import { VoiceRecorderBar } from './VoiceRecorderBar';
+import { VoiceMessageBubble } from './VoiceMessageBubble';
+import { PollBubble } from './PollBubble';
 import {
   formatDateDivider,
   formatFileSize,
   formatLastSeen,
   formatMessageTime,
+  getChatTheme,
 } from '../../utils/validation';
 import {
   deleteMessageForMe,
@@ -39,6 +49,7 @@ import {
   setTypingStatus,
   toggleMessageReaction,
   unsendMessage,
+  voteInPoll,
 } from '../../services/messages/messageService';
 import {
   pinConversationMessage,
@@ -84,9 +95,54 @@ interface ChatWindowProps {
   onToggleSearchBar: () => void;
   onLoadOlder: () => void;
   onStartCall: (callType: CallType) => void;
+  onOpenPollModal: () => void;
   onForwardMessage: (msg: ChatMessage) => void;
-  onOpenLightbox: (url: string, title?: string) => void;
+  onOpenLightbox: (url: string, title?: string, kind?: 'image' | 'video') => void;
   onUnblockPartner: () => void;
+}
+
+function renderMessageText(text: string, highlightTerm: string, isMine: boolean) {
+  const urlRegex = /(https?:\/\/[^\s<>"'`]+)/gi;
+  const parts = text.split(urlRegex);
+
+  return parts.map((part, i) => {
+    if (/^https?:\/\//i.test(part)) {
+      return (
+        <a
+          key={i}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`underline underline-offset-2 break-all ${
+            isMine ? 'text-white hover:text-white/85' : 'text-[#1D4ED8] dark:text-blue-400 hover:opacity-80'
+          }`}
+        >
+          {part}
+        </a>
+      );
+    }
+
+    if (!highlightTerm.trim()) {
+      return <React.Fragment key={i}>{part}</React.Fragment>;
+    }
+
+    const escaped = highlightTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const matchRegex = new RegExp(`(${escaped})`, 'gi');
+    const subParts = part.split(matchRegex);
+    return (
+      <React.Fragment key={i}>
+        {subParts.map((sp, j) =>
+          sp.toLowerCase() === highlightTerm.trim().toLowerCase() ? (
+            <mark key={j} className="rounded px-0.5 bg-amber-300 text-slate-900">
+              {sp}
+            </mark>
+          ) : (
+            <React.Fragment key={j}>{sp}</React.Fragment>
+          )
+        )}
+      </React.Fragment>
+    );
+  });
 }
 
 export function ChatWindow({
@@ -107,6 +163,7 @@ export function ChatWindow({
   onToggleSearchBar,
   onLoadOlder,
   onStartCall,
+  onOpenPollModal,
   onForwardMessage,
   onOpenLightbox,
   onUnblockPartner,
@@ -118,20 +175,37 @@ export function ChatWindow({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [reactingMessageId, setReactingMessageId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [searchMatchIdx, setSearchMatchIdx] = useState(0);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [sending, setSending] = useState(false);
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const emojiContainerRef = useRef<HTMLDivElement | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
   const lastTypingEmitRef = useRef<number>(0);
+  const isNearBottomRef = useRef(true);
 
+  const theme = getChatTheme(conversation.themeId);
+  const quickEmoji = conversation.quickEmoji || '👍';
   const isGroup = conversation.type === 'group';
+
+  const getDisplayName = (uid: string, fallback?: string) => {
+    const nick = conversation.nicknames?.[uid];
+    if (nick) return nick;
+    if (uid === currentUser.uid) return currentUser.displayName;
+    return profilesMap[uid]?.displayName || fallback || 'Member';
+  };
+
   const title = isGroup
     ? conversation.groupName || 'Group Chat'
-    : partner?.displayName || 'CHATLY User';
+    : getDisplayName(partner?.uid || '', partner?.displayName || 'CHATLY User');
 
   const partnerOnline = Boolean(
     !isGroup && partner && partner.privacyOnlineStatus !== 'nobody' && partner.isOnline
@@ -139,7 +213,7 @@ export function ChatWindow({
   const partnerSubtitle = isGroup
     ? `${conversation.participants.length} members`
     : partnerOnline
-      ? 'Online'
+      ? 'Active now'
       : partner?.privacyLastSeen === 'nobody'
         ? `@${partner?.username || 'user'}`
         : `${formatLastSeen(partner?.lastSeen)} · @${partner?.username || 'user'}`;
@@ -149,28 +223,105 @@ export function ChatWindow({
     setReplyTo(null);
     setEditingMsg(null);
     setShowEmojiPicker(false);
+    setReactingMessageId(null);
     setSearchTerm('');
+    setSearchMatchIdx(0);
+    setIsRecordingVoice(false);
+    isNearBottomRef.current = true;
+    setShowScrollBottom(false);
   }, [conversation.id]);
 
-  // Auto scroll on new message
+  // Outside click and Escape key close emoji & reaction popovers
   useEffect(() => {
-    if (!loadingOlder) {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowEmojiPicker(false);
+        setReactingMessageId(null);
+      }
+    };
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        emojiContainerRef.current &&
+        !emojiContainerRef.current.contains(e.target as Node)
+      ) {
+        setShowEmojiPicker(false);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, []);
+
+  const nonDeletedMessages = useMemo(
+    () => messages.filter((m) => !m.deletedFor?.includes(currentUser.uid)),
+    [messages, currentUser.uid]
+  );
+
+  // In-chat search matches (chronological)
+  const searchMatches = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return [];
+    return nonDeletedMessages.filter((m) => {
+      if (m.unsent) return false;
+      const textMatch = m.content.toLowerCase().includes(q);
+      const fileMatch = m.attachments?.some((a) => a.name.toLowerCase().includes(q));
+      return textMatch || fileMatch;
+    });
+  }, [nonDeletedMessages, searchTerm]);
+
+  useEffect(() => {
+    setSearchMatchIdx(searchMatches.length > 0 ? searchMatches.length - 1 : 0);
+  }, [searchTerm, searchMatches.length]);
+
+  const scrollToMessage = (messageId: string) => {
+    const el = document.getElementById(`msg-${messageId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlightedMessageId(messageId);
+      window.setTimeout(() => {
+        setHighlightedMessageId((prev) => (prev === messageId ? null : prev));
+      }, 1800);
+    } else {
+      showToast('Message not loaded yet', 'info', 'Load older messages to jump further back.');
+    }
+  };
+
+  // Auto-scroll when near bottom or switching threads
+  useEffect(() => {
+    if (!loadingOlder && isNearBottomRef.current) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages.length, conversation.id, loadingOlder]);
+  }, [nonDeletedMessages.length, conversation.id, loadingOlder]);
 
-  const visibleMessages = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    return messages.filter((m) => {
-      if (m.deletedFor?.includes(currentUser.uid)) return false;
-      if (q) {
-        const textMatch = m.content.toLowerCase().includes(q);
-        const fileMatch = m.attachments?.some((a) => a.name.toLowerCase().includes(q));
-        return textMatch || fileMatch;
+  // Map latest message index seen by each other participant (Messenger-style mini Seen avatars)
+  const latestSeenByMap = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    const seenAssigned = new Set<string>();
+    for (let i = nonDeletedMessages.length - 1; i >= 0; i--) {
+      const m = nonDeletedMessages[i];
+      if (m.unsent || m.pending) continue;
+      for (const uid of m.readBy || []) {
+        if (uid !== currentUser.uid && uid !== m.senderId && !seenAssigned.has(uid)) {
+          seenAssigned.add(uid);
+          if (!map[m.id]) map[m.id] = [];
+          map[m.id].push(uid);
+        }
       }
-      return true;
-    });
-  }, [messages, currentUser.uid, searchTerm]);
+    }
+    return map;
+  }, [nonDeletedMessages, currentUser.uid]);
+
+  const handleScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const near = distanceFromBottom < 140;
+    isNearBottomRef.current = near;
+    setShowScrollBottom(!near);
+  };
 
   const handleDraftChange = (val: string) => {
     setDraft(val);
@@ -187,7 +338,7 @@ export function ChatWindow({
     }, 2500);
   };
 
-  const handleFilesSelected = (files: FileList | null) => {
+  const handleFilesSelected = (files: FileList | File[] | null) => {
     if (!files || files.length === 0) return;
     Array.from(files).slice(0, 5).forEach((file) => {
       const id = crypto.randomUUID();
@@ -237,6 +388,46 @@ export function ChatWindow({
     setPendingUploads((prev) => prev.filter((item) => item.id !== upload.id));
   };
 
+  const handleSendVoiceNote = async (file: File, durationSec: number) => {
+    const handle = uploadChatAttachment({
+      conversationId: conversation.id,
+      senderUid: currentUser.uid,
+      file,
+      durationSec,
+    });
+    const attachment = await handle.promise;
+    await sendMessage({
+      conversationId: conversation.id,
+      senderId: currentUser.uid,
+      senderName: currentUser.displayName,
+      participants: conversation.participants,
+      content: '',
+      type: 'audio',
+      attachments: [attachment],
+      replyTo: replyTo || undefined,
+      conversationTitle: isGroup ? conversation.groupName : undefined,
+    });
+    setReplyTo(null);
+  };
+
+  const handleQuickEmoji = async () => {
+    if (isBlocked || sending) return;
+    isNearBottomRef.current = true;
+    try {
+      await sendMessage({
+        conversationId: conversation.id,
+        senderId: currentUser.uid,
+        senderName: currentUser.displayName,
+        participants: conversation.participants,
+        content: quickEmoji,
+        type: 'text',
+        conversationTitle: isGroup ? conversation.groupName : undefined,
+      });
+    } catch (err: unknown) {
+      showToast('Failed to send', 'error', (err as Error).message);
+    }
+  };
+
   const handleSend = async () => {
     if (isBlocked) return;
     if (editingMsg) {
@@ -279,6 +470,7 @@ export function ChatWindow({
     pendingUploads.forEach((u) => u.previewUrl && URL.revokeObjectURL(u.previewUrl));
     setPendingUploads([]);
     setShowEmojiPicker(false);
+    isNearBottomRef.current = true;
 
     try {
       await sendMessage({
@@ -304,10 +496,66 @@ export function ChatWindow({
     }
   };
 
+  const handleComposerPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const files: File[] = [];
+    for (const item of Array.from(items)) {
+      if (item.kind === 'file') {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length > 0) {
+      e.preventDefault();
+      handleFilesSelected(files);
+    }
+  };
+
+  const handleStepMatch = (delta: number) => {
+    if (searchMatches.length === 0) return;
+    const nextIdx = (searchMatchIdx + delta + searchMatches.length) % searchMatches.length;
+    setSearchMatchIdx(nextIdx);
+    scrollToMessage(searchMatches[nextIdx].id);
+  };
+
+  const hasDraftOrFiles = Boolean(draft.trim() || pendingUploads.length > 0 || editingMsg);
+
   return (
-    <section className="flex-1 flex flex-col h-full min-w-0 bg-[#F8FAFC] dark:bg-[#0F172A]">
+    <section
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!isBlocked) setIsDraggingOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          setIsDraggingOver(false);
+        }
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDraggingOver(false);
+        if (!isBlocked && e.dataTransfer?.files?.length) {
+          handleFilesSelected(e.dataTransfer.files);
+        }
+      }}
+      className="relative flex-1 flex flex-col h-full min-w-0 chat-canvas-bg"
+    >
+      {/* Drag-and-drop overlay */}
+      {isDraggingOver && (
+        <div className="absolute inset-4 z-40 rounded-3xl border-2 border-dashed border-[#1D4ED8] bg-white/85 dark:bg-[#090D16]/85 backdrop-blur-xs flex flex-col items-center justify-center pointer-events-none">
+          <ImageIcon className="w-10 h-10 text-[#1D4ED8] mb-2" />
+          <p className="font-display text-lg font-bold text-slate-900 dark:text-white">
+            Drop files to share
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Photos, videos, or documents up to 50 MB
+          </p>
+        </div>
+      )}
+
       {/* Chat Header */}
-      <header className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3 shrink-0">
+      <header className="px-4 py-3 border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-[#0E1525]/95 backdrop-blur-sm flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -343,7 +591,7 @@ export function ChatWindow({
                 onClick={() => onStartCall('voice')}
                 title="Voice Call"
                 aria-label="Voice Call"
-                className="p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-[#2563EB] transition-colors cursor-pointer"
+                className={`p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${theme.accentText}`}
               >
                 <Phone className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
@@ -352,7 +600,7 @@ export function ChatWindow({
                 onClick={() => onStartCall('video')}
                 title="Video Call"
                 aria-label="Video Call"
-                className="p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-[#2563EB] transition-colors cursor-pointer"
+                className={`p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${theme.accentText}`}
               >
                 <Video className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
@@ -365,7 +613,7 @@ export function ChatWindow({
             aria-label="Search in Conversation"
             className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
               showSearchBar
-                ? 'bg-[#2563EB]/10 text-[#2563EB]'
+                ? `${theme.softBg} ${theme.accentText}`
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
@@ -374,11 +622,11 @@ export function ChatWindow({
           <button
             type="button"
             onClick={onToggleDetails}
-            title="Chat Information"
-            aria-label="Chat Information"
+            title="Chat Studio & Details"
+            aria-label="Chat Studio & Details"
             className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
               detailsOpen
-                ? 'bg-[#2563EB]/10 text-[#2563EB]'
+                ? `${theme.softBg} ${theme.accentText}`
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
@@ -387,22 +635,50 @@ export function ChatWindow({
         </div>
       </header>
 
-      {/* Search in Conversation Bar */}
+      {/* Search in Conversation Bar with Match Stepper */}
       {showSearchBar && (
-        <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2">
+        <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1525] flex items-center gap-2">
           <Search className="w-4 h-4 text-slate-400 shrink-0" />
           <input
             type="text"
             autoFocus
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && searchMatches.length > 0) {
+                e.preventDefault();
+                scrollToMessage(searchMatches[searchMatchIdx].id);
+              }
+            }}
             placeholder="Search messages or filenames..."
             className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white focus:outline-none"
           />
           {searchTerm && (
-            <span className="text-xs text-slate-400 tabular-nums">
-              {visibleMessages.length} matches
-            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-xs font-mono text-slate-500 tabular-nums mr-1">
+                {searchMatches.length === 0
+                  ? '0 matches'
+                  : `${searchMatchIdx + 1} / ${searchMatches.length}`}
+              </span>
+              <button
+                type="button"
+                disabled={searchMatches.length === 0}
+                onClick={() => handleStepMatch(-1)}
+                aria-label="Previous match"
+                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronUp className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={searchMatches.length === 0}
+                onClick={() => handleStepMatch(1)}
+                aria-label="Next match"
+                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+            </div>
           )}
           <button
             type="button"
@@ -410,27 +686,32 @@ export function ChatWindow({
               setSearchTerm('');
               onToggleSearchBar();
             }}
-            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            aria-label="Close search"
+            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Pinned Message Banner */}
+      {/* Clickable Pinned Message Banner */}
       {conversation.pinnedMessageId && conversation.pinnedMessageText && (
-        <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-blue-50/70 dark:bg-blue-950/20 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <Pin className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
+        <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#0E1525]/90 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => scrollToMessage(conversation.pinnedMessageId!)}
+            className="flex items-center gap-2 min-w-0 flex-1 text-left hover:opacity-80 cursor-pointer"
+          >
+            <Pin className={`w-3.5 h-3.5 shrink-0 ${theme.accentText}`} />
             <p className="text-xs text-slate-700 dark:text-slate-200 truncate">
               <span className="font-semibold">Pinned:</span> {conversation.pinnedMessageText}
             </p>
-          </div>
+          </button>
           <button
             type="button"
             onClick={() => unpinConversationMessage(conversation.id)}
             aria-label="Unpin message"
-            className="text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+            className="text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -438,14 +719,19 @@ export function ChatWindow({
       )}
 
       {/* Message Feed */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-4 py-5 space-y-2">
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleScroll}
+        onClick={() => setReactingMessageId(null)}
+        className="flex-1 overflow-y-auto px-4 py-5 space-y-1.5"
+      >
         {hasMoreMessages && !loadingMessages && (
           <div className="flex justify-center pb-3">
             <button
               type="button"
               onClick={onLoadOlder}
               disabled={loadingOlder}
-              className="px-4 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              className="px-4 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1525] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
               {loadingOlder ? 'Loading earlier messages...' : 'Load older messages'}
             </button>
@@ -463,7 +749,7 @@ export function ChatWindow({
               </div>
             ))}
           </div>
-        ) : visibleMessages.length === 0 ? (
+        ) : nonDeletedMessages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center py-12">
             <Avatar
               src={isGroup ? conversation.groupAvatar : partner?.avatar}
@@ -475,21 +761,19 @@ export function ChatWindow({
               {title}
             </h3>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 max-w-xs">
-              {searchTerm
-                ? 'No messages matched your search.'
-                : 'Send a message, photo, or file to start the conversation.'}
+              Send a message, voice note, poll, or photo to start the conversation.
             </p>
           </div>
         ) : (
-          visibleMessages.map((msg, idx) => {
-            const prev = visibleMessages[idx - 1];
+          nonDeletedMessages.map((msg, idx) => {
+            const prev = nonDeletedMessages[idx - 1];
             const dateLabel = formatDateDivider(msg.createdAt);
             const prevDateLabel = prev ? formatDateDivider(prev.createdAt) : null;
             const showDateDivider = dateLabel !== prevDateLabel;
 
             if (msg.type === 'system') {
               return (
-                <div key={msg.id}>
+                <div key={msg.id} id={`msg-${msg.id}`}>
                   {showDateDivider && (
                     <div className="my-4 text-center">
                       <span className="text-[11px] font-medium text-slate-400">{dateLabel}</span>
@@ -502,23 +786,56 @@ export function ChatWindow({
               );
             }
 
+            if (msg.type === 'call') {
+              return (
+                <div key={msg.id} id={`msg-${msg.id}`}>
+                  {showDateDivider && (
+                    <div className="my-4 text-center">
+                      <span className="text-[11px] font-medium text-slate-400">{dateLabel}</span>
+                    </div>
+                  )}
+                  <div className="my-3 flex justify-center">
+                    <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1525] px-3.5 py-1.5 text-xs text-slate-600 dark:text-slate-300 shadow-2xs">
+                      <PhoneCall className={`w-3.5 h-3.5 ${theme.accentText}`} />
+                      <span>{msg.content}</span>
+                      <span className="text-slate-400 font-mono tabular-nums">
+                        · {formatMessageTime(msg.createdAt)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
             const isMine = msg.senderId === currentUser.uid;
             const senderProfile = profilesMap[msg.senderId];
+            const senderLabel = getDisplayName(msg.senderId, msg.senderName);
             const sameSenderAsPrev =
               prev &&
               prev.type !== 'system' &&
+              prev.type !== 'call' &&
               prev.senderId === msg.senderId &&
               !showDateDivider;
 
             const readByOthers = (msg.readBy || []).filter((id) => id !== msg.senderId);
             const deliveredToOthers = (msg.deliveredTo || []).filter((id) => id !== msg.senderId);
+            const seenHereUids = latestSeenByMap[msg.id] || [];
 
             const reactionEntries = Object.entries(msg.reactions || {}).filter(
               ([, users]) => Array.isArray(users) && users.length > 0
             );
 
+            const isLatestMessage = idx === nonDeletedMessages.length - 1;
+            const isHighlighted = highlightedMessageId === msg.id;
+
             return (
-              <div key={msg.id}>
+              <div
+                key={msg.id}
+                id={`msg-${msg.id}`}
+                className={`transition-all rounded-2xl ${
+                  isHighlighted ? 'ring-2 ring-[#1D4ED8]/50 bg-[#1D4ED8]/5 p-1 -m-1' : ''
+                }`}
+              >
                 {showDateDivider && (
                   <div className="my-4 text-center">
                     <span className="text-[11px] font-medium text-slate-400">{dateLabel}</span>
@@ -535,7 +852,7 @@ export function ChatWindow({
                       {!sameSenderAsPrev && (
                         <Avatar
                           src={senderProfile?.avatar}
-                          name={msg.senderName || senderProfile?.displayName}
+                          name={senderLabel}
                           size="xs"
                         />
                       )}
@@ -543,27 +860,30 @@ export function ChatWindow({
                   )}
 
                   <div
-                    className={`flex flex-col max-w-[78%] sm:max-w-[66%] ${
+                    className={`flex flex-col max-w-[80%] sm:max-w-[66%] ${
                       isMine ? 'items-end' : 'items-start'
                     }`}
                   >
                     {!isMine && isGroup && !sameSenderAsPrev && (
                       <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 ml-1 mb-0.5">
-                        {msg.senderName || senderProfile?.displayName || 'Member'}
+                        {senderLabel}
                       </span>
                     )}
 
-                    <div className="relative flex items-center gap-1.5">
+                    <div
+                      className="relative flex items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       {/* Hover Actions (left side for mine) */}
                       {isMine && !msg.unsent && (
-                        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-1 py-0.5 shadow-xs">
+                        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 bg-white dark:bg-[#0E1525] border border-slate-200 dark:border-slate-700 rounded-lg px-1 py-0.5 shadow-xs">
                           <button
                             type="button"
                             onClick={() =>
                               setReactingMessageId(reactingMessageId === msg.id ? null : msg.id)
                             }
                             title="React"
-                            className="p-1 text-slate-500 hover:text-[#2563EB] cursor-pointer"
+                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
                           >
                             <Smile className="w-3.5 h-3.5" />
                           </button>
@@ -573,13 +893,13 @@ export function ChatWindow({
                               setReplyTo({
                                 messageId: msg.id,
                                 senderId: msg.senderId,
-                                senderName: msg.senderName || currentUser.displayName,
+                                senderName: senderLabel,
                                 content: msg.content || '[Attachment]',
                                 type: msg.type,
                               })
                             }
                             title="Reply"
-                            className="p-1 text-slate-500 hover:text-[#2563EB] cursor-pointer"
+                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
                           >
                             <Reply className="w-3.5 h-3.5" />
                           </button>
@@ -591,7 +911,7 @@ export function ChatWindow({
                                 setDraft(msg.content);
                               }}
                               title="Edit"
-                              className="p-1 text-slate-500 hover:text-[#2563EB] cursor-pointer"
+                              className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
@@ -599,7 +919,7 @@ export function ChatWindow({
                           <button
                             type="button"
                             onClick={() =>
-                              unsendMessage(conversation.id, msg.id).catch((e) =>
+                              unsendMessage(conversation.id, msg.id, isLatestMessage).catch((e) =>
                                 showToast('Error', 'error', e.message)
                               )
                             }
@@ -612,7 +932,7 @@ export function ChatWindow({
                             type="button"
                             onClick={() => onForwardMessage(msg)}
                             title="Forward"
-                            className="p-1 text-slate-500 hover:text-[#2563EB] cursor-pointer"
+                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
                           >
                             <Forward className="w-3.5 h-3.5" />
                           </button>
@@ -626,7 +946,7 @@ export function ChatWindow({
                               )
                             }
                             title="Pin"
-                            className="p-1 text-slate-500 hover:text-[#2563EB] cursor-pointer"
+                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
                           >
                             <Pin className="w-3.5 h-3.5" />
                           </button>
@@ -639,14 +959,14 @@ export function ChatWindow({
                           msg.unsent
                             ? 'border border-slate-200 dark:border-slate-700 bg-transparent text-slate-400 italic'
                             : isMine
-                              ? 'bg-[#2563EB] text-white rounded-br-sm'
-                              : 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700/80 rounded-bl-sm'
+                              ? `${theme.bubbleBg} text-white rounded-br-sm shadow-xs`
+                              : 'bg-white dark:bg-[#0E1525] text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-800 rounded-bl-sm'
                         }`}
                       >
                         {msg.forwarded && !msg.unsent && (
                           <p
                             className={`text-[11px] mb-1 flex items-center gap-1 ${
-                              isMine ? 'text-blue-100' : 'text-slate-400'
+                              isMine ? 'text-white/80' : 'text-slate-400'
                             }`}
                           >
                             <Forward className="w-3 h-3" /> Forwarded
@@ -654,27 +974,46 @@ export function ChatWindow({
                         )}
 
                         {msg.replyTo && !msg.unsent && (
-                          <div
-                            className={`mb-2 px-2.5 py-1.5 rounded-lg text-xs border ${
+                          <button
+                            type="button"
+                            onClick={() => scrollToMessage(msg.replyTo!.messageId)}
+                            className={`w-full text-left mb-2 px-2.5 py-1.5 rounded-lg text-xs border cursor-pointer ${
                               isMine
-                                ? 'bg-blue-700/50 border-blue-400/40 text-blue-50'
-                                : 'bg-slate-50 dark:bg-slate-900/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                ? 'bg-black/15 border-white/25 text-white/95'
+                                : 'bg-slate-50 dark:bg-[#090D16] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                             }`}
                           >
                             <p className="font-semibold text-[11px]">{msg.replyTo.senderName}</p>
                             <p className="truncate">{msg.replyTo.content}</p>
-                          </div>
+                          </button>
+                        )}
+
+                        {!msg.unsent && msg.type === 'poll' && msg.poll && (
+                          <PollBubble
+                            poll={msg.poll}
+                            currentUid={currentUser.uid}
+                            profilesMap={profilesMap}
+                            isMine={isMine}
+                            onVote={(optionId) =>
+                              voteInPoll({
+                                conversationId: conversation.id,
+                                messageId: msg.id,
+                                optionId,
+                                uid: currentUser.uid,
+                              })
+                            }
+                          />
                         )}
 
                         {!msg.unsent && msg.attachments && msg.attachments.length > 0 && (
-                          <div className="space-y-2 mb-1.5">
+                          <div className="space-y-2 mb-1">
                             {msg.attachments.map((att, aIdx) => {
                               if (att.kind === 'image') {
                                 return (
                                   <button
                                     key={`${att.storagePath}-${aIdx}`}
                                     type="button"
-                                    onClick={() => onOpenLightbox(att.url, att.name)}
+                                    onClick={() => onOpenLightbox(att.url, att.name, 'image')}
                                     className="block rounded-xl overflow-hidden max-w-xs cursor-pointer"
                                   >
                                     <img
@@ -696,6 +1035,16 @@ export function ChatWindow({
                                   />
                                 );
                               }
+                              if (att.kind === 'audio') {
+                                return (
+                                  <VoiceMessageBubble
+                                    key={`${att.storagePath}-${aIdx}`}
+                                    url={att.url}
+                                    durationSec={att.durationSec}
+                                    isMine={isMine}
+                                  />
+                                );
+                              }
                               return (
                                 <a
                                   key={`${att.storagePath}-${aIdx}`}
@@ -705,14 +1054,14 @@ export function ChatWindow({
                                   download={att.name}
                                   className={`flex items-center gap-3 p-2.5 rounded-xl border transition-colors ${
                                     isMine
-                                      ? 'bg-blue-700/60 border-blue-400/30 text-white hover:bg-blue-700'
-                                      : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white hover:bg-slate-100'
+                                      ? 'bg-black/15 border-white/25 text-white hover:bg-black/25'
+                                      : 'bg-slate-50 dark:bg-[#090D16] border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
                                   }`}
                                 >
                                   <FileText className="w-5 h-5 shrink-0" />
                                   <div className="min-w-0 flex-1">
                                     <p className="text-xs font-semibold truncate">{att.name}</p>
-                                    <p className="text-[11px] opacity-80 tabular-nums">
+                                    <p className="text-[11px] opacity-80 tabular-nums font-mono">
                                       {formatFileSize(att.size)}
                                     </p>
                                   </div>
@@ -723,21 +1072,25 @@ export function ChatWindow({
                           </div>
                         )}
 
-                        {msg.content && (
-                          <p className="whitespace-pre-wrap">{msg.content}</p>
+                        {msg.content && msg.type !== 'poll' && (
+                          <p className="whitespace-pre-wrap">
+                            {msg.unsent
+                              ? msg.content
+                              : renderMessageText(msg.content, searchTerm, isMine)}
+                          </p>
                         )}
                       </div>
 
                       {/* Hover Actions (right side for partner) */}
                       {!isMine && !msg.unsent && (
-                        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-1 py-0.5 shadow-xs">
+                        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 bg-white dark:bg-[#0E1525] border border-slate-200 dark:border-slate-700 rounded-lg px-1 py-0.5 shadow-xs">
                           <button
                             type="button"
                             onClick={() =>
                               setReactingMessageId(reactingMessageId === msg.id ? null : msg.id)
                             }
                             title="React"
-                            className="p-1 text-slate-500 hover:text-[#2563EB] cursor-pointer"
+                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
                           >
                             <Smile className="w-3.5 h-3.5" />
                           </button>
@@ -747,13 +1100,13 @@ export function ChatWindow({
                               setReplyTo({
                                 messageId: msg.id,
                                 senderId: msg.senderId,
-                                senderName: msg.senderName || senderProfile?.displayName || 'User',
+                                senderName: senderLabel,
                                 content: msg.content || '[Attachment]',
                                 type: msg.type,
                               })
                             }
                             title="Reply"
-                            className="p-1 text-slate-500 hover:text-[#2563EB] cursor-pointer"
+                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
                           >
                             <Reply className="w-3.5 h-3.5" />
                           </button>
@@ -765,7 +1118,7 @@ export function ChatWindow({
                                 showToast('Copied to clipboard', 'info');
                               }}
                               title="Copy"
-                              className="p-1 text-slate-500 hover:text-[#2563EB] cursor-pointer"
+                              className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </button>
@@ -774,9 +1127,23 @@ export function ChatWindow({
                             type="button"
                             onClick={() => onForwardMessage(msg)}
                             title="Forward"
-                            className="p-1 text-slate-500 hover:text-[#2563EB] cursor-pointer"
+                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
                           >
                             <Forward className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              pinConversationMessage(
+                                conversation.id,
+                                msg.id,
+                                msg.content || 'Attachment'
+                              )
+                            }
+                            title="Pin"
+                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+                          >
+                            <Pin className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
@@ -796,7 +1163,7 @@ export function ChatWindow({
                         <div
                           className={`absolute -top-11 ${
                             isMine ? 'right-0' : 'left-0'
-                          } z-30 flex items-center gap-1 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 shadow-lg`}
+                          } z-30 flex items-center gap-1 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1525] px-2 py-1 shadow-lg animate-chatly-in`}
                         >
                           {QUICK_REACTIONS.map((emoji) => (
                             <button
@@ -821,15 +1188,19 @@ export function ChatWindow({
                       )}
                     </div>
 
-                    {/* Reactions summary */}
+                    {/* Reactions summary with voter tooltip */}
                     {reactionEntries.length > 0 && !msg.unsent && (
                       <div className="flex flex-wrap gap-1 mt-1">
                         {reactionEntries.map(([emoji, users]) => {
                           const iReacted = users.includes(currentUser.uid);
+                          const reactorNames = users
+                            .map((u) => (u === currentUser.uid ? 'You' : getDisplayName(u)))
+                            .join(', ');
                           return (
                             <button
                               key={emoji}
                               type="button"
+                              title={reactorNames}
                               onClick={() =>
                                 toggleMessageReaction({
                                   conversationId: conversation.id,
@@ -841,22 +1212,22 @@ export function ChatWindow({
                               }
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs border transition-colors cursor-pointer ${
                                 iReacted
-                                  ? 'bg-[#2563EB]/10 border-[#2563EB]/40 text-[#2563EB] dark:text-blue-400'
-                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                                  ? `${theme.softBg} border-[#1D4ED8]/40 ${theme.accentText}`
+                                  : 'bg-white dark:bg-[#0E1525] border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
                               }`}
                             >
                               <span>{emoji}</span>
-                              <span className="tabular-nums font-medium">{users.length}</span>
+                              <span className="font-mono tabular-nums font-medium">{users.length}</span>
                             </button>
                           );
                         })}
                       </div>
                     )}
 
-                    {/* Timestamp + Delivery / Seen Status */}
-                    <div className="flex items-center gap-1.5 mt-1 px-1 text-[11px] text-slate-400 tabular-nums">
+                    {/* Timestamp + Delivery + Seen mini avatars */}
+                    <div className="flex items-center gap-1.5 mt-1 px-1 text-[11px] font-mono text-slate-400 tabular-nums">
                       <span>{formatMessageTime(msg.createdAt)}</span>
-                      {msg.editedAt && !msg.unsent && <span>· Edited</span>}
+                      {msg.editedAt && !msg.unsent && <span className="font-sans">· Edited</span>}
                       {isMine && !msg.unsent && (
                         <span
                           title={
@@ -873,12 +1244,31 @@ export function ChatWindow({
                           {msg.pending ? (
                             <Clock className="w-3 h-3 text-slate-400" />
                           ) : readByOthers.length > 0 ? (
-                            <CheckCheck className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" />
+                            <CheckCheck className={`w-3.5 h-3.5 ${theme.accentText}`} />
                           ) : deliveredToOthers.length > 0 ? (
                             <CheckCheck className="w-3.5 h-3.5 text-slate-400" />
                           ) : (
                             <Check className="w-3.5 h-3.5 text-slate-400" />
                           )}
+                        </span>
+                      )}
+                      {seenHereUids.length > 0 && (
+                        <span
+                          className="inline-flex items-center -space-x-1 ml-1"
+                          title={`Seen by ${seenHereUids.map((id) => getDisplayName(id)).join(', ')}`}
+                        >
+                          {seenHereUids.slice(0, 4).map((uid) => {
+                            const p = profilesMap[uid];
+                            return (
+                              <img
+                                key={uid}
+                                src={p?.avatar || undefined}
+                                alt={getDisplayName(uid)}
+                                referrerPolicy="no-referrer"
+                                className="w-4 h-4 rounded-full object-cover border border-white dark:border-[#090D16] bg-slate-300 dark:bg-slate-700"
+                              />
+                            );
+                          })}
                         </span>
                       )}
                     </div>
@@ -892,13 +1282,13 @@ export function ChatWindow({
         {/* Typing Indicator */}
         {typingUsers.length > 0 && (
           <div className="flex items-center gap-2 pt-2 pl-9 text-xs text-slate-500 dark:text-slate-400">
-            <div className="inline-flex items-center gap-1 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2">
+            <div className="inline-flex items-center gap-1 rounded-2xl bg-white dark:bg-[#0E1525] border border-slate-200 dark:border-slate-800 px-3 py-2">
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:-0.3s]" />
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:-0.15s]" />
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" />
             </div>
             <span>
-              {typingUsers.map((t) => t.displayName).join(', ')}{' '}
+              {typingUsers.map((t) => getDisplayName(t.uid, t.displayName)).join(', ')}{' '}
               {typingUsers.length === 1 ? 'is' : 'are'} typing...
             </span>
           </div>
@@ -907,26 +1297,47 @@ export function ChatWindow({
         <div ref={messagesEndRef} />
       </div>
 
+      {/* Floating Scroll-to-latest Button */}
+      {showScrollBottom && (
+        <button
+          type="button"
+          onClick={() => {
+            isNearBottomRef.current = true;
+            messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          aria-label="Scroll to latest messages"
+          className="absolute bottom-24 right-6 z-30 p-2.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1525] text-slate-700 dark:text-slate-200 shadow-lg hover:scale-105 transition-transform cursor-pointer"
+        >
+          <ArrowDown className="w-4 h-4" />
+        </button>
+      )}
+
       {/* Composer */}
-      <div className="p-3 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
+      <div className="p-3 sm:p-4 border-t border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-[#0E1525]/95 backdrop-blur-sm shrink-0">
         {isBlocked ? (
           <div className="flex items-center justify-between gap-4 rounded-xl bg-slate-100 dark:bg-slate-800 px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
             <span>You have blocked this user. Unblock them to resume messaging.</span>
             <button
               type="button"
               onClick={onUnblockPartner}
-              className="font-semibold text-[#2563EB] dark:text-blue-400 hover:underline shrink-0 cursor-pointer"
+              className="font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline shrink-0 cursor-pointer"
             >
               Unblock
             </button>
           </div>
+        ) : isRecordingVoice ? (
+          <VoiceRecorderBar
+            onSendVoice={handleSendVoiceNote}
+            onCancel={() => setIsRecordingVoice(false)}
+            onError={(msg) => showToast('Voice note error', 'error', msg)}
+          />
         ) : (
           <div className="space-y-2.5 relative">
             {/* Reply or Edit Banner */}
             {(replyTo || editingMsg) && (
-              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
+              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#F4F6FA] dark:bg-[#090D16] border border-slate-200 dark:border-slate-800 text-xs">
                 <div className="min-w-0">
-                  <p className="font-semibold text-[#2563EB] dark:text-blue-400">
+                  <p className={`font-semibold ${theme.accentText}`}>
                     {editingMsg ? 'Editing message' : `Replying to ${replyTo?.senderName}`}
                   </p>
                   <p className="text-slate-500 truncate">
@@ -940,7 +1351,7 @@ export function ChatWindow({
                     setEditingMsg(null);
                     if (editingMsg) setDraft('');
                   }}
-                  className="p-1 text-slate-400 hover:text-slate-700"
+                  className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -953,7 +1364,7 @@ export function ChatWindow({
                 {pendingUploads.map((item) => (
                   <div
                     key={item.id}
-                    className="relative flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2 pr-8 max-w-[220px]"
+                    className="relative flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] p-2 pr-8 max-w-[220px]"
                   >
                     {item.previewUrl ? (
                       <img
@@ -962,7 +1373,7 @@ export function ChatWindow({
                         className="w-10 h-10 rounded-lg object-cover shrink-0"
                       />
                     ) : (
-                      <FileText className="w-8 h-8 text-[#2563EB] shrink-0" />
+                      <FileText className="w-8 h-8 text-[#1D4ED8] shrink-0" />
                     )}
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-medium text-slate-900 dark:text-white truncate">
@@ -975,7 +1386,7 @@ export function ChatWindow({
                       ) : (
                         <div className="mt-1 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
                           <div
-                            className="h-full transition-all bg-[#2563EB]"
+                            className="h-full transition-all bg-[#1D4ED8]"
                             style={{ width: `${item.progress}%` }}
                           />
                         </div>
@@ -996,7 +1407,7 @@ export function ChatWindow({
 
             {/* Emoji Picker Popover */}
             {showEmojiPicker && (
-              <div className="absolute bottom-14 left-0 z-40">
+              <div ref={emojiContainerRef} className="absolute bottom-14 left-0 z-40">
                 <EmojiPickerPopover
                   onSelect={(emoji) => setDraft((prev) => prev + emoji)}
                   onClose={() => setShowEmojiPicker(false)}
@@ -1027,34 +1438,52 @@ export function ChatWindow({
               }}
             />
 
-            <div className="flex items-end gap-2">
+            <div className="flex items-end gap-1.5 sm:gap-2">
               <div className="flex items-center gap-0.5 pb-1">
                 <button
                   type="button"
                   onClick={() => setShowEmojiPicker((prev) => !prev)}
                   title="Emoji"
                   aria-label="Insert emoji"
-                  className="p-2 rounded-xl text-slate-500 hover:text-[#2563EB] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="p-2 rounded-xl text-slate-500 hover:text-[#1D4ED8] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   <Smile className="w-5 h-5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => imageInputRef.current?.click()}
-                  title="Upload Image or Video"
-                  aria-label="Upload Image or Video"
-                  className="p-2 rounded-xl text-slate-500 hover:text-[#2563EB] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="Upload Photo or Video"
+                  aria-label="Upload Photo or Video"
+                  className="p-2 rounded-xl text-slate-500 hover:text-[#1D4ED8] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   <ImageIcon className="w-5 h-5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  title="Attach File"
-                  aria-label="Attach File"
-                  className="p-2 rounded-xl text-slate-500 hover:text-[#2563EB] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="Attach Document"
+                  aria-label="Attach Document"
+                  className="hidden sm:inline-flex p-2 rounded-xl text-slate-500 hover:text-[#1D4ED8] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   <Paperclip className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenPollModal}
+                  title="Create Live Poll"
+                  aria-label="Create Live Poll"
+                  className="p-2 rounded-xl text-slate-500 hover:text-[#0D9488] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <BarChart3 className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsRecordingVoice(true)}
+                  title="Record Voice Note"
+                  aria-label="Record Voice Note"
+                  className="p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <Mic className="w-5 h-5" />
                 </button>
               </div>
 
@@ -1063,19 +1492,36 @@ export function ChatWindow({
                 value={draft}
                 onChange={(e) => handleDraftChange(e.target.value)}
                 onKeyDown={handleComposerKeyDown}
-                placeholder="Write a message... (Enter to send, Shift+Enter for newline)"
-                className="flex-1 max-h-32 resize-none rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                onPaste={handleComposerPaste}
+                placeholder="Write a message or paste an image..."
+                className="flex-1 max-h-32 resize-none rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-[#F4F6FA] dark:bg-[#090D16] px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
               />
 
-              <button
-                type="button"
-                onClick={handleSend}
-                disabled={sending}
-                aria-label="Send message"
-                className="p-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white transition-colors disabled:opacity-60 shrink-0 cursor-pointer"
-              >
-                {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
-              </button>
+              {hasDraftOrFiles ? (
+                <button
+                  type="button"
+                  onClick={handleSend}
+                  disabled={sending}
+                  aria-label="Send message"
+                  className={`p-2.5 rounded-xl text-white transition-transform active:scale-95 disabled:opacity-60 shrink-0 cursor-pointer ${theme.bubbleBg}`}
+                >
+                  {sending ? (
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                  ) : (
+                    <Send className="w-5 h-5" />
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleQuickEmoji}
+                  title={`Send ${quickEmoji}`}
+                  aria-label={`Send ${quickEmoji}`}
+                  className="w-10 h-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-xl transition-transform active:scale-90 shrink-0 cursor-pointer"
+                >
+                  {quickEmoji}
+                </button>
+              )}
             </div>
           </div>
         )}

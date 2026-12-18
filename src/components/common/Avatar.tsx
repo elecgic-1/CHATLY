@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getInitials } from '../../utils/validation';
 
 interface AvatarProps {
@@ -8,11 +8,12 @@ interface AvatarProps {
   isOnline?: boolean;
   showPresence?: boolean;
   isGroup?: boolean;
+  hasNote?: boolean;
   className?: string;
 }
 
 const SIZE_MAP = {
-  xs: 'w-7 h-7 text-xs',
+  xs: 'w-7 h-7 text-[11px]',
   sm: 'w-9 h-9 text-xs',
   md: 'w-11 h-11 text-sm',
   lg: 'w-14 h-14 text-base',
@@ -34,9 +35,18 @@ export function Avatar({
   isOnline = false,
   showPresence = false,
   isGroup = false,
+  hasNote = false,
   className = '',
 }: AvatarProps) {
   const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  const noteRing = hasNote
+    ? 'ring-2 ring-[#0D9488] ring-offset-2 ring-offset-[#F4F6FA] dark:ring-offset-[#0E1525]'
+    : '';
 
   return (
     <div className={`relative inline-flex shrink-0 ${className}`}>
@@ -46,15 +56,15 @@ export function Avatar({
           alt={name || 'User avatar'}
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className={`${SIZE_MAP[size]} rounded-full object-cover bg-slate-200 dark:bg-slate-800`}
+          className={`${SIZE_MAP[size]} ${noteRing} rounded-full object-cover bg-slate-200 dark:bg-slate-800`}
         />
       ) : (
         <div
           aria-label={name || 'Avatar'}
-          className={`${SIZE_MAP[size]} rounded-full flex items-center justify-center font-semibold select-none ${
+          className={`${SIZE_MAP[size]} ${noteRing} rounded-full flex items-center justify-center font-semibold select-none font-display ${
             isGroup
-              ? 'bg-gradient-to-br from-[#6366F1] to-[#8B5CF6] text-white'
-              : 'bg-gradient-to-br from-[#2563EB] to-[#6366F1] text-white'
+              ? 'bg-gradient-to-br from-[#0D9488] to-[#1D4ED8] text-white'
+              : 'bg-gradient-to-br from-[#1D4ED8] to-[#2563EB] text-white'
           }`}
         >
           {getInitials(name)}
@@ -63,7 +73,7 @@ export function Avatar({
       {showPresence && isOnline && (
         <span
           title="Online"
-          className={`absolute bottom-0 right-0 rounded-full bg-emerald-500 border-white dark:border-slate-900 ${DOT_MAP[size]}`}
+          className={`absolute bottom-0 right-0 rounded-full bg-emerald-500 border-white dark:border-[#0E1525] ${DOT_MAP[size]}`}
         />
       )}
     </div>

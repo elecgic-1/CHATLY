@@ -34,8 +34,8 @@ export default function PrivacySettingsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A] text-slate-900 dark:text-slate-100">
-      <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+      <header className="border-b border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525]">
         <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link
             to="/settings"
@@ -50,13 +50,13 @@ export default function PrivacySettingsPage() {
 
       <main className="max-w-3xl mx-auto px-6 py-8 space-y-6">
         <div className="flex items-center gap-2.5">
-          <Shield className="w-6 h-6 text-[#6366F1]" />
+          <Shield className="w-6 h-6 text-[#0D9488] dark:text-[#2DD4BF]" />
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
             Privacy Settings
           </h1>
         </div>
 
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+        <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-slate-900 dark:text-white">Online Status</p>
@@ -69,7 +69,7 @@ export default function PrivacySettingsPage() {
               onChange={(e) =>
                 updatePrivacy({ privacyOnlineStatus: e.target.value as PrivacyScope })
               }
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] px-3 py-2 text-sm text-slate-900 dark:text-white"
             >
               <option value="everyone">Everyone</option>
               <option value="contacts">Contacts</option>
@@ -89,7 +89,7 @@ export default function PrivacySettingsPage() {
               onChange={(e) =>
                 updatePrivacy({ privacyLastSeen: e.target.value as PrivacyScope })
               }
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] px-3 py-2 text-sm text-slate-900 dark:text-white"
             >
               <option value="everyone">Everyone</option>
               <option value="contacts">Contacts</option>
@@ -110,7 +110,7 @@ export default function PrivacySettingsPage() {
               aria-checked={readReceipts}
               onClick={() => updatePrivacy({ privacyReadReceipts: !readReceipts })}
               className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer ${
-                readReceipts ? 'bg-[#2563EB]' : 'bg-slate-300 dark:bg-slate-700'
+                readReceipts ? 'bg-[#1D4ED8]' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <span
@@ -123,7 +123,7 @@ export default function PrivacySettingsPage() {
         </section>
 
         {/* Blocked Users */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+        <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6">
           <div className="flex items-center gap-2 mb-4">
             <Ban className="w-4 h-4 text-rose-500" />
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">

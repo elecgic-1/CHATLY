@@ -7,7 +7,6 @@ import {
   deleteDoc,
   query,
   where,
-  orderBy,
   limit,
   onSnapshot,
   writeBatch,
@@ -17,7 +16,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, OperationType, handleFirestoreError } from '../firebase/config';
-import type { Conversation, ConversationMember } from '../../types/chatly';
+import type { ChatThemeId, Conversation, ConversationMember } from '../../types/chatly';
 import { createNotification } from '../notifications/notificationService';
 import { LIMITS } from '../../utils/validation';
 
@@ -171,18 +170,21 @@ export function subscribeUserConversations(
   const q = query(
     collection(db, 'conversations'),
     where('participants', 'array-contains', uid),
-    orderBy('updatedAt', 'desc'),
-    limit(60)
+    limit(100)
   );
   return onSnapshot(
     q,
     (snap) => {
-      onData(
-        snap.docs.map((d) => ({
-          ...(d.data() as Omit<Conversation, 'id'>),
-          id: d.id,
-        }))
-      );
+      const list = snap.docs.map((d) => ({
+        ...(d.data() as Omit<Conversation, 'id'>),
+        id: d.id,
+      }));
+      list.sort((a, b) => {
+        const bMs = b.lastMessageAt?.toMillis?.() ?? b.updatedAt?.toMillis?.() ?? 0;
+        const aMs = a.lastMessageAt?.toMillis?.() ?? a.updatedAt?.toMillis?.() ?? 0;
+        return bMs - aMs;
+      });
+      onData(list);
     },
     (error) => handleFirestoreError(error, OperationType.LIST, 'conversations')
   );
@@ -339,6 +341,38 @@ export async function unpinConversationMessage(conversationId: string): Promise<
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}`);
+  }
+}
+
+export async function updateConversationCustomization(params: {
+  conversationId: string;
+  themeId?: ChatThemeId;
+  quickEmoji?: string;
+  nicknames?: Record<string, string>;
+}): Promise<void> {
+  const updates: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (params.themeId) {
+    updates.themeId = params.themeId;
+  }
+  if (typeof params.quickEmoji === 'string' && params.quickEmoji.trim()) {
+    updates.quickEmoji = params.quickEmoji.trim().slice(0, 16);
+  }
+  if (params.nicknames) {
+    const cleaned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(params.nicknames)) {
+      const trimmed = v.trim().slice(0, 40);
+      if (trimmed) {
+        cleaned[k] = trimmed;
+      }
+    }
+    updates.nicknames = cleaned;
+  }
+  try {
+    await updateDoc(doc(db, 'conversations', params.conversationId), updates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);
   }
 }
 

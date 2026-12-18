@@ -309,8 +309,14 @@ const ALLOWED_UPLOAD_MIME_TO_EXT: Record<string, string> = {
   'application/vnd.rar': '.rar',
   'application/x-rar-compressed': '.rar',
   'application/x-7z-compressed': '.7z',
+  'audio/webm': '.weba',
+  'audio/ogg': '.ogg',
+  'audio/mp4': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/mpeg': '.mp3',
+  'audio/wav': '.wav',
 };
-const INLINE_SAFE_MIME_PREFIXES = ['image/', 'video/'];
+const INLINE_SAFE_MIME_PREFIXES = ['image/', 'video/', 'audio/'];
 
 async function startServer() {
   const app = express();
@@ -350,14 +356,23 @@ async function startServer() {
 
       const isImage = mimeRaw.startsWith('image/');
       const isVideo = mimeRaw.startsWith('video/');
-      const maxBytes = isVideo ? 50 * 1024 * 1024 : isImage ? 10 * 1024 * 1024 : 20 * 1024 * 1024;
+      const isAudio = mimeRaw.startsWith('audio/');
+      const maxBytes = isVideo
+        ? 50 * 1024 * 1024
+        : isAudio
+          ? 15 * 1024 * 1024
+          : isImage
+            ? 10 * 1024 * 1024
+            : 20 * 1024 * 1024;
       if (bodyBuffer.length > maxBytes) {
         res.status(413).json({
           message: isVideo
             ? 'Videos must be 50 MB or smaller.'
-            : isImage
-              ? 'Images must be 10 MB or smaller.'
-              : 'Files must be 20 MB or smaller.',
+            : isAudio
+              ? 'Voice messages must be 15 MB or smaller.'
+              : isImage
+                ? 'Images must be 10 MB or smaller.'
+                : 'Files must be 20 MB or smaller.',
         });
         return;
       }

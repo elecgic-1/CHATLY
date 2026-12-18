@@ -47,7 +47,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <div
             key={toast.id}
             role="status"
-            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-3 shadow-lg text-slate-900 dark:text-slate-100 transition-all"
+            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1525] px-4 py-3 shadow-lg text-slate-900 dark:text-slate-100 animate-chatly-in"
           >
             {toast.kind === 'success' && (
               <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
@@ -56,7 +56,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
             )}
             {toast.kind === 'info' && (
-              <Info className="w-5 h-5 text-[#2563EB] dark:text-blue-400 shrink-0 mt-0.5" />
+              <Info className="w-5 h-5 text-[#1D4ED8] dark:text-blue-400 shrink-0 mt-0.5" />
             )}
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold leading-snug">{toast.title}</p>

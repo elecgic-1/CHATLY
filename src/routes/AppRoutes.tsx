@@ -21,9 +21,9 @@ const NotFoundPage = lazy(() => import('../pages/NotFound/NotFoundPage'));
 
 function FullScreenLoader() {
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A] flex flex-col items-center justify-center gap-4">
+    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#090D16] flex flex-col items-center justify-center gap-4">
       <ChatlyLogo size="lg" />
-      <div className="w-8 h-8 rounded-full border-2 border-[#2563EB] border-t-transparent animate-spin" />
+      <div className="w-8 h-8 rounded-full border-2 border-[#1D4ED8] border-t-transparent animate-spin" />
     </div>
   );
 }

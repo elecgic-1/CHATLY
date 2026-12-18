@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Search, Users, Check, Loader2 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
-import { searchUsers } from '../../services/users/userService';
+import { isStatusNoteActive, searchUsers } from '../../services/users/userService';
 import { createGroupConversation } from '../../services/conversations/conversationService';
 import type { UserPublicProfile } from '../../types/chatly';
 import { useToast } from '../../contexts/ToastContext';
@@ -28,6 +28,15 @@ export function CreateGroupModal({
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -92,11 +101,15 @@ export function CreateGroupModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
+      onClick={onClose}
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden">
+      <div
+        className="w-full max-w-lg rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] shadow-xl overflow-hidden animate-chatly-in"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
-            <Users className="w-5 h-5 text-[#6366F1]" />
+            <Users className="w-5 h-5 text-[#0D9488] dark:text-[#2DD4BF]" />
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
               Create Group Chat
             </h2>
@@ -105,7 +118,7 @@ export function CreateGroupModal({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -123,7 +136,7 @@ export function CreateGroupModal({
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
               placeholder="Product Design Team"
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
             />
           </div>
 
@@ -143,7 +156,7 @@ export function CreateGroupModal({
                 value={queryText}
                 onChange={(e) => setQueryText(e.target.value)}
                 placeholder="Search users to add..."
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
               />
             </div>
 
@@ -166,7 +179,12 @@ export function CreateGroupModal({
                       className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <Avatar src={user.avatar} name={user.displayName} size="sm" />
+                        <Avatar
+                          src={user.avatar}
+                          name={user.displayName}
+                          size="sm"
+                          hasNote={isStatusNoteActive(user)}
+                        />
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
                             {user.displayName}
@@ -177,7 +195,7 @@ export function CreateGroupModal({
                       <span
                         className={`w-5 h-5 rounded-md flex items-center justify-center border transition-colors ${
                           selected
-                            ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                            ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
                             : 'border-slate-300 dark:border-slate-600'
                         }`}
                       >
@@ -194,14 +212,14 @@ export function CreateGroupModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300"
+              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={creating || !groupName.trim() || selectedUids.length === 0}
-              className="px-5 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+              className="px-5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
             >
               {creating ? 'Creating...' : 'Create Group'}
             </button>

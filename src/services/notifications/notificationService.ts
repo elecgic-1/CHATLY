@@ -6,7 +6,6 @@ import {
   deleteDoc,
   query,
   where,
-  orderBy,
   limit,
   onSnapshot,
   writeBatch,
@@ -55,18 +54,17 @@ export function subscribeNotifications(
   const q = query(
     collection(db, 'notifications'),
     where('userId', '==', uid),
-    orderBy('createdAt', 'desc'),
-    limit(50)
+    limit(60)
   );
   return onSnapshot(
     q,
     (snap) => {
-      onData(
-        snap.docs.map((d) => ({
-          ...(d.data() as Omit<AppNotification, 'id'>),
-          id: d.id,
-        }))
-      );
+      const items = snap.docs.map((d) => ({
+        ...(d.data() as Omit<AppNotification, 'id'>),
+        id: d.id,
+      }));
+      items.sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+      onData(items);
     },
     (error) => handleFirestoreError(error, OperationType.LIST, 'notifications')
   );

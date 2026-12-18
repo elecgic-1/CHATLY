@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 interface ChatlyLogoProps {
   size?: 'sm' | 'md' | 'lg';
   showText?: boolean;
@@ -5,8 +7,9 @@ interface ChatlyLogoProps {
 }
 
 export function ChatlyLogo({ size = 'md', showText = true, className = '' }: ChatlyLogoProps) {
+  const gradId = useId();
   const iconDim = size === 'sm' ? 'w-7 h-7' : size === 'lg' ? 'w-10 h-10' : 'w-8 h-8';
-  const textSize = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-2xl' : 'text-lg';
+  const textSize = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-2xl' : 'text-[19px]';
 
   return (
     <span className={`inline-flex items-center gap-2.5 select-none whitespace-nowrap shrink-0 ${className}`}>
@@ -18,21 +21,30 @@ export function ChatlyLogo({ size = 'md', showText = true, className = '' }: Cha
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id="chatlyGrad" x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#2563EB" />
-            <stop offset="55%" stopColor="#6366F1" />
-            <stop offset="100%" stopColor="#8B5CF6" />
+          <linearGradient id={gradId} x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#1D4ED8" />
+            <stop offset="60%" stopColor="#2563EB" />
+            <stop offset="100%" stopColor="#0D9488" />
           </linearGradient>
         </defs>
+        <rect x="3" y="4" width="34" height="30" rx="11" fill={`url(#${gradId})`} />
         <path
-          d="M20 4C11.163 4 4 10.626 4 18.8c0 4.38 2.063 8.31 5.344 11.007-.23 2.138-.95 4.21-2.18 5.716-.27.33-.04.83.38.79 3.12-.31 6.13-1.46 8.48-3.03 1.27.27 2.6.417 3.976.417 8.837 0 16-6.626 16-14.8C36 10.626 28.837 4 20 4Z"
-          fill="url(#chatlyGrad)"
+          d="M11 32.5L9.2 37.2C8.9 37.9 9.7 38.5 10.3 38.1L16.8 34H11V32.5Z"
+          fill="#1D4ED8"
         />
         <path
-          d="M14.5 18.8h11M14.5 23.2h6.8"
+          d="M13 18.5C15.5 14.5 18.5 13 20.5 13C22.5 13 23.8 15.2 25.5 17.5C26.7 19.2 27.6 19.8 28.5 19.8"
           stroke="#FFFFFF"
-          strokeWidth="2.5"
+          strokeWidth="2.6"
           strokeLinecap="round"
+        />
+        <circle cx="13" cy="24.2" r="2.1" fill="#FFFFFF" fillOpacity="0.92" />
+        <path
+          d="M18.5 24.2H27"
+          stroke="#FFFFFF"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeOpacity="0.9"
         />
       </svg>
       {showText && (

@@ -19,6 +19,7 @@ import {
 } from '../../services/calls/webrtcService';
 import type { CallSession, CallType } from '../../types/chatly';
 import { useToast } from '../../contexts/ToastContext';
+import { playChimeSound } from '../../utils/validation';
 
 interface OutgoingCallTarget {
   conversationId: string;
@@ -35,6 +36,8 @@ interface CallModalProps {
   currentAvatar?: string;
   incomingCall: CallSession | null;
   outgoingTarget: OutgoingCallTarget | null;
+  soundEnabled?: boolean;
+  onCallLog?: (conversationId: string, summary: string) => void;
   onClose: () => void;
 }
 
@@ -44,6 +47,8 @@ export function CallModal({
   currentAvatar,
   incomingCall,
   outgoingTarget,
+  soundEnabled = true,
+  onCallLog,
   onClose,
 }: CallModalProps) {
   const { showToast } = useToast();
@@ -76,6 +81,15 @@ export function CallModal({
     Boolean(incomingCall) &&
     !outgoingTarget &&
     (callState?.status === 'ringing' || !activeCallId);
+
+  useEffect(() => {
+    if (!isIncomingRinging || !soundEnabled) return;
+    playChimeSound('call');
+    const ringTimer = window.setInterval(() => {
+      playChimeSound('call');
+    }, 2400);
+    return () => window.clearInterval(ringTimer);
+  }, [isIncomingRinging, soundEnabled]);
 
   const syncMediaElements = () => {
     if (localVideoRef.current && localStreamRef.current) {
@@ -383,6 +397,10 @@ export function CallModal({
     cancelledRef.current = true;
     if (incomingCall) {
       await updateCallStatus(incomingCall.id, 'rejected');
+      onCallLog?.(
+        incomingCall.conversationId,
+        `Declined ${incomingCall.callType === 'video' ? 'video' : 'voice'} call`
+      );
     }
     cleanupMedia();
     onClose();
@@ -391,8 +409,15 @@ export function CallModal({
   const handleEnd = async () => {
     cancelledRef.current = true;
     const id = activeCallIdRef.current || activeCallId || incomingCall?.id;
+    const convId = outgoingTarget?.conversationId || incomingCall?.conversationId;
     if (id) {
       await updateCallStatus(id, 'ended');
+    }
+    if (convId) {
+      const label = activeCallType === 'video' ? 'Video call' : 'Voice call';
+      const summary =
+        durationSec > 0 ? `${label} · ${formatTimer}` : `Missed ${label.toLowerCase()}`;
+      onCallLog?.(convId, summary);
     }
     cleanupMedia();
     onClose();

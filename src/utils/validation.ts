@@ -11,6 +11,7 @@ export const LIMITS = {
   MAX_IMAGE_BYTES: 10 * 1024 * 1024,
   MAX_FILE_BYTES: 20 * 1024 * 1024,
   MAX_VIDEO_BYTES: 50 * 1024 * 1024,
+  MAX_AUDIO_BYTES: 15 * 1024 * 1024,
 } as const;
 
 export const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,24}$/;
@@ -18,9 +19,18 @@ export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 export const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
+export const ALLOWED_AUDIO_TYPES = [
+  'audio/webm',
+  'audio/ogg',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/wav',
+  'audio/x-m4a',
+];
 export const ALLOWED_FILE_TYPES = [
   ...ALLOWED_IMAGE_TYPES,
   ...ALLOWED_VIDEO_TYPES,
+  ...ALLOWED_AUDIO_TYPES,
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -200,3 +210,115 @@ export async function compressImageFile(file: File, maxDimension = 1440, quality
     img.src = url;
   });
 }
+
+export interface ChatThemeConfig {
+  id: 'signal' | 'ocean' | 'coral' | 'violet' | 'mint' | 'obsidian';
+  name: string;
+  swatch: string;
+  bubbleBg: string;
+  accentText: string;
+  softBg: string;
+}
+
+export const CHAT_THEMES: Record<ChatThemeConfig['id'], ChatThemeConfig> = {
+  signal: {
+    id: 'signal',
+    name: 'CHATLY Signal',
+    swatch: '#1D4ED8',
+    bubbleBg: 'bg-gradient-to-br from-[#1D4ED8] to-[#2563EB]',
+    accentText: 'text-[#1D4ED8] dark:text-blue-400',
+    softBg: 'bg-[#1D4ED8]/10 dark:bg-[#2563EB]/15',
+  },
+  ocean: {
+    id: 'ocean',
+    name: 'Ocean Teal',
+    swatch: '#0D9488',
+    bubbleBg: 'bg-gradient-to-br from-[#0F766E] to-[#0D9488]',
+    accentText: 'text-[#0F766E] dark:text-teal-400',
+    softBg: 'bg-[#0D9488]/10 dark:bg-teal-500/15',
+  },
+  coral: {
+    id: 'coral',
+    name: 'Sunset Coral',
+    swatch: '#E11D48',
+    bubbleBg: 'bg-gradient-to-br from-[#E11D48] to-[#F97316]',
+    accentText: 'text-[#E11D48] dark:text-rose-400',
+    softBg: 'bg-rose-500/10 dark:bg-rose-500/15',
+  },
+  violet: {
+    id: 'violet',
+    name: 'Violet Dusk',
+    swatch: '#6D28D9',
+    bubbleBg: 'bg-gradient-to-br from-[#5B21B6] to-[#7C3AED]',
+    accentText: 'text-[#6D28D9] dark:text-violet-400',
+    softBg: 'bg-violet-500/10 dark:bg-violet-500/15',
+  },
+  mint: {
+    id: 'mint',
+    name: 'Forest Emerald',
+    swatch: '#059669',
+    bubbleBg: 'bg-gradient-to-br from-[#047857] to-[#10B981]',
+    accentText: 'text-[#059669] dark:text-emerald-400',
+    softBg: 'bg-emerald-500/10 dark:bg-emerald-500/15',
+  },
+  obsidian: {
+    id: 'obsidian',
+    name: 'Graphite Ink',
+    swatch: '#334155',
+    bubbleBg: 'bg-gradient-to-br from-[#1E293B] to-[#334155]',
+    accentText: 'text-slate-700 dark:text-slate-300',
+    softBg: 'bg-slate-500/10 dark:bg-slate-700/30',
+  },
+};
+
+export function getChatTheme(themeId?: string): ChatThemeConfig {
+  if (themeId && themeId in CHAT_THEMES) {
+    return CHAT_THEMES[themeId as ChatThemeConfig['id']];
+  }
+  return CHAT_THEMES.signal;
+}
+
+export function extractUrls(text: string): string[] {
+  if (!text) return [];
+  const matches = text.match(/https?:\/\/[^\s<>"'`]+/gi);
+  if (!matches) return [];
+  return Array.from(new Set(matches.map((u) => u.replace(/[),.;!?]+$/, ''))));
+}
+
+export function playChimeSound(kind: 'message' | 'call' = 'message'): void {
+  if (typeof window === 'undefined') return;
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (kind === 'call') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, now);
+      osc.frequency.setValueAtTime(659.25, now + 0.14);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    } else {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.09);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    }
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 600);
+  } catch {
+    // Ignore autoplay restrictions before user interaction
+  }
+}
+

@@ -43,7 +43,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'displayName', 'displayNameLowercase', 'username',
-          'usernameLowercase', 'avatar', 'bio', 'isOnline', 'lastSeen',
+          'usernameLowercase', 'avatar', 'bio', 'statusNote', 'statusNoteAt',
+          'isOnline', 'lastSeen',
           'privacyOnlineStatus', 'privacyLastSeen', 'privacyReadReceipts',
           'createdAt', 'updatedAt'
         ])
@@ -58,6 +59,8 @@ service cloud.firestore {
         && data.updatedAt is timestamp
         && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 1000))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 240))
+        && (!('statusNote' in data) || (data.statusNote is string && data.statusNote.size() <= 80))
+        && (!('statusNoteAt' in data) || data.statusNoteAt is timestamp)
         && (!('lastSeen' in data) || data.lastSeen is timestamp)
         && (!('privacyOnlineStatus' in data) || data.privacyOnlineStatus in ['everyone', 'contacts', 'nobody'])
         && (!('privacyLastSeen' in data) || data.privacyLastSeen in ['everyone', 'contacts', 'nobody'])
@@ -114,6 +117,7 @@ service cloud.firestore {
       return data.keys().hasAll(['type', 'participants', 'adminIds', 'createdBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'type', 'directKey', 'participants', 'adminIds', 'groupName', 'groupAvatar',
+          'themeId', 'quickEmoji', 'nicknames',
           'createdBy', 'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
           'lastMessageAt', 'pinnedMessageId', 'pinnedMessageText', 'createdAt', 'updatedAt'
         ])
@@ -128,6 +132,9 @@ service cloud.firestore {
         && (!('directKey' in data) || (data.directKey is string && data.directKey.size() <= 260))
         && (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 80))
         && (!('groupAvatar' in data) || (data.groupAvatar is string && data.groupAvatar.size() <= 1000))
+        && (!('themeId' in data) || data.themeId in ['signal', 'ocean', 'coral', 'violet', 'mint', 'obsidian'])
+        && (!('quickEmoji' in data) || (data.quickEmoji is string && data.quickEmoji.size() >= 1 && data.quickEmoji.size() <= 16))
+        && (!('nicknames' in data) || data.nicknames is map)
         && (!('lastMessageText' in data) || (data.lastMessageText is string && data.lastMessageText.size() <= 500))
         && (!('lastMessageType' in data) || (data.lastMessageType is string && data.lastMessageType.size() <= 30))
         && (!('lastMessageSenderId' in data) || (data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128))
@@ -155,13 +162,13 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'conversationId', 'senderId', 'senderName', 'content', 'type',
-          'attachments', 'replyTo', 'reactions', 'readBy', 'deliveredTo',
+          'attachments', 'poll', 'replyTo', 'reactions', 'readBy', 'deliveredTo',
           'deletedFor', 'unsent', 'forwarded', 'editedAt', 'createdAt', 'updatedAt'
         ])
         && data.conversationId == conversationId
         && isValidId(data.senderId)
         && data.content is string && data.content.size() <= 4000
-        && data.type in ['text', 'image', 'video', 'file', 'system', 'call']
+        && data.type in ['text', 'image', 'video', 'file', 'audio', 'poll', 'system', 'call']
         && data.readBy is list && data.readBy.size() <= 50
         && data.deliveredTo is list && data.deliveredTo.size() <= 50
         && data.unsent is bool
@@ -169,6 +176,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp
         && (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 60))
         && (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 5))
+        && (!('poll' in data) || data.poll is map)
         && (!('replyTo' in data) || data.replyTo is map)
         && (!('reactions' in data) || data.reactions is map)
         && (!('deletedFor' in data) || (data.deletedFor is list && data.deletedFor.size() <= 50))
@@ -255,7 +263,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'displayNameLowercase', 'username', 'usernameLowercase',
-          'avatar', 'bio', 'isOnline', 'lastSeen',
+          'avatar', 'bio', 'statusNote', 'statusNoteAt', 'isOnline', 'lastSeen',
           'privacyOnlineStatus', 'privacyLastSeen', 'privacyReadReceipts', 'updatedAt'
         ]);
       allow delete: if false;
@@ -346,7 +354,8 @@ service cloud.firestore {
         && (
           incoming().diff(existing()).affectedKeys().hasOnly([
             'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
-            'lastMessageAt', 'pinnedMessageId', 'pinnedMessageText', 'updatedAt'
+            'lastMessageAt', 'pinnedMessageId', 'pinnedMessageText',
+            'themeId', 'quickEmoji', 'nicknames', 'updatedAt'
           ])
           ||
           (
@@ -405,7 +414,7 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         allow get: if isValidId(conversationId) && isValidId(messageId) && isConversationParticipant(conversationId);
-        allow list: if isConversationParticipant(conversationId) && resource.data.conversationId == conversationId;
+        allow list: if isConversationParticipant(conversationId);
         allow create: if isSignedIn()
           && isValidId(conversationId) && isValidId(messageId)
           && isValidMessage(incoming(), conversationId)
@@ -427,7 +436,7 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'unsent', 'editedAt', 'updatedAt'])
             )
             ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'readBy', 'deliveredTo', 'deletedFor', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['poll', 'reactions', 'readBy', 'deliveredTo', 'deletedFor', 'updatedAt'])
           );
         allow delete: if isSignedIn()
           && isValidId(conversationId) && isValidId(messageId)

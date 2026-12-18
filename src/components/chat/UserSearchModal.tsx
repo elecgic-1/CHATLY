@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Search, MessageSquare, X, Loader2, UserSearch, AlertCircle } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
-import { searchUsers } from '../../services/users/userService';
+import { isStatusNoteActive, searchUsers } from '../../services/users/userService';
 import type { UserPublicProfile } from '../../types/chatly';
 
 interface UserSearchPanelProps {
@@ -56,7 +56,8 @@ export function UserSearchPanel({
           if (rawMsg.startsWith('{')) {
             try {
               const parsed = JSON.parse(rawMsg) as { error?: string };
-              displayMsg = parsed.error || 'Could not search directory. Please refresh and try again.';
+              displayMsg =
+                parsed.error || 'Could not search directory. Please refresh and try again.';
             } catch {
               displayMsg = 'Could not search directory. Please refresh and try again.';
             }
@@ -89,7 +90,7 @@ export function UserSearchPanel({
     <div className="flex flex-col h-full">
       <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center gap-2.5">
-          <UserSearch className="w-5 h-5 text-[#2563EB]" />
+          <UserSearch className="w-5 h-5 text-[#1D4ED8] dark:text-blue-400" />
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
             Find People
           </h2>
@@ -115,7 +116,7 @@ export function UserSearchPanel({
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
             placeholder="Type a few letters of a name or @username..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-9 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] pl-10 pr-9 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
           />
           {queryText && (
             <button
@@ -167,6 +168,7 @@ export function UserSearchPanel({
                     size="md"
                     isOnline={showOnline}
                     showPresence
+                    hasNote={isStatusNoteActive(user)}
                   />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
@@ -182,7 +184,7 @@ export function UserSearchPanel({
                   type="button"
                   onClick={() => handleMessageClick(user)}
                   disabled={startingUid === user.uid}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold transition-colors shrink-0 disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold transition-colors shrink-0 disabled:opacity-60 cursor-pointer"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
                   {startingUid === user.uid ? 'Opening...' : 'Message'}
@@ -197,7 +199,7 @@ export function UserSearchPanel({
 
   if (embedded) {
     return (
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+      <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] overflow-hidden">
         {content}
       </div>
     );
@@ -211,7 +213,7 @@ export function UserSearchPanel({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
+        className="w-full max-w-lg rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] shadow-xl overflow-hidden animate-chatly-in"
         onClick={(e) => e.stopPropagation()}
       >
         {content}

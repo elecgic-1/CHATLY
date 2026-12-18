@@ -394,6 +394,26 @@ export async function setPresenceStatus(uid: string, isOnline: boolean): Promise
   }
 }
 
+export async function updateStatusNote(uid: string, note: string): Promise<void> {
+  const cleanNote = note.trim().slice(0, 60);
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      statusNote: cleanNote,
+      statusNoteAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+export function isStatusNoteActive(profile?: UserPublicProfile | null): boolean {
+  if (!profile?.statusNote?.trim()) return false;
+  const ts = profile.statusNoteAt;
+  if (!ts || typeof ts.toMillis !== 'function') return true;
+  return Date.now() - ts.toMillis() < 24 * 60 * 60 * 1000;
+}
+
 export function subscribeUserProfile(
   uid: string,
   onData: (profile: UserPublicProfile | null) => void

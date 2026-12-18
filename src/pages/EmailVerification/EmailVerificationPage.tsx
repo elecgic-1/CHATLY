@@ -151,7 +151,7 @@ export default function EmailVerificationPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A] flex flex-col justify-center py-10 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#090D16] chat-canvas-bg flex flex-col justify-center py-10 px-4 sm:px-6">
       <div className="max-w-md w-full mx-auto">
         <div className="mb-6 flex items-center justify-between">
           <Link
@@ -164,8 +164,8 @@ export default function EmailVerificationPage() {
           <ChatlyLogo size="sm" />
         </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-sm text-center">
-          <div className="w-12 h-12 rounded-2xl bg-[#2563EB]/10 dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-400 flex items-center justify-center mx-auto mb-4">
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6 sm:p-8 shadow-sm text-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#1D4ED8]/10 dark:bg-[#1D4ED8]/20 text-[#1D4ED8] dark:text-blue-400 flex items-center justify-center mx-auto mb-4">
             <MailCheck className="w-6 h-6" />
           </div>
 
@@ -173,13 +173,15 @@ export default function EmailVerificationPage() {
             Verify Your Email
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mb-1">
-            We've sent a verification code to your email address.
+            We&apos;ve sent a verification code to your email address.
           </p>
           <p className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-200 mb-3">
             {pendingRegistration.maskedEmail}
           </p>
-          <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 mb-6">
-            Didn&apos;t see the code in your inbox? Please check your <span className="font-semibold">Spam</span> or <span className="font-semibold">Junk</span> folder.
+          <p className="text-xs text-slate-600 dark:text-slate-300 bg-[#F4F6FA] dark:bg-[#090D16] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5 mb-6">
+            Didn&apos;t see the code in your inbox? Please check your{' '}
+            <span className="font-semibold">Spam</span> or{' '}
+            <span className="font-semibold">Junk</span> folder.
           </p>
 
           {error && (
@@ -213,7 +215,7 @@ export default function EmailVerificationPage() {
                   onKeyDown={(e) => handleKeyDown(index, e)}
                   onPaste={handlePaste}
                   disabled={verifying}
-                  className="w-11 h-13 sm:w-12 sm:h-14 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-center font-mono text-xl font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] tabular-nums"
+                  className="w-11 h-13 sm:w-12 sm:h-14 rounded-xl border border-slate-300 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] text-center font-mono text-xl font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] tabular-nums"
                 />
               ))}
             </div>
@@ -221,21 +223,19 @@ export default function EmailVerificationPage() {
             <button
               type="submit"
               disabled={verifying || digits.join('').length !== 6}
-              className="w-full py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+              className="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
             >
               {verifying ? 'Verifying...' : 'Verify'}
             </button>
           </form>
 
           <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-sm">
-            <span className="text-slate-500 dark:text-slate-400">
-              Expires in 15 minutes
-            </span>
+            <span className="text-slate-500 dark:text-slate-400">Expires in 15 minutes</span>
             <button
               type="button"
               onClick={handleResend}
               disabled={countdown > 0 || resending}
-              className="font-semibold text-[#2563EB] dark:text-blue-400 disabled:text-slate-400 dark:disabled:text-slate-500 tabular-nums cursor-pointer disabled:cursor-not-allowed"
+              className="font-semibold text-[#1D4ED8] dark:text-blue-400 disabled:text-slate-400 dark:disabled:text-slate-500 tabular-nums cursor-pointer disabled:cursor-not-allowed"
             >
               {resending
                 ? 'Sending...'

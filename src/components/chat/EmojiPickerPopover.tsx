@@ -1,12 +1,90 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 
-const EMOJI_GROUPS: Record<string, string[]> = {
-  Popular: ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉', '👏', '💯', '✨', '🚀'],
-  Smileys: ['😀', '😃', '😄', '😁', '😆', '😅', '🤣', '😊', '😇', '🙂', '😉', '😌', '😍', '🥰', '😘', '😋', '😎', '🤓', '🥳', '🤔', '🤗', '😴', '🤯', '😭'],
-  Gestures: ['👋', '🤚', '✋', '👌', '🤌', '✌️', '🤞', '🤟', '🤘', '🤙', '👈', '👉', '👆', '👇', '👍', '👎', '✊', '👊', '🙌', '🤝', '💪'],
-  Objects: ['💬', '📎', '📷', '🎥', '📞', '🎧', '💻', '📱', '📅', '📌', '✅', '⚡', '🌟', '☕', '🍕', '🎵'],
-};
+interface EmojiEntry {
+  char: string;
+  keywords: string;
+  group: 'Popular' | 'Smileys' | 'Gestures' | 'Celebration' | 'Objects';
+}
+
+const EMOJI_CATALOG: EmojiEntry[] = [
+  { char: '👍', keywords: 'thumbs up like yes ok good approve', group: 'Popular' },
+  { char: '❤️', keywords: 'heart love red like care', group: 'Popular' },
+  { char: '😂', keywords: 'laugh haha funny tears joy lol', group: 'Popular' },
+  { char: '😮', keywords: 'wow surprised shocked omg', group: 'Popular' },
+  { char: '😢', keywords: 'sad cry tear upset', group: 'Popular' },
+  { char: '🙏', keywords: 'please pray thanks thank you namaste', group: 'Popular' },
+  { char: '🔥', keywords: 'fire hot lit flame awesome', group: 'Popular' },
+  { char: '🎉', keywords: 'party celebrate congrats tada', group: 'Popular' },
+  { char: '👏', keywords: 'clap applause bravo congrats', group: 'Popular' },
+  { char: '💯', keywords: '100 hundred perfect agree', group: 'Popular' },
+  { char: '✨', keywords: 'sparkle magic shine star', group: 'Popular' },
+  { char: '🚀', keywords: 'rocket launch fast ship go', group: 'Popular' },
+
+  { char: '😀', keywords: 'smile happy grin', group: 'Smileys' },
+  { char: '😁', keywords: 'grin teeth happy smile', group: 'Smileys' },
+  { char: '😅', keywords: 'sweat nervous laugh phew', group: 'Smileys' },
+  { char: '🤣', keywords: 'rofl laugh floor hilarious', group: 'Smileys' },
+  { char: '😊', keywords: 'blush smile warm happy', group: 'Smileys' },
+  { char: '😇', keywords: 'angel innocent halo', group: 'Smileys' },
+  { char: '😉', keywords: 'wink flirt playful', group: 'Smileys' },
+  { char: '😍', keywords: 'heart eyes love crush', group: 'Smileys' },
+  { char: '🥰', keywords: 'hearts love adore cute', group: 'Smileys' },
+  { char: '😘', keywords: 'kiss blow love', group: 'Smileys' },
+  { char: '😎', keywords: 'cool sunglasses chill', group: 'Smileys' },
+  { char: '🤓', keywords: 'nerd glasses smart geek', group: 'Smileys' },
+  { char: '🥳', keywords: 'party birthday hat celebrate', group: 'Smileys' },
+  { char: '🤔', keywords: 'think hmm wonder question', group: 'Smileys' },
+  { char: '🤗', keywords: 'hug warm embrace', group: 'Smileys' },
+  { char: '😴', keywords: 'sleep tired zzz nap', group: 'Smileys' },
+  { char: '🤯', keywords: 'mind blown shocked explode', group: 'Smileys' },
+  { char: '😭', keywords: 'sob crying sad loud', group: 'Smileys' },
+
+  { char: '👋', keywords: 'wave hello hi bye', group: 'Gestures' },
+  { char: '👌', keywords: 'ok perfect nice', group: 'Gestures' },
+  { char: '✌️', keywords: 'peace victory two', group: 'Gestures' },
+  { char: '🤞', keywords: 'fingers crossed luck hope', group: 'Gestures' },
+  { char: '🤙', keywords: 'call me shaka hang loose', group: 'Gestures' },
+  { char: '👎', keywords: 'thumbs down no dislike', group: 'Gestures' },
+  { char: '🙌', keywords: 'hands up hooray praise', group: 'Gestures' },
+  { char: '🤝', keywords: 'handshake deal agree', group: 'Gestures' },
+  { char: '💪', keywords: 'muscle strong power flex', group: 'Gestures' },
+  { char: '🫶', keywords: 'heart hands love care', group: 'Gestures' },
+  { char: '🫡', keywords: 'salute respect yes sir', group: 'Gestures' },
+  { char: '👀', keywords: 'eyes look watch see', group: 'Gestures' },
+
+  { char: '💜', keywords: 'purple heart love', group: 'Celebration' },
+  { char: '💙', keywords: 'blue heart love', group: 'Celebration' },
+  { char: '💚', keywords: 'green heart love', group: 'Celebration' },
+  { char: '🌟', keywords: 'star glow bright', group: 'Celebration' },
+  { char: '🏆', keywords: 'trophy win champion award', group: 'Celebration' },
+  { char: '🎂', keywords: 'cake birthday party', group: 'Celebration' },
+  { char: '🎶', keywords: 'music notes song', group: 'Celebration' },
+  { char: '☀️', keywords: 'sun morning bright weather', group: 'Celebration' },
+  { char: '🌙', keywords: 'moon night sleep', group: 'Celebration' },
+  { char: '⚡', keywords: 'lightning bolt fast energy', group: 'Celebration' },
+
+  { char: '💬', keywords: 'chat bubble message talk', group: 'Objects' },
+  { char: '📷', keywords: 'camera photo picture', group: 'Objects' },
+  { char: '🎥', keywords: 'video camera movie call', group: 'Objects' },
+  { char: '🎙️', keywords: 'mic microphone voice audio', group: 'Objects' },
+  { char: '🎧', keywords: 'headphones music listen', group: 'Objects' },
+  { char: '💻', keywords: 'laptop computer work code', group: 'Objects' },
+  { char: '📅', keywords: 'calendar date schedule', group: 'Objects' },
+  { char: '📌', keywords: 'pin pushpin bookmark', group: 'Objects' },
+  { char: '✅', keywords: 'check done yes complete', group: 'Objects' },
+  { char: '☕', keywords: 'coffee tea cafe break', group: 'Objects' },
+  { char: '🍕', keywords: 'pizza food lunch dinner', group: 'Objects' },
+  { char: '🎯', keywords: 'target goal bullseye focus', group: 'Objects' },
+];
+
+const GROUPS: Array<EmojiEntry['group']> = [
+  'Popular',
+  'Smileys',
+  'Gestures',
+  'Celebration',
+  'Objects',
+];
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 
@@ -16,35 +94,42 @@ interface EmojiPickerPopoverProps {
 }
 
 export function EmojiPickerPopover({ onSelect, onClose }: EmojiPickerPopoverProps) {
-  const [activeTab, setActiveTab] = useState<string>('Popular');
+  const [activeTab, setActiveTab] = useState<EmojiEntry['group']>('Popular');
   const [filter, setFilter] = useState('');
 
-  const allEmojis = Object.values(EMOJI_GROUPS).flat();
-  const visibleEmojis = filter.trim() ? allEmojis : EMOJI_GROUPS[activeTab] || [];
+  const visibleEmojis = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (q) {
+      return EMOJI_CATALOG.filter(
+        (entry) => entry.keywords.includes(q) || entry.char === q
+      );
+    }
+    return EMOJI_CATALOG.filter((entry) => entry.group === activeTab);
+  }, [activeTab, filter]);
 
   return (
-    <div className="w-72 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3 z-40">
+    <div className="w-72 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1525] shadow-xl p-3 z-40 animate-chatly-in">
       <div className="relative mb-2.5">
         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
         <input
           type="text"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filter emojis..."
-          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+          placeholder="Search emojis (e.g. heart, fire)..."
+          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] pl-8 pr-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-[#1D4ED8]"
         />
       </div>
 
       {!filter.trim() && (
-        <div className="flex items-center gap-1 mb-2 border-b border-slate-100 dark:border-slate-800 pb-1.5">
-          {Object.keys(EMOJI_GROUPS).map((tab) => (
+        <div className="flex items-center gap-1 mb-2 border-b border-slate-100 dark:border-slate-800 pb-1.5 overflow-x-auto">
+          {GROUPS.map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setActiveTab(tab)}
-              className={`px-2 py-1 rounded-md text-xs font-medium transition-colors ${
+              className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === tab
-                  ? 'bg-[#2563EB]/10 text-[#2563EB] dark:text-blue-400'
+                  ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-blue-400'
                   : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
@@ -54,21 +139,26 @@ export function EmojiPickerPopover({ onSelect, onClose }: EmojiPickerPopoverProp
         </div>
       )}
 
-      <div className="grid grid-cols-6 gap-1 max-h-44 overflow-y-auto">
-        {visibleEmojis.map((emoji, idx) => (
-          <button
-            key={`${emoji}-${idx}`}
-            type="button"
-            onClick={() => {
-              onSelect(emoji);
-              onClose?.();
-            }}
-            className="h-9 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-lg transition-transform active:scale-95 cursor-pointer"
-          >
-            {emoji}
-          </button>
-        ))}
-      </div>
+      {visibleEmojis.length === 0 ? (
+        <p className="py-6 text-center text-xs text-slate-400">No matching emojis.</p>
+      ) : (
+        <div className="grid grid-cols-6 gap-1 max-h-44 overflow-y-auto">
+          {visibleEmojis.map((entry, idx) => (
+            <button
+              key={`${entry.char}-${idx}`}
+              type="button"
+              title={entry.keywords.split(' ')[0]}
+              onClick={() => {
+                onSelect(entry.char);
+                onClose?.();
+              }}
+              className="h-9 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-lg transition-transform active:scale-95 cursor-pointer"
+            >
+              {entry.char}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

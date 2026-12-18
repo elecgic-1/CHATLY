@@ -12,8 +12,8 @@ export default function UserSearchPage() {
   if (!profile) return null;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A]">
-      <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#090D16]">
+      <header className="border-b border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525]">
         <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link
             to="/chat"

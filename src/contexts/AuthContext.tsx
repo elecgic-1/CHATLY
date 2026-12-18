@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { auth } from '../services/firebase/config';
 import {
@@ -64,13 +64,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
   const [pendingRegistration, setPendingRegistration] = useState<PendingRegistrationData | null>(null);
   const { setTheme } = useTheme();
+  const setThemeRef = useRef(setTheme);
+  setThemeRef.current = setTheme;
 
   const refreshPrivateInfo = async () => {
     if (!auth.currentUser) return;
     const info = await getUserPrivateInfo(auth.currentUser.uid);
     setPrivateInfo(info);
     if (info?.settings?.theme) {
-      setTheme(info.settings.theme);
+      setThemeRef.current(info.settings.theme);
     }
   };
 
@@ -97,7 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setProfile(pub);
         setPrivateInfo(priv);
         if (priv?.settings?.theme) {
-          setTheme(priv.settings.theme);
+          setThemeRef.current(priv.settings.theme);
         }
       } catch {
         setProfile(null);
@@ -108,7 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
     return unsubscribeAuth;
-  }, [setTheme]);
+  }, []);
 
   // Subscribe to profile, presence, blocked users, notifications, incoming calls, and device sessions
   useEffect(() => {

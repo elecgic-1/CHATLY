@@ -41,9 +41,11 @@ import {
   subscribeTypingStates,
 } from '../../services/messages/messageService';
 import {
+  DEFAULT_USER_SETTINGS,
   getUserPublicProfile,
   unblockUser,
   updateStatusNote,
+  updateUserSettings,
 } from '../../services/users/userService';
 import { triggerDesktopAlert } from '../../services/notifications/notificationService';
 import { logoutCurrentUser } from '../../services/auth/authService';
@@ -65,6 +67,7 @@ export default function MainChatPage() {
     privateInfo,
     blockedUsers,
     unreadNotificationsCount,
+    refreshPrivateInfo,
   } = useAuth();
   const { startCall } = useCall();
   const { resolvedTheme, setTheme } = useTheme();
@@ -362,7 +365,16 @@ export default function MainChatPage() {
         <div className="flex flex-col items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+            onClick={() => {
+              const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
+              setTheme(nextTheme);
+              updateUserSettings(profile.uid, {
+                ...(privateInfo?.settings || DEFAULT_USER_SETTINGS),
+                theme: nextTheme,
+              })
+                .then(() => refreshPrivateInfo())
+                .catch(() => {});
+            }}
             title={resolvedTheme === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode'}
             aria-label="Toggle theme"
             className="p-2.5 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#0E1525] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"

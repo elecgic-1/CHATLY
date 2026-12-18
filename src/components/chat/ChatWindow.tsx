@@ -827,6 +827,13 @@ export function ChatWindow({
 
             const isLatestMessage = idx === nonDeletedMessages.length - 1;
             const isHighlighted = highlightedMessageId === msg.id;
+            const hasOnlyVisualMedia =
+              !msg.unsent &&
+              msg.type !== 'poll' &&
+              Boolean(msg.attachments && msg.attachments.length > 0) &&
+              msg.attachments!.every((att) => att.kind === 'image' || att.kind === 'video');
+            const isStandaloneVisualMedia =
+              hasOnlyVisualMedia && !msg.content && !msg.replyTo && !msg.forwarded;
 
             return (
               <div
@@ -955,37 +962,49 @@ export function ChatWindow({
 
                       {/* Bubble */}
                       <div
-                        className={`rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed break-words ${
-                          msg.unsent
-                            ? 'border border-slate-200 dark:border-slate-700 bg-transparent text-slate-400 italic'
-                            : isMine
-                              ? `${theme.bubbleBg} text-white rounded-br-sm shadow-xs`
-                              : 'bg-white dark:bg-[#0E1525] text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-800 rounded-bl-sm'
+                        className={`rounded-2xl text-sm leading-relaxed break-words ${
+                          isStandaloneVisualMedia
+                            ? 'p-0 bg-transparent border-0 shadow-none overflow-hidden'
+                            : hasOnlyVisualMedia
+                              ? `overflow-hidden ${
+                                  isMine
+                                    ? `${theme.bubbleBg} text-white rounded-br-sm shadow-xs`
+                                    : 'bg-white dark:bg-[#0E1525] text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-800 rounded-bl-sm'
+                                }`
+                              : `px-3.5 py-2.5 ${
+                                  msg.unsent
+                                    ? 'border border-slate-200 dark:border-slate-700 bg-transparent text-slate-400 italic'
+                                    : isMine
+                                      ? `${theme.bubbleBg} text-white rounded-br-sm shadow-xs`
+                                      : 'bg-white dark:bg-[#0E1525] text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-800 rounded-bl-sm'
+                                }`
                         }`}
                       >
                         {msg.forwarded && !msg.unsent && (
                           <p
-                            className={`text-[11px] mb-1 flex items-center gap-1 ${
-                              isMine ? 'text-white/80' : 'text-slate-400'
-                            }`}
+                            className={`text-[11px] flex items-center gap-1 ${
+                              hasOnlyVisualMedia ? 'px-3.5 pt-2 pb-1' : 'mb-1'
+                            } ${isMine ? 'text-white/80' : 'text-slate-400'}`}
                           >
                             <Forward className="w-3 h-3" /> Forwarded
                           </p>
                         )}
 
                         {msg.replyTo && !msg.unsent && (
-                          <button
-                            type="button"
-                            onClick={() => scrollToMessage(msg.replyTo!.messageId)}
-                            className={`w-full text-left mb-2 px-2.5 py-1.5 rounded-lg text-xs border cursor-pointer ${
-                              isMine
-                                ? 'bg-black/15 border-white/25 text-white/95'
-                                : 'bg-slate-50 dark:bg-[#090D16] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                            }`}
-                          >
-                            <p className="font-semibold text-[11px]">{msg.replyTo.senderName}</p>
-                            <p className="truncate">{msg.replyTo.content}</p>
-                          </button>
+                          <div className={hasOnlyVisualMedia ? 'px-3 pt-2 pb-1.5' : ''}>
+                            <button
+                              type="button"
+                              onClick={() => scrollToMessage(msg.replyTo!.messageId)}
+                              className={`w-full text-left ${hasOnlyVisualMedia ? '' : 'mb-2'} px-2.5 py-1.5 rounded-lg text-xs border cursor-pointer ${
+                                isMine
+                                  ? 'bg-black/15 border-white/25 text-white/95'
+                                  : 'bg-slate-50 dark:bg-[#090D16] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              <p className="font-semibold text-[11px]">{msg.replyTo.senderName}</p>
+                              <p className="truncate">{msg.replyTo.content}</p>
+                            </button>
+                          </div>
                         )}
 
                         {!msg.unsent && msg.type === 'poll' && msg.poll && (
@@ -1006,7 +1025,7 @@ export function ChatWindow({
                         )}
 
                         {!msg.unsent && msg.attachments && msg.attachments.length > 0 && (
-                          <div className="space-y-2 mb-1">
+                          <div className={hasOnlyVisualMedia ? 'space-y-1.5' : 'space-y-2 mb-1'}>
                             {msg.attachments.map((att, aIdx) => {
                               if (att.kind === 'image') {
                                 return (
@@ -1014,13 +1033,21 @@ export function ChatWindow({
                                     key={`${att.storagePath}-${aIdx}`}
                                     type="button"
                                     onClick={() => onOpenLightbox(att.url, att.name, 'image')}
-                                    className="block rounded-xl overflow-hidden max-w-xs cursor-pointer"
+                                    className={`block overflow-hidden max-w-xs cursor-pointer ${
+                                      isStandaloneVisualMedia ? 'rounded-2xl' : hasOnlyVisualMedia ? 'w-full' : 'rounded-xl'
+                                    }`}
                                   >
                                     <img
                                       src={att.url}
                                       alt={att.name}
                                       referrerPolicy="no-referrer"
-                                      className="max-h-72 w-auto object-cover rounded-xl"
+                                      className={`block max-h-72 object-cover ${
+                                        isStandaloneVisualMedia
+                                          ? 'w-auto rounded-2xl'
+                                          : hasOnlyVisualMedia
+                                            ? 'w-full'
+                                            : 'w-auto rounded-xl'
+                                      }`}
                                     />
                                   </button>
                                 );
@@ -1031,7 +1058,9 @@ export function ChatWindow({
                                     key={`${att.storagePath}-${aIdx}`}
                                     src={att.url}
                                     controls
-                                    className="max-h-72 rounded-xl max-w-xs bg-black"
+                                    className={`block max-h-72 max-w-xs bg-black ${
+                                      isStandaloneVisualMedia ? 'rounded-2xl' : hasOnlyVisualMedia ? 'w-full' : 'rounded-xl'
+                                    }`}
                                   />
                                 );
                               }
@@ -1073,7 +1102,7 @@ export function ChatWindow({
                         )}
 
                         {msg.content && msg.type !== 'poll' && (
-                          <p className="whitespace-pre-wrap">
+                          <p className={`whitespace-pre-wrap ${hasOnlyVisualMedia ? 'px-3.5 py-2' : ''}`}>
                             {msg.unsent
                               ? msg.content
                               : renderMessageText(msg.content, searchTerm, isMine)}

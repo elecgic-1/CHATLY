@@ -17,7 +17,7 @@ const UserSearchPage = lazy(() => import('../pages/UserSearch/UserSearchPage'));
 const GroupChatPage = lazy(() => import('../pages/GroupChat/GroupChatPage'));
 const SettingsPage = lazy(() => import('../pages/Settings/SettingsPage'));
 const PrivacySettingsPage = lazy(() => import('../pages/Settings/PrivacySettingsPage'));
-const NotificationsPage = lazy(() => import('../pages/Notifications/NotificationsPage'));
+const DesktopAuthPage = lazy(() => import('../pages/DesktopAuth/DesktopAuthPage'));
 const AdminPage = lazy(() => import('../pages/Admin/AdminPage'));
 const NotFoundPage = lazy(() => import('../pages/NotFound/NotFoundPage'));
 
@@ -101,6 +101,7 @@ export function AppRoutes() {
           }
         />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/desktop-auth" element={<DesktopAuthPage />} />
 
         {/* Protected Authenticated Routes */}
         <Route
@@ -159,14 +160,7 @@ export function AppRoutes() {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/notifications"
-          element={
-            <ProtectedRoute>
-              <NotificationsPage />
-            </ProtectedRoute>
-          }
-        />
+        <Route path="/notifications" element={<Navigate to="/chat" replace />} />
         <Route
           path="/admin"
           element={

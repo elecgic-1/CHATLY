@@ -8,10 +8,15 @@ const {
   session,
   shell,
 } = require('electron');
+const crypto = require('crypto');
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
 
 const APP_TITLE = 'Chatly';
+const PROTOCOL_SCHEME = 'chatly';
+const OAUTH_LOOPBACK_TIMEOUT_MS = 5 * 60 * 1000;
+const MAX_AUTH_BODY_BYTES = 32 * 1024;
 const APP_ICON_PATH = path.join(__dirname, 'build', 'icon.png');
 const TRAY_ICON_PATH = path.join(__dirname, 'build', 'tray.png');
 const DEFAULT_CONFIG_PATH = path.join(__dirname, 'config.json');
@@ -36,6 +41,7 @@ let mainWindow = null;
 let tray = null;
 let isQuitting = false;
 let unreadCount = 0;
+let activeAuthSession = null;
 
 function getUserSettingsPath() {
   return path.join(app.getPath('userData'), 'settings.json');
@@ -292,6 +298,242 @@ function setupPermissions() {
   });
 }
 
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sendAuthResponse(res, statusCode, { ok, title, message }) {
+  const accent = ok ? '#2563EB' : '#DC2626';
+  const badge = ok ? '✓' : '!';
+  const actionHtml = ok
+    ? `<a class="btn" href="${PROTOCOL_SCHEME}://open">Return to Chatly</a>`
+    : '';
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${escapeHtml(title)} — Chatly</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#ECECE8;color:#141413;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+    .card{width:100%;max-width:420px;background:#fff;border:1px solid #DFDFDA;border-radius:20px;padding:32px 28px;text-align:center;box-shadow:0 8px 30px rgba(20,20,19,.06)}
+    .icon{width:52px;height:52px;border-radius:16px;margin:0 auto 18px;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:#fff;background:${accent}}
+    h1{margin:0 0 8px;font-size:22px;letter-spacing:-.02em}
+    p{margin:0 0 22px;font-size:14px;line-height:1.55;color:#575652}
+    .btn{display:inline-block;padding:10px 20px;border-radius:12px;background:#2563EB;color:#fff;text-decoration:none;font-size:14px;font-weight:600}
+    .hint{margin:14px 0 0;font-size:12px;color:#85847E}
+    @media (prefers-color-scheme:dark){
+      body{background:#090908;color:#F5F4F0}
+      .card{background:#141413;border-color:#242421}
+      p{color:#B4B3AC}
+      .hint{color:#7F7E77}
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">${badge}</div>
+    <h1>${escapeHtml(title)}</h1>
+    <p>${escapeHtml(message)}</p>
+    ${actionHtml}
+    <div class="hint">You can safely close this browser tab.</div>
+  </div>
+</body>
+</html>`;
+
+  res.writeHead(statusCode, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+  });
+  res.end(html);
+}
+
+function cleanupAuthSession() {
+  if (!activeAuthSession) return;
+  const sessionToClose = activeAuthSession;
+  activeAuthSession = null;
+  if (sessionToClose.timer) {
+    clearTimeout(sessionToClose.timer);
+  }
+  try {
+    sessionToClose.server.close();
+  } catch {
+    // ignore close errors
+  }
+}
+
+function emitGoogleAuthError(message) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('chatly:google-auth-error', { message });
+  }
+}
+
+function timingSafeHexEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+async function startExternalGoogleAuth() {
+  const appUrl = getConfiguredAppUrl();
+  if (!appUrl) {
+    throw new Error('Chatly server URL is not configured yet.');
+  }
+  const expectedOrigin = new URL(appUrl).origin;
+
+  cleanupAuthSession();
+
+  const state = crypto.randomBytes(24).toString('hex');
+
+  const port = await new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const reqPath = (req.url || '/').split('?')[0];
+      if (req.method !== 'POST' || reqPath !== '/auth/callback') {
+        sendAuthResponse(res, 404, {
+          ok: false,
+          title: 'Invalid request',
+          message: 'This sign-in callback endpoint only accepts Chatly sign-in responses.',
+        });
+        return;
+      }
+
+      const originHeader = req.headers.origin;
+      if (originHeader && originHeader !== expectedOrigin) {
+        sendAuthResponse(res, 403, {
+          ok: false,
+          title: 'Sign-in blocked',
+          message: 'The sign-in response came from an unexpected website origin.',
+        });
+        return;
+      }
+
+      const chunks = [];
+      let totalBytes = 0;
+      let aborted = false;
+
+      req.on('data', (chunk) => {
+        totalBytes += chunk.length;
+        if (totalBytes > MAX_AUTH_BODY_BYTES) {
+          aborted = true;
+          sendAuthResponse(res, 413, {
+            ok: false,
+            title: 'Response too large',
+            message: 'Sign-in payload exceeded the allowed size.',
+          });
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+
+      req.on('end', () => {
+        if (aborted) return;
+        const rawBody = Buffer.concat(chunks).toString('utf8');
+        const params = new URLSearchParams(rawBody);
+        const incomingState = params.get('state') || '';
+
+        if (!timingSafeHexEqual(incomingState, state)) {
+          sendAuthResponse(res, 403, {
+            ok: false,
+            title: 'Verification failed',
+            message: 'This sign-in session expired or did not match. Please try again from Chatly.',
+          });
+          return;
+        }
+
+        const authError = (params.get('error') || '').trim();
+        const idToken = (params.get('idToken') || '').trim();
+        const accessToken = (params.get('accessToken') || '').trim();
+
+        if (authError || (!idToken && !accessToken)) {
+          sendAuthResponse(res, 400, {
+            ok: false,
+            title: 'Sign-in not completed',
+            message: authError || 'Google did not return a sign-in credential.',
+          });
+          emitGoogleAuthError(authError || 'Google sign-in was cancelled or incomplete.');
+          cleanupAuthSession();
+          return;
+        }
+
+        sendAuthResponse(res, 200, {
+          ok: true,
+          title: 'Signed in to Chatly',
+          message: 'Your Google account is connected. Returning you to the Chatly desktop app.',
+        });
+
+        showAndFocusWindow();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('chatly:google-auth-result', {
+            idToken: idToken || null,
+            accessToken: accessToken || null,
+          });
+        }
+        cleanupAuthSession();
+      });
+
+      req.on('error', () => {
+        if (!aborted && !res.writableEnded) {
+          sendAuthResponse(res, 400, {
+            ok: false,
+            title: 'Connection error',
+            message: 'Could not read the sign-in response.',
+          });
+        }
+      });
+    });
+
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close();
+        reject(new Error('Failed to start local sign-in listener.'));
+        return;
+      }
+
+      const timer = setTimeout(() => {
+        emitGoogleAuthError('Google sign-in timed out. Please try again.');
+        cleanupAuthSession();
+      }, OAUTH_LOOPBACK_TIMEOUT_MS);
+
+      activeAuthSession = { server, timer, state, expectedOrigin };
+      resolve(address.port);
+    });
+  });
+
+  const authUrl = `${appUrl}/desktop-auth?port=${encodeURIComponent(
+    String(port)
+  )}&state=${encodeURIComponent(state)}`;
+  await shell.openExternal(authUrl);
+  return { started: true };
+}
+
+function registerCustomProtocol() {
+  try {
+    if (process.defaultApp && process.argv.length >= 2) {
+      app.setAsDefaultProtocolClient(PROTOCOL_SCHEME, process.execPath, [
+        path.resolve(process.argv[1]),
+      ]);
+    } else {
+      app.setAsDefaultProtocolClient(PROTOCOL_SCHEME);
+    }
+  } catch {
+    // ignore registration errors in restricted environments
+  }
+}
+
 function setupIpc() {
   ipcMain.handle('chatly:get-app-url', () => getConfiguredAppUrl());
   ipcMain.handle('chatly:save-app-url', (_event, url) => {
@@ -309,6 +551,11 @@ function setupIpc() {
   ipcMain.on('chatly:set-unread', (_event, count) => updateUnreadIndicator(count));
   ipcMain.handle('chatly:get-auto-start', () => getAutoStartEnabled());
   ipcMain.handle('chatly:set-auto-start', (_event, enabled) => setAutoStartEnabled(enabled));
+  ipcMain.handle('chatly:start-google-auth', () => startExternalGoogleAuth());
+  ipcMain.handle('chatly:cancel-google-auth', () => {
+    cleanupAuthSession();
+    return true;
+  });
 }
 
 function createMainWindow() {
@@ -422,11 +669,16 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => showAndFocusWindow());
+  app.on('open-url', (event) => {
+    event.preventDefault();
+    showAndFocusWindow();
+  });
 
   app.whenReady().then(() => {
     if (process.platform === 'win32') {
       app.setAppUserModelId('com.chatly.desktop');
     }
+    registerCustomProtocol();
     setupPermissions();
     setupIpc();
     createTray();
@@ -437,6 +689,7 @@ if (!gotSingleInstanceLock) {
 
   app.on('before-quit', () => {
     isQuitting = true;
+    cleanupAuthSession();
   });
 
   app.on('window-all-closed', () => {

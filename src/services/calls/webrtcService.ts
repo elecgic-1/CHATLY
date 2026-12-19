@@ -12,7 +12,6 @@ import {
 } from 'firebase/firestore';
 import { auth, db, OperationType, handleFirestoreError } from '../firebase/config';
 import type { CallSession, CallType } from '../../types/chatly';
-import { createNotification } from '../notifications/notificationService';
 
 const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
   {
@@ -118,15 +117,6 @@ export async function startOutgoingCall(params: {
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `calls/${callId}`);
   }
-
-  createNotification({
-    userId: params.calleeId,
-    senderId: params.callerId,
-    type: 'incoming_call',
-    title: `Incoming ${params.callType} call`,
-    content: `${params.callerName} is calling you on CHATLY.`,
-    conversationId: params.conversationId,
-  }).catch(() => {});
 
   return callId;
 }

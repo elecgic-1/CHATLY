@@ -1,106 +1,56 @@
 import {
   collection,
   doc,
-  setDoc,
-  updateDoc,
   deleteDoc,
+  updateDoc,
   query,
   where,
   limit,
   onSnapshot,
-  writeBatch,
-  getDocs,
   serverTimestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { getMessaging, getToken, isSupported } from 'firebase/messaging';
-import { app, db, OperationType, handleFirestoreError } from '../firebase/config';
-import type { AppNotification, NotificationType } from '../../types/chatly';
+import { app, db } from '../firebase/config';
+import type { AppNotification } from '../../types/chatly';
 
-export async function createNotification(params: {
-  userId: string;
-  senderId: string;
-  type: NotificationType;
-  title: string;
-  content: string;
-  conversationId?: string;
-}): Promise<void> {
-  if (params.userId === params.senderId) return;
-  const id = `notif_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
-  const payload: Record<string, unknown> = {
-    userId: params.userId,
-    senderId: params.senderId,
-    type: params.type,
-    title: params.title.slice(0, 120),
-    content: params.content.slice(0, 400),
-    isRead: false,
-    createdAt: serverTimestamp(),
-  };
-  if (params.conversationId) {
-    payload.conversationId = params.conversationId;
-  }
-
-  try {
-    await setDoc(doc(db, 'notifications', id), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `notifications/${id}`);
-  }
-}
-
-export function subscribeNotifications(
+/**
+ * Ephemeral one-time system alert listener.
+ * Delivers each incoming notification once (via callback) and immediately
+ * removes the document from Firestore so alerts are never stored or accumulated.
+ */
+export function subscribeOneTimeSystemAlerts(
   uid: string,
-  onData: (items: AppNotification[]) => void
+  onAlert: (alert: AppNotification) => void
 ): Unsubscribe {
+  const seenIds = new Set<string>();
   const q = query(
     collection(db, 'notifications'),
     where('userId', '==', uid),
-    limit(60)
+    limit(20)
   );
+
   return onSnapshot(
     q,
     (snap) => {
-      const items = snap.docs.map((d) => ({
-        ...(d.data() as Omit<AppNotification, 'id'>),
-        id: d.id,
-      }));
-      items.sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
-      onData(items);
-    },
-    (error) => handleFirestoreError(error, OperationType.LIST, 'notifications')
-  );
-}
+      for (const change of snap.docChanges()) {
+        if (change.type !== 'added') continue;
+        const d = change.doc;
+        if (seenIds.has(d.id)) continue;
+        seenIds.add(d.id);
 
-export async function markNotificationRead(notificationId: string): Promise<void> {
-  try {
-    await updateDoc(doc(db, 'notifications', notificationId), { isRead: true });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `notifications/${notificationId}`);
-  }
-}
-
-export async function markAllNotificationsRead(uid: string): Promise<void> {
-  try {
-    const snap = await getDocs(
-      query(collection(db, 'notifications'), where('userId', '==', uid), limit(50))
-    );
-    const batch = writeBatch(db);
-    for (const d of snap.docs) {
-      if (!d.data().isRead) {
-        batch.update(d.ref, { isRead: true });
+        const data = d.data() as Omit<AppNotification, 'id'>;
+        if (data.type === 'system' && !data.isRead) {
+          onAlert({ ...data, id: d.id });
+        }
+        // Delete immediately so no notifications persist in Firestore
+        deleteDoc(doc(db, 'notifications', d.id)).catch(() => {});
       }
+    },
+    () => {
+      // Ignore transient listener errors for ephemeral alerts
     }
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, 'notifications');
-  }
-}
-
-export async function deleteNotification(notificationId: string): Promise<void> {
-  try {
-    await deleteDoc(doc(db, 'notifications', notificationId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `notifications/${notificationId}`);
-  }
+  );
 }
 
 export async function requestPushNotificationsPermission(uid: string): Promise<boolean> {

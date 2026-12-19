@@ -17,7 +17,6 @@ import {
 } from 'firebase/firestore';
 import { db, OperationType, handleFirestoreError } from '../firebase/config';
 import type { ChatThemeId, Conversation, ConversationMember } from '../../types/chatly';
-import { createNotification } from '../notifications/notificationService';
 import { LIMITS } from '../../utils/validation';
 
 export async function getOrCreateDirectConversation(
@@ -141,22 +140,6 @@ export async function createGroupConversation(params: {
 
     await batch.commit();
 
-    // Notify added members
-    await Promise.all(
-      uniqueParticipants
-        .filter((uid) => uid !== params.creatorUid)
-        .map((uid) =>
-          createNotification({
-            userId: uid,
-            senderId: params.creatorUid,
-            type: 'group_added',
-            title: `Added to ${cleanName}`,
-            content: `${params.creatorName} added you to the group conversation "${cleanName}".`,
-            conversationId,
-          })
-        )
-    );
-
     return conversationId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `conversations/${conversationId}`);
@@ -244,14 +227,6 @@ export async function addGroupMember(params: {
       muted: false,
       unreadCount: 1,
       joinedAt: now,
-    });
-    await createNotification({
-      userId: params.targetUid,
-      senderId: params.actorUid,
-      type: 'group_added',
-      title: `Added to ${params.groupName}`,
-      content: `${params.actorName} added you to "${params.groupName}".`,
-      conversationId: params.conversationId,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);

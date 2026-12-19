@@ -12,7 +12,11 @@ import {
   validateUsername,
 } from '../../utils/validation';
 import { isUsernameAvailable } from '../../services/users/userService';
-import { requestRegistrationOtp, signInWithGoogleAccount } from '../../services/auth/authService';
+import {
+  isDesktopExternalAuthAvailable,
+  requestRegistrationOtp,
+  signInWithGoogleAccount,
+} from '../../services/auth/authService';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -197,7 +201,13 @@ export default function RegisterPage() {
           </div>
         )}
 
-        <GoogleButton onClick={handleGoogle} loading={googleLoading} />
+        <GoogleButton
+          onClick={handleGoogle}
+          loading={googleLoading}
+          loadingLabel={
+            isDesktopExternalAuthAvailable() ? 'Continue in your browser...' : 'Connecting...'
+          }
+        />
 
         <div className="relative">
           <div className="absolute inset-0 flex items-center">

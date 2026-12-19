@@ -7,7 +7,6 @@ import {
   X,
   Download,
   UserSearch,
-  Bell,
   Settings,
   Sun,
   Moon,
@@ -74,7 +73,6 @@ export default function MainChatPage() {
     profile,
     privateInfo,
     blockedUsers,
-    unreadNotificationsCount,
     isAdmin,
     refreshPrivateInfo,
   } = useAuth();
@@ -112,6 +110,10 @@ export default function MainChatPage() {
   } | null>(null);
 
   const prevLastMsgIdsRef = useRef<Record<string, string>>({});
+  const routeConvIdRef = useRef<string | undefined>(routeConvId);
+  routeConvIdRef.current = routeConvId;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
   const soundEnabled = privateInfo?.settings?.soundEnabled !== false;
 
   const activeConversation = useMemo(
@@ -152,7 +154,13 @@ export default function MainChatPage() {
             playChimeSound('message');
           }
           if (privateInfo?.settings?.messageNotifications !== false && !isMuted) {
-            triggerDesktopAlert('New Chatly message', c.lastMessageText || 'You received a message');
+            const preview = c.lastMessageText || 'You received a message';
+            const title = c.type === 'group' && c.groupName ? c.groupName : 'New message';
+            if (document.hidden) {
+              triggerDesktopAlert(title, preview);
+            } else if (c.id !== routeConvIdRef.current) {
+              showToastRef.current(title, 'info', preview);
+            }
           }
         }
         prevLastMsgIdsRef.current[c.id] = key;
@@ -408,16 +416,6 @@ export default function MainChatPage() {
               <Users className="w-3.5 h-3.5" />
               Groups
             </Link>
-            <Link
-              to="/notifications"
-              className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#F7F7F5] dark:hover:bg-[#1E1E1B] text-xs font-medium transition-colors whitespace-nowrap shrink-0"
-            >
-              <Bell className="w-3.5 h-3.5" />
-              Alerts
-              {unreadNotificationsCount > 0 && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
-              )}
-            </Link>
           </nav>
         </div>
 
@@ -549,7 +547,7 @@ export default function MainChatPage() {
           {/* Mobile bottom navigation */}
           <nav
             aria-label="Mobile navigation"
-            className="lg:hidden border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#141413] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 shrink-0"
+            className="lg:hidden border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#141413] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1 shrink-0"
           >
             <Link
               to="/chat"
@@ -575,16 +573,6 @@ export default function MainChatPage() {
             >
               <Users className="w-5 h-5" />
               <span>Groups</span>
-            </Link>
-            <Link
-              to="/notifications"
-              className="relative flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10.5px] font-medium whitespace-nowrap"
-            >
-              <Bell className="w-5 h-5" />
-              <span>Alerts</span>
-              {unreadNotificationsCount > 0 && (
-                <span className="absolute top-0 right-[calc(50%-14px)] w-2 h-2 rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
-              )}
             </Link>
             <Link
               to="/settings"

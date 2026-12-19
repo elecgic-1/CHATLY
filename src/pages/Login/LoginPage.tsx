@@ -5,6 +5,7 @@ import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
 import { GoogleButton } from '../../components/auth/GoogleButton';
 import { useToast } from '../../contexts/ToastContext';
 import {
+  isDesktopExternalAuthAvailable,
   loginWithUsernameAndPassword,
   signInWithGoogleAccount,
 } from '../../services/auth/authService';
@@ -86,7 +87,13 @@ export default function LoginPage() {
           </div>
         )}
 
-        <GoogleButton onClick={handleGoogle} loading={googleLoading} />
+        <GoogleButton
+          onClick={handleGoogle}
+          loading={googleLoading}
+          loadingLabel={
+            isDesktopExternalAuthAvailable() ? 'Continue in your browser...' : 'Connecting...'
+          }
+        />
 
         <div className="relative">
           <div className="absolute inset-0 flex items-center">

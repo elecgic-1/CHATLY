@@ -13,6 +13,10 @@ files:
   - build/icon.png
   - build/icon.ico
   - build/tray.png
+protocols:
+  - name: Chatly
+    schemes:
+      - chatly
 win:
   target:
     - target: nsis

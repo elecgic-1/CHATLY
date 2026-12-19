@@ -11,4 +11,16 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
   setUnreadCount: (count) => ipcRenderer.send('chatly:set-unread', count),
   getAutoStart: () => ipcRenderer.invoke('chatly:get-auto-start'),
   setAutoStart: (enabled) => ipcRenderer.invoke('chatly:set-auto-start', enabled),
+  startGoogleAuth: () => ipcRenderer.invoke('chatly:start-google-auth'),
+  cancelGoogleAuth: () => ipcRenderer.invoke('chatly:cancel-google-auth'),
+  onGoogleAuthResult: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('chatly:google-auth-result', handler);
+    return () => ipcRenderer.removeListener('chatly:google-auth-result', handler);
+  },
+  onGoogleAuthError: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('chatly:google-auth-error', handler);
+    return () => ipcRenderer.removeListener('chatly:google-auth-error', handler);
+  },
 });

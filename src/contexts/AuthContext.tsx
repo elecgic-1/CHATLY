@@ -11,14 +11,16 @@ import {
   subscribeUserProfile,
   getCurrentSessionId,
 } from '../services/users/userService';
-import { subscribeNotifications } from '../services/notifications/notificationService';
+import {
+  subscribeOneTimeSystemAlerts,
+  triggerDesktopAlert,
+} from '../services/notifications/notificationService';
 import { subscribeIncomingCalls } from '../services/calls/webrtcService';
 import {
   getBannedRecord,
   verifyIsAdminUid,
 } from '../services/admin/adminService';
 import type {
-  AppNotification,
   BannedUserRecord,
   BlockedUserRecord,
   CallSession,
@@ -27,6 +29,7 @@ import type {
   UserPublicProfile,
 } from '../types/chatly';
 import { useTheme } from './ThemeContext';
+import { useToast } from './ToastContext';
 
 interface AuthContextValue {
   authReady: boolean;
@@ -37,8 +40,6 @@ interface AuthContextValue {
   banRecord: BannedUserRecord | null;
   needsProfileCompletion: boolean;
   blockedUsers: BlockedUserRecord[];
-  notifications: AppNotification[];
-  unreadNotificationsCount: number;
   incomingCall: CallSession | null;
   pendingRegistration: PendingRegistrationData | null;
   setPendingRegistration: (data: PendingRegistrationData | null) => void;
@@ -54,8 +55,6 @@ const AuthContext = createContext<AuthContextValue>({
   banRecord: null,
   needsProfileCompletion: false,
   blockedUsers: [],
-  notifications: [],
-  unreadNotificationsCount: 0,
   incomingCall: null,
   pendingRegistration: null,
   setPendingRegistration: () => {},
@@ -71,12 +70,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [banRecord, setBanRecord] = useState<BannedUserRecord | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([]);
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
   const [pendingRegistration, setPendingRegistration] = useState<PendingRegistrationData | null>(null);
   const { setTheme } = useTheme();
+  const { showToast } = useToast();
   const setThemeRef = useRef(setTheme);
   setThemeRef.current = setTheme;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   const refreshPrivateInfo = async () => {
     if (!auth.currentUser) return;
@@ -96,7 +97,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsAdmin(false);
         setBanRecord(null);
         setBlockedUsers([]);
-        setNotifications([]);
         setIncomingCall(null);
         setProfileLoaded(true);
         setAuthReady(true);
@@ -157,7 +157,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     const unsubBlocked = subscribeBlockedUsers(uid, setBlockedUsers);
-    const unsubNotifications = subscribeNotifications(uid, setNotifications);
+    const unsubSystemAlerts = subscribeOneTimeSystemAlerts(uid, (alert) => {
+      showToastRef.current(alert.title || 'Chatly', 'info', alert.content || undefined);
+      triggerDesktopAlert(alert.title || 'Chatly', alert.content || '');
+    });
     const unsubCalls = subscribeIncomingCalls(uid, setIncomingCall);
 
     const handleVisibility = () => {
@@ -185,7 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubProfile();
       unsubSessions();
       unsubBlocked();
-      unsubNotifications();
+      unsubSystemAlerts();
       unsubCalls();
       window.clearInterval(heartbeat);
       document.removeEventListener('visibilitychange', handleVisibility);
@@ -195,7 +198,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [authReady, firebaseUser?.uid, Boolean(profile)]);
 
   const needsProfileCompletion = Boolean(authReady && firebaseUser && profileLoaded && !profile);
-  const unreadNotificationsCount = notifications.filter((n) => !n.isRead).length;
 
   return (
     <AuthContext.Provider
@@ -208,8 +210,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         banRecord,
         needsProfileCompletion,
         blockedUsers,
-        notifications,
-        unreadNotificationsCount,
         incomingCall,
         pendingRegistration,
         setPendingRegistration,

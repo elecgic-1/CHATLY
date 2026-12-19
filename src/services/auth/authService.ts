@@ -2,6 +2,7 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithCredential,
   signOut,
   sendPasswordResetEmail,
   confirmPasswordReset,
@@ -11,6 +12,7 @@ import {
   linkWithCredential,
   reauthenticateWithPopup,
   EmailAuthProvider,
+  GoogleAuthProvider,
   reauthenticateWithCredential,
   setPersistence,
   browserLocalPersistence,
@@ -136,11 +138,98 @@ export async function loginWithUsernameAndPassword(params: {
   await signInWithEmailAndPassword(auth, data.email, params.password);
 }
 
+export function isDesktopExternalAuthAvailable(): boolean {
+  return Boolean(
+    typeof window !== 'undefined' &&
+      window.chatlyDesktop?.isDesktop &&
+      window.chatlyDesktop?.startGoogleAuth &&
+      window.chatlyDesktop?.onGoogleAuthResult &&
+      window.chatlyDesktop?.onGoogleAuthError
+  );
+}
+
+async function signInWithDesktopSystemBrowser(): Promise<{
+  uid: string;
+  needsProfileCompletion: boolean;
+}> {
+  const bridge = window.chatlyDesktop;
+  if (
+    !bridge?.startGoogleAuth ||
+    !bridge?.onGoogleAuthResult ||
+    !bridge?.onGoogleAuthError
+  ) {
+    throw new Error('Desktop browser sign-in bridge is unavailable.');
+  }
+
+  await setPersistence(auth, browserLocalPersistence);
+
+  const tokens = await new Promise<{ idToken: string | null; accessToken: string | null }>(
+    (resolve, reject) => {
+      let settled = false;
+      let offResult: (() => void) | undefined;
+      let offError: (() => void) | undefined;
+
+      const cleanup = () => {
+        window.clearTimeout(timer);
+        offResult?.();
+        offError?.();
+      };
+
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        bridge.cancelGoogleAuth?.().catch(() => {});
+        reject(new Error('Google sign-in timed out. Please try again.'));
+      }, 5 * 60 * 1000);
+
+      offResult = bridge.onGoogleAuthResult!((payload) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(payload);
+      });
+
+      offError = bridge.onGoogleAuthError!((payload) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(payload?.message || 'Google sign-in was cancelled.'));
+      });
+
+      bridge.startGoogleAuth!().catch((err: unknown) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err instanceof Error ? err : new Error('Could not open your browser for sign-in.'));
+      });
+    }
+  );
+
+  if (!tokens.idToken && !tokens.accessToken) {
+    throw new Error('Google sign-in did not return valid credentials.');
+  }
+
+  const credential = GoogleAuthProvider.credential(
+    tokens.idToken || undefined,
+    tokens.accessToken || undefined
+  );
+  const result = await signInWithCredential(auth, credential);
+  const existingProfile = await getUserPublicProfile(result.user.uid);
+  return {
+    uid: result.user.uid,
+    needsProfileCompletion: !existingProfile,
+  };
+}
+
 export async function signInWithGoogleAccount(): Promise<{
   uid: string;
   needsProfileCompletion: boolean;
 }> {
   try {
+    if (isDesktopExternalAuthAvailable()) {
+      return await signInWithDesktopSystemBrowser();
+    }
     const result = await signInWithPopup(auth, googleProvider);
     const existingProfile = await getUserPublicProfile(result.user.uid);
     return {

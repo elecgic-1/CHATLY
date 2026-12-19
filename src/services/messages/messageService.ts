@@ -28,7 +28,6 @@ import type {
   MessageType,
   TypingState,
 } from '../../types/chatly';
-import { createNotification } from '../notifications/notificationService';
 import { LIMITS } from '../../utils/validation';
 
 export function subscribeMessages(
@@ -179,21 +178,6 @@ export async function sendMessage(params: {
 
   // Clear typing status
   setTypingStatus(params.conversationId, params.senderId, params.senderName, false).catch(() => {});
-
-  // Create notification entries for recipients
-  const recipients = params.participants.filter((uid) => uid !== params.senderId);
-  await Promise.all(
-    recipients.map((uid) =>
-      createNotification({
-        userId: uid,
-        senderId: params.senderId,
-        type: 'message',
-        title: params.conversationTitle ? `${params.senderName} in ${params.conversationTitle}` : params.senderName,
-        content: previewText.slice(0, 200),
-        conversationId: params.conversationId,
-      }).catch(() => {})
-    )
-  );
 
   return messageId;
 }

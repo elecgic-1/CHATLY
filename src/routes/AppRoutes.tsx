@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { ChatlyLogo } from '../components/common/ChatlyLogo';
 import { logoutCurrentUser } from '../services/auth/authService';
+import { formatBanDurationRemaining, isBanActive } from '../services/admin/adminService';
 
 const LandingPage = lazy(() => import('../pages/LandingPage/LandingPage'));
 const RegisterPage = lazy(() => import('../pages/Register/RegisterPage'));
@@ -34,17 +35,29 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { authReady, firebaseUser, needsProfileCompletion, banRecord, isAdmin } = useAuth();
   if (!authReady) return <FullScreenLoader />;
   if (!firebaseUser) return <Navigate to="/login" replace />;
-  if (banRecord && !isAdmin) {
+  if (banRecord && isBanActive(banRecord) && !isAdmin) {
+    const isPerm = !banRecord.expiresAt || typeof banRecord.expiresAt.toDate !== 'function';
+    const remaining = formatBanDurationRemaining(banRecord);
     return (
       <div className="min-h-dvh bg-[#ECECE8] dark:bg-[#090908] flex items-center justify-center p-4">
         <div className="w-full max-w-md rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-6 text-center space-y-4 shadow-xl">
           <ChatlyLogo size="md" className="mx-auto" />
-          <h1 className="font-display text-xl font-semibold text-[#141413] dark:text-[#F5F4F0]">
-            Account suspended
-          </h1>
+          <div className="space-y-1.5">
+            <h1 className="font-display text-xl font-semibold text-[#141413] dark:text-[#F5F4F0]">
+              Account banned
+            </h1>
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-rose-500/12 text-rose-600 dark:text-rose-400 font-mono text-[11px] font-semibold">
+              {isPerm ? 'PERM' : remaining}
+            </span>
+          </div>
           <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] leading-relaxed">
-            {banRecord.reason || 'Your account has been suspended by an administrator.'}
+            {banRecord.reason || 'Your account has been banned by an administrator.'}
           </p>
+          {!isPerm && banRecord.expiresAt && (
+            <p className="text-xs font-mono text-[#85847E]">
+              Until {banRecord.expiresAt.toDate().toLocaleString()}
+            </p>
+          )}
           <button
             type="button"
             onClick={() => logoutCurrentUser()}

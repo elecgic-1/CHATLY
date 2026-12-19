@@ -12,6 +12,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
@@ -47,11 +48,47 @@ export async function verifyIsAdminUid(uid: string): Promise<boolean> {
   }
 }
 
+export function isBanActive(record?: BannedUserRecord | null): boolean {
+  if (!record) return false;
+  if (record.expiresAt && typeof record.expiresAt.toMillis === 'function') {
+    return record.expiresAt.toMillis() > Date.now();
+  }
+  return true;
+}
+
+export function formatBanDurationRemaining(record?: BannedUserRecord | null): string {
+  if (!record) return '';
+  if (!record.expiresAt || typeof record.expiresAt.toMillis !== 'function') {
+    return 'PERM';
+  }
+  const diffMs = record.expiresAt.toMillis() - Date.now();
+  if (diffMs <= 0) return 'Expired';
+  const totalMinutes = Math.ceil(diffMs / 60_000);
+  if (totalMinutes < 60) return `${totalMinutes}m left`;
+  const totalHours = Math.floor(totalMinutes / 60);
+  const remMinutes = totalMinutes % 60;
+  if (totalHours < 24) {
+    return remMinutes > 0 ? `${totalHours}h ${remMinutes}m left` : `${totalHours}h left`;
+  }
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  return remHours > 0 ? `${days}d ${remHours}h left` : `${days}d left`;
+}
+
+function formatDurationBadge(durationHours: number): string {
+  if (durationHours <= 0) return 'PERM';
+  if (durationHours % 24 === 0) return `${durationHours / 24}d`;
+  if (durationHours < 1) return `${Math.max(1, Math.round(durationHours * 60))}m`;
+  return `${durationHours}h`;
+}
+
 export async function getBannedRecord(uid: string): Promise<BannedUserRecord | null> {
   try {
     const snap = await getDoc(doc(db, 'bannedUsers', uid));
     if (!snap.exists()) return null;
-    return snap.data() as BannedUserRecord;
+    const data = snap.data() as BannedUserRecord;
+    if (!isBanActive(data)) return null;
+    return data;
   } catch {
     return null;
   }
@@ -207,9 +244,20 @@ export async function saveAdminConfig(
 export async function banUserAdmin(
   actorUid: string,
   target: UserPublicProfile,
-  reason: string
+  reason: string,
+  durationHours = 0
 ): Promise<void> {
-  const trimmedReason = reason.trim().slice(0, 300) || 'Suspended by administrator.';
+  const trimmedReason = reason.trim().slice(0, 300) || 'Banned by administrator.';
+  const normalizedHours =
+    Number.isFinite(durationHours) && durationHours > 0
+      ? Math.min(Math.round(durationHours * 100) / 100, 87600)
+      : 0;
+  const expiresAt =
+    normalizedHours > 0
+      ? Timestamp.fromMillis(Date.now() + normalizedHours * 3_600_000)
+      : null;
+  const durationLabel = formatDurationBadge(normalizedHours);
+
   try {
     await setDoc(doc(db, 'bannedUsers', target.uid), {
       uid: target.uid,
@@ -218,13 +266,15 @@ export async function banUserAdmin(
       reason: trimmedReason,
       bannedBy: actorUid,
       bannedAt: serverTimestamp(),
+      durationHours: normalizedHours,
+      expiresAt,
     });
     await logAdminAction({
       actorUid,
       action: 'ban_user',
       targetId: target.uid,
       targetLabel: `@${target.username}`,
-      details: trimmedReason,
+      details: `[${durationLabel}] ${trimmedReason}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `bannedUsers/${target.uid}`);
@@ -243,7 +293,7 @@ export async function unbanUserAdmin(
       action: 'unban_user',
       targetId: targetUid,
       targetLabel: targetLabel || targetUid,
-      details: 'Account restored',
+      details: 'Account unbanned',
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `bannedUsers/${targetUid}`);

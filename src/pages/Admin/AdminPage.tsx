@@ -42,6 +42,8 @@ import {
   fetchCallsCountAdmin,
   fetchConversationsAdmin,
   fetchUploadedFilesAdmin,
+  formatBanDurationRemaining,
+  isBanActive,
   saveAdminConfig,
   sendBroadcastNotificationAdmin,
   unbanUserAdmin,
@@ -124,6 +126,8 @@ export default function AdminPage() {
   // Action modals
   const [banTarget, setBanTarget] = useState<UserPublicProfile | null>(null);
   const [banReason, setBanReason] = useState('');
+  const [banDuration, setBanDuration] = useState('0');
+  const [banUnit, setBanUnit] = useState<'hours' | 'days'>('hours');
   const [actionBusy, setActionBusy] = useState(false);
   const [deleteConvTarget, setDeleteConvTarget] = useState<Conversation | null>(null);
   const [deleteFileTarget, setDeleteFileTarget] = useState<UploadedFileRecord | null>(null);
@@ -168,7 +172,9 @@ export default function AdminPage() {
   const bannedMap = useMemo(() => {
     const map: Record<string, BannedUserRecord> = {};
     banned.forEach((b) => {
-      map[b.uid] = b;
+      if (isBanActive(b)) {
+        map[b.uid] = b;
+      }
     });
     return map;
   }, [banned]);
@@ -191,11 +197,11 @@ export default function AdminPage() {
       totalConversations: conversations.length,
       totalGroups,
       totalCalls: callsCount,
-      totalBanned: banned.length,
+      totalBanned: Object.keys(bannedMap).length,
       totalFiles: files.length,
       totalStorageBytes,
     };
-  }, [users, conversations, files, callsCount, banned]);
+  }, [users, conversations, files, callsCount, bannedMap]);
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
@@ -239,15 +245,39 @@ export default function AdminPage() {
 
   const handleConfirmBan = async () => {
     if (!banTarget || !actorUid) return;
+    const trimmedDuration = banDuration.trim();
+    const rawValue = trimmedDuration === '' ? 0 : Number.parseFloat(trimmedDuration);
+    if (Number.isNaN(rawValue) || rawValue < 0) {
+      showToast('Invalid duration', 'error', 'Enter 0 for permanent or a positive number.');
+      return;
+    }
+    const durationHours = rawValue === 0 ? 0 : banUnit === 'days' ? rawValue * 24 : rawValue;
+    if (durationHours > 87600) {
+      showToast('Duration too long', 'error', 'Maximum ban duration is 3650 days (87600 hours).');
+      return;
+    }
     setActionBusy(true);
     try {
-      await banUserAdmin(actorUid, banTarget, banReason || 'Violation of community rules');
-      showToast(`Suspended @${banTarget.username}`, 'success');
+      await banUserAdmin(
+        actorUid,
+        banTarget,
+        banReason || 'Violation of community rules',
+        durationHours
+      );
+      const label =
+        durationHours === 0
+          ? 'PERM'
+          : banUnit === 'days'
+            ? `${rawValue}d`
+            : `${rawValue}h`;
+      showToast(`Banned @${banTarget.username} (${label})`, 'success');
       setBanTarget(null);
       setBanReason('');
+      setBanDuration('0');
+      setBanUnit('hours');
       await loadAll(true);
     } catch {
-      showToast('Failed to suspend user', 'error');
+      showToast('Failed to ban user', 'error');
     } finally {
       setActionBusy(false);
     }
@@ -258,10 +288,10 @@ export default function AdminPage() {
     setActionBusy(true);
     try {
       await unbanUserAdmin(actorUid, user.uid, `@${user.username}`);
-      showToast(`Restored @${user.username}`, 'success');
+      showToast(`Unbanned @${user.username}`, 'success');
       await loadAll(true);
     } catch {
-      showToast('Failed to restore user', 'error');
+      showToast('Failed to unban user', 'error');
     } finally {
       setActionBusy(false);
     }
@@ -491,7 +521,7 @@ export default function AdminPage() {
                       {stats.totalUsers}
                     </p>
                     <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92] mt-1 font-mono tabular-nums">
-                      {stats.onlineUsers} online · {stats.totalBanned} suspended
+                      {stats.onlineUsers} online · {stats.totalBanned} banned
                     </p>
                   </div>
 
@@ -688,9 +718,14 @@ export default function AdminPage() {
                                   </span>
                                 )}
                                 {banInfo && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-rose-500/12 text-rose-600 dark:text-rose-400 font-mono text-[10px] font-semibold">
-                                    SUSPENDED
-                                  </span>
+                                  <>
+                                    <span className="px-1.5 py-0.5 rounded-md bg-rose-500/12 text-rose-600 dark:text-rose-400 font-mono text-[10px] font-semibold">
+                                      BAN
+                                    </span>
+                                    <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 text-amber-700 dark:text-amber-400 font-mono text-[10px] font-semibold">
+                                      {formatBanDurationRemaining(banInfo)}
+                                    </span>
+                                  </>
                                 )}
                               </p>
                               {(u.statusNote || u.bio) && (
@@ -701,6 +736,11 @@ export default function AdminPage() {
                               {banInfo && (
                                 <p className="text-xs text-rose-600 dark:text-rose-400 mt-0.5">
                                   Reason: {banInfo.reason}
+                                  {banInfo.expiresAt && typeof banInfo.expiresAt.toDate === 'function' && (
+                                    <span className="text-[#85847E] font-mono text-[11px]">
+                                      {' '}· until {formatShortDate(banInfo.expiresAt)}
+                                    </span>
+                                  )}
                                 </p>
                               )}
                             </div>
@@ -726,7 +766,7 @@ export default function AdminPage() {
                                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
                                 >
                                   <CheckCircle2 className="w-3.5 h-3.5" />
-                                  Restore
+                                  UNBAN
                                 </button>
                               ) : (
                                 <button
@@ -734,11 +774,13 @@ export default function AdminPage() {
                                   onClick={() => {
                                     setBanTarget(u);
                                     setBanReason('');
+                                    setBanDuration('0');
+                                    setBanUnit('hours');
                                   }}
                                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-rose-300/70 dark:border-rose-900/70 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer whitespace-nowrap"
                                 >
                                   <Ban className="w-3.5 h-3.5" />
-                                  Suspend
+                                  BAN
                                 </button>
                               )
                             )}
@@ -1095,7 +1137,7 @@ export default function AdminPage() {
         )}
       </main>
 
-      {/* Suspend User Reason Modal */}
+      {/* Ban User Modal */}
       {banTarget && (
         <div
           onClick={() => !actionBusy && setBanTarget(null)}
@@ -1109,9 +1151,9 @@ export default function AdminPage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-semibold">Suspend @{banTarget.username}</h2>
+                <h2 className="font-display text-lg font-semibold">BAN @{banTarget.username}</h2>
                 <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5">
-                  This blocks the user from entering Chatly until restored.
+                  This blocks the user from entering Chatly until unbanned or the duration expires.
                 </p>
               </div>
               <button
@@ -1123,14 +1165,92 @@ export default function AdminPage() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <textarea
-              rows={3}
-              maxLength={300}
-              value={banReason}
-              onChange={(e) => setBanReason(e.target.value)}
-              placeholder="Reason for suspension (shown to user)..."
-              className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm focus:outline-none focus:border-rose-500"
-            />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+                  Duration
+                </label>
+                <span className="font-mono text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                  {Number.parseFloat(banDuration) === 0 || banDuration.trim() === ''
+                    ? 'PERM (permanent)'
+                    : `${banDuration} ${banUnit}`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={banDuration}
+                  onChange={(e) => setBanDuration(e.target.value)}
+                  placeholder="0"
+                  className="flex-1 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm font-mono tabular-nums focus:outline-none focus:border-rose-500"
+                />
+                <div className="flex items-center p-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] shrink-0">
+                  {(['hours', 'days'] as const).map((unit) => (
+                    <button
+                      key={unit}
+                      type="button"
+                      onClick={() => setBanUnit(unit)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold capitalize cursor-pointer ${
+                        banUnit === unit
+                          ? 'bg-white dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] shadow-xs'
+                          : 'text-[#6E6E68] dark:text-[#9A9A92]'
+                      }`}
+                    >
+                      {unit}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { label: 'PERM (0)', value: '0', unit: 'hours' as const },
+                  { label: '1h', value: '1', unit: 'hours' as const },
+                  { label: '24h', value: '24', unit: 'hours' as const },
+                  { label: '7d', value: '7', unit: 'days' as const },
+                  { label: '30d', value: '30', unit: 'days' as const },
+                ].map((preset) => {
+                  const active = banDuration === preset.value && banUnit === preset.unit;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setBanDuration(preset.value);
+                        setBanUnit(preset.unit);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold border cursor-pointer transition-colors ${
+                        active
+                          ? 'border-rose-500 bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                          : 'border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#F4F4F1] dark:hover:bg-[#232320]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-[#85847E]">
+                Enter <span className="font-mono font-semibold text-[#141413] dark:text-[#F5F4F0]">0</span> for a permanent ban (PERM).
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+                Reason
+              </label>
+              <textarea
+                rows={3}
+                maxLength={300}
+                value={banReason}
+                onChange={(e) => setBanReason(e.target.value)}
+                placeholder="Reason for ban (shown to user)..."
+                className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm focus:outline-none focus:border-rose-500"
+              />
+            </div>
+
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
@@ -1146,7 +1266,11 @@ export default function AdminPage() {
                 onClick={handleConfirmBan}
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
-                {actionBusy ? 'Suspending...' : 'Suspend user'}
+                {actionBusy
+                  ? 'Banning...'
+                  : Number.parseFloat(banDuration) === 0 || banDuration.trim() === ''
+                    ? 'BAN (PERM)'
+                    : 'BAN'}
               </button>
             </div>
           </div>

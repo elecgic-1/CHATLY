@@ -205,7 +205,7 @@
     },
     "BannedUser": {
       "title": "BannedUser",
-      "description": "Suspended user record managed exclusively by admin @elecgic.",
+      "description": "Banned user record managed exclusively by admin @elecgic.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -213,7 +213,9 @@
         "displayName": { "type": "string", "maxLength": 60 },
         "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
         "bannedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "bannedAt": { "type": "string", "format": "date-time" }
+        "bannedAt": { "type": "string", "format": "date-time" },
+        "durationHours": { "type": "number", "minimum": 0, "maximum": 87600 },
+        "expiresAt": { "type": ["string", "null"], "format": "date-time" }
       },
       "required": ["uid", "reason", "bannedBy", "bannedAt"]
     },

@@ -200,6 +200,8 @@ export interface BannedUserRecord {
   reason: string;
   bannedBy: string;
   bannedAt: Timestamp;
+  durationHours?: number;
+  expiresAt?: Timestamp | null;
 }
 
 export interface AdminAppConfig {

@@ -141,7 +141,7 @@ export function ChatSidebar({
                   type="button"
                   onClick={() => onSelectConversation(conv.id)}
                   title={meta.title}
-                  className={`relative p-0.5 rounded-[14px] transition-all cursor-pointer ${
+                  className={`relative p-0.5 rounded-full transition-all cursor-pointer ${
                     isActive
                       ? 'ring-2 ring-[#2563EB] dark:ring-[#60A5FA]'
                       : 'opacity-85 hover:opacity-100'

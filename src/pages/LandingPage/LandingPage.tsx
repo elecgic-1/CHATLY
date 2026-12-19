@@ -267,7 +267,7 @@ export default function LandingPage() {
                           <span className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
                         )}
                         <div
-                          className={`w-9 h-9 rounded-[11px] flex items-center justify-center text-xs font-display font-semibold shrink-0 ${
+                          className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-display font-semibold shrink-0 ${
                             selected ? 'ml-1.5 ' : ''
                           }${t.color}`}
                         >
@@ -311,7 +311,7 @@ export default function LandingPage() {
                 <div className="px-4 py-2.5 bg-[#FFFFFF]/90 dark:bg-[#141413]/90 border-b border-[#E4E4E0] dark:border-[#242421] flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
-                      className={`w-8 h-8 rounded-[10px] flex items-center justify-center text-xs font-display font-semibold shrink-0 ${activeThread.color}`}
+                      className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-display font-semibold shrink-0 ${activeThread.color}`}
                     >
                       {activeThread.initials}
                     </div>
@@ -341,7 +341,7 @@ export default function LandingPage() {
                 <div className="p-4 sm:p-5 space-y-4 flex-1">
                   <div className="flex items-end gap-2.5">
                     <div
-                      className={`w-7 h-7 rounded-[9px] flex items-center justify-center text-[10px] font-semibold shrink-0 ${activeThread.color}`}
+                      className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-semibold shrink-0 ${activeThread.color}`}
                     >
                       {activeThread.initials}
                     </div>

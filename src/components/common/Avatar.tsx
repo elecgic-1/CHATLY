@@ -35,8 +35,8 @@ const SQUIRCLE_RADIUS = {
 const DOT_MAP = {
   '2xs': 'w-1.5 h-1.5 border -bottom-0.5 -right-0.5',
   xs: 'w-2 h-2 border -bottom-0.5 -right-0.5',
-  sm: 'w-2.5 h-2.5 border-2 -bottom-0.5 -right-0.5',
-  md: 'w-3 h-3 border-2 -bottom-0.5 -right-0.5',
+  sm: 'w-2.5 h-2.5 border-2 bottom-0 right-0',
+  md: 'w-3 h-3 border-2 bottom-0 right-0',
   lg: 'w-3.5 h-3.5 border-2 bottom-0 right-0',
   xl: 'w-4 h-4 border-2 bottom-0.5 right-0.5',
 };
@@ -61,7 +61,7 @@ export function Avatar({
   src,
   name,
   size = 'md',
-  shape = 'squircle',
+  shape = 'circle',
   isOnline = false,
   showPresence = false,
   isGroup = false,

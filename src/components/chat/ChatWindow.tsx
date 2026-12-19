@@ -28,6 +28,7 @@ import {
   BarChart3,
   ArrowDown,
   PhoneCall,
+  Plus,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { StoredFileButton, StoredImage, StoredVideo } from '../common/StoredMedia';
@@ -181,12 +182,14 @@ export function ChatWindow({
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [showMobileActions, setShowMobileActions] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const emojiContainerRef = useRef<HTMLDivElement | null>(null);
+  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
   const lastTypingEmitRef = useRef<number>(0);
   const isNearBottomRef = useRef(true);
@@ -226,9 +229,25 @@ export function ChatWindow({
     setSearchTerm('');
     setSearchMatchIdx(0);
     setIsRecordingVoice(false);
+    setShowMobileActions(false);
     isNearBottomRef.current = true;
     setShowScrollBottom(false);
   }, [conversation.id]);
+
+  useEffect(() => {
+    const el = composerTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    if (!draft) {
+      el.style.height = '';
+      el.style.overflowY = 'hidden';
+      return;
+    }
+    const maxHeight = 128;
+    const nextHeight = Math.min(el.scrollHeight, maxHeight);
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden';
+  }, [draft]);
 
   // Outside click and Escape key close emoji & reaction popovers
   useEffect(() => {
@@ -1470,14 +1489,85 @@ export function ChatWindow({
               }}
             />
 
-            <div className="flex items-end gap-1.5 sm:gap-2">
-              <div className="flex items-center gap-0.5 pb-1">
+            {/* Mobile Quick-Action Tray */}
+            {showMobileActions && (
+              <div className="sm:hidden grid grid-cols-4 gap-1.5 pb-1 border-b border-[#EFEFEC] dark:border-[#242421] animate-chatly-in">
                 <button
                   type="button"
-                  onClick={() => setShowEmojiPicker((prev) => !prev)}
+                  onClick={() => {
+                    setShowMobileActions(false);
+                    imageInputRef.current?.click();
+                  }}
+                  className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                >
+                  <ImageIcon className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                  <span>Photo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileActions(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                >
+                  <Paperclip className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                  <span>File</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileActions(false);
+                    onOpenPollModal();
+                  }}
+                  className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                >
+                  <BarChart3 className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                  <span>Poll</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileActions(false);
+                    setIsRecordingVoice(true);
+                  }}
+                  className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                >
+                  <Mic className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                  <span>Voice</span>
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-end gap-1.5 sm:gap-2 min-w-0">
+              <div className="flex items-center gap-0.5 pb-0.5 shrink-0">
+                {/* Mobile '+' expander button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowEmojiPicker(false);
+                    setShowMobileActions((prev) => !prev);
+                  }}
+                  title="More actions"
+                  aria-label="More actions"
+                  className={`sm:hidden w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                    showMobileActions
+                      ? 'bg-[#2563EB]/12 text-[#2563EB] dark:bg-[#60A5FA]/15 dark:text-[#60A5FA] rotate-45'
+                      : 'text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
+                  }`}
+                >
+                  <Plus className="w-5 h-5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileActions(false);
+                    setShowEmojiPicker((prev) => !prev);
+                  }}
                   title="Emoji"
                   aria-label="Insert emoji"
-                  className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+                  className="w-9 h-9 sm:w-auto sm:h-auto sm:p-2 rounded-xl flex items-center justify-center text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <Smile className="w-5 h-5" />
                 </button>
@@ -1486,7 +1576,7 @@ export function ChatWindow({
                   onClick={() => imageInputRef.current?.click()}
                   title="Upload Photo or Video"
                   aria-label="Upload Photo or Video"
-                  className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <ImageIcon className="w-5 h-5" />
                 </button>
@@ -1504,7 +1594,7 @@ export function ChatWindow({
                   onClick={onOpenPollModal}
                   title="Create Live Poll"
                   aria-label="Create Live Poll"
-                  className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <BarChart3 className="w-5 h-5" />
                 </button>
@@ -1513,20 +1603,21 @@ export function ChatWindow({
                   onClick={() => setIsRecordingVoice(true)}
                   title="Record Voice Note"
                   aria-label="Record Voice Note"
-                  className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#2563EB] dark:hover:text-[#60A5FA] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#2563EB] dark:hover:text-[#60A5FA] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <Mic className="w-5 h-5" />
                 </button>
               </div>
 
               <textarea
+                ref={composerTextareaRef}
                 rows={1}
                 value={draft}
                 onChange={(e) => handleDraftChange(e.target.value)}
                 onKeyDown={handleComposerKeyDown}
                 onPaste={handleComposerPaste}
-                placeholder="Write a message or paste an image..."
-                className="flex-1 max-h-32 resize-none rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-4 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA] transition-colors"
+                placeholder="Write a message..."
+                className="flex-1 min-w-0 max-h-32 min-h-[40px] resize-none overflow-hidden rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 sm:px-4 py-2 text-sm leading-6 text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] placeholder:whitespace-nowrap focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA] transition-colors"
               />
 
               {hasDraftOrFiles ? (
@@ -1535,7 +1626,7 @@ export function ChatWindow({
                   onClick={handleSend}
                   disabled={sending}
                   aria-label="Send message"
-                  className={`p-2.5 rounded-xl text-white transition-transform active:scale-95 disabled:opacity-60 shrink-0 cursor-pointer ${theme.bubbleBg}`}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center text-white transition-transform active:scale-95 disabled:opacity-60 shrink-0 cursor-pointer ${theme.bubbleBg}`}
                 >
                   {sending ? (
                     <Loader2 className="w-5 h-5 animate-spin" />

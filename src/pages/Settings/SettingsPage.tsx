@@ -30,7 +30,7 @@ import { formatConversationTime } from '../../utils/validation';
 
 export default function SettingsPage() {
   const navigate = useNavigate();
-  const { profile, privateInfo, refreshPrivateInfo } = useAuth();
+  const { profile, privateInfo, isAdmin, refreshPrivateInfo } = useAuth();
   const { theme, setTheme } = useTheme();
   const { showToast } = useToast();
 
@@ -151,6 +151,28 @@ export default function SettingsPage() {
             </div>
             <ChevronRight className="w-4 h-4 text-[#9A9A92] shrink-0" />
           </Link>
+
+          {isAdmin && (
+            <Link
+              to="/admin"
+              className="flex items-center justify-between p-5 hover:bg-[#EFEFEC]/60 dark:hover:bg-[#232320]/60 transition-colors"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                  <Shield className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                    Admin Panel (@elecgic)
+                  </p>
+                  <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                    Users, groups, storage cleanup, broadcast, and audit logs
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#9A9A92] shrink-0" />
+            </Link>
+          )}
         </section>
 
         {/* Appearance */}

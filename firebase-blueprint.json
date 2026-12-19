@@ -202,6 +202,48 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["senderId", "candidate", "createdAt"]
+    },
+    "BannedUser": {
+      "title": "BannedUser",
+      "description": "Suspended user record managed exclusively by admin @elecgic.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "maxLength": 24 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "bannedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bannedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "reason", "bannedBy", "bannedAt"]
+    },
+    "AdminConfig": {
+      "title": "AdminConfig",
+      "description": "Global application settings managed by admin @elecgic.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 300 },
+        "minDesktopVersion": { "type": "string", "maxLength": 32 },
+        "desktopDownloadUrl": { "type": "string", "maxLength": 500 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenanceMode", "maintenanceMessage", "minDesktopVersion", "desktopDownloadUrl", "updatedBy", "updatedAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Immutable audit log of admin moderation actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "createdAt"]
     }
   },
   "firestore": {
@@ -252,6 +294,18 @@
     "/calls/{callId}/candidates/{candidateId}": {
       "schema": { "$ref": "#/entities/IceCandidate" },
       "description": "WebRTC ICE candidates for a call."
+    },
+    "/bannedUsers/{uid}": {
+      "schema": { "$ref": "#/entities/BannedUser" },
+      "description": "Accounts suspended by admin @elecgic."
+    },
+    "/adminConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AdminConfig" },
+      "description": "Global system configuration controlled by admin @elecgic."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminLog" },
+      "description": "Immutable admin audit log entries."
     }
   }
 }

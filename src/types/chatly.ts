@@ -192,3 +192,43 @@ export interface PendingRegistrationData {
   password: string;
   maskedEmail: string;
 }
+
+export interface BannedUserRecord {
+  uid: string;
+  username?: string;
+  displayName?: string;
+  reason: string;
+  bannedBy: string;
+  bannedAt: Timestamp;
+}
+
+export interface AdminAppConfig {
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  minDesktopVersion: string;
+  desktopDownloadUrl: string;
+  updatedBy: string;
+  updatedAt?: Timestamp | null;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  actorUid: string;
+  action: string;
+  targetId?: string;
+  targetLabel?: string;
+  details?: string;
+  createdAt: Timestamp;
+}
+
+export interface UploadedFileRecord {
+  id: string;
+  ownerUid: string;
+  folder: 'avatars' | 'groups' | 'conversations';
+  conversationId?: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  chunkCount: number;
+  createdAt: Timestamp;
+}

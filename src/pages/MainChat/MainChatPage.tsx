@@ -16,6 +16,7 @@ import {
   Sparkles,
   ArrowUpRight,
   Plus,
+  Shield,
 } from 'lucide-react';
 import { db } from '../../services/firebase/config';
 import { useAuth } from '../../contexts/AuthContext';
@@ -74,6 +75,7 @@ export default function MainChatPage() {
     privateInfo,
     blockedUsers,
     unreadNotificationsCount,
+    isAdmin,
     refreshPrivateInfo,
   } = useAuth();
   const { startCall } = useCall();
@@ -460,6 +462,18 @@ export default function MainChatPage() {
           >
             {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
+
+          {isAdmin && (
+            <Link
+              to="/admin"
+              title="Admin Panel"
+              aria-label="Admin Panel"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/18 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Admin</span>
+            </Link>
+          )}
 
           <Link
             to="/settings"

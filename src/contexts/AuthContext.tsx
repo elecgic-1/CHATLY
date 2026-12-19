@@ -13,8 +13,13 @@ import {
 } from '../services/users/userService';
 import { subscribeNotifications } from '../services/notifications/notificationService';
 import { subscribeIncomingCalls } from '../services/calls/webrtcService';
+import {
+  getBannedRecord,
+  verifyIsAdminUid,
+} from '../services/admin/adminService';
 import type {
   AppNotification,
+  BannedUserRecord,
   BlockedUserRecord,
   CallSession,
   PendingRegistrationData,
@@ -28,6 +33,8 @@ interface AuthContextValue {
   firebaseUser: User | null;
   profile: UserPublicProfile | null;
   privateInfo: UserPrivateInfo | null;
+  isAdmin: boolean;
+  banRecord: BannedUserRecord | null;
   needsProfileCompletion: boolean;
   blockedUsers: BlockedUserRecord[];
   notifications: AppNotification[];
@@ -43,6 +50,8 @@ const AuthContext = createContext<AuthContextValue>({
   firebaseUser: null,
   profile: null,
   privateInfo: null,
+  isAdmin: false,
+  banRecord: null,
   needsProfileCompletion: false,
   blockedUsers: [],
   notifications: [],
@@ -58,6 +67,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserPublicProfile | null>(null);
   const [privateInfo, setPrivateInfo] = useState<UserPrivateInfo | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [banRecord, setBanRecord] = useState<BannedUserRecord | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -82,6 +93,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!user) {
         setProfile(null);
         setPrivateInfo(null);
+        setIsAdmin(false);
+        setBanRecord(null);
         setBlockedUsers([]);
         setNotifications([]);
         setIncomingCall(null);
@@ -92,18 +105,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setProfileLoaded(false);
       try {
-        const [pub, priv] = await Promise.all([
+        const [pub, priv, adminFlag, banned] = await Promise.all([
           getUserPublicProfile(user.uid),
           getUserPrivateInfo(user.uid),
+          verifyIsAdminUid(user.uid),
+          getBannedRecord(user.uid),
         ]);
         setProfile(pub);
         setPrivateInfo(priv);
+        setIsAdmin(adminFlag);
+        setBanRecord(banned);
         if (priv?.settings?.theme) {
           setThemeRef.current(priv.settings.theme);
         }
       } catch {
         setProfile(null);
         setPrivateInfo(null);
+        setIsAdmin(false);
+        setBanRecord(null);
       } finally {
         setProfileLoaded(true);
         setAuthReady(true);
@@ -185,6 +204,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         firebaseUser,
         profile,
         privateInfo,
+        isAdmin,
+        banRecord,
         needsProfileCompletion,
         blockedUsers,
         notifications,

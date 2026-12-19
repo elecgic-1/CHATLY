@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { ChatlyLogo } from '../components/common/ChatlyLogo';
+import { logoutCurrentUser } from '../services/auth/authService';
 
 const LandingPage = lazy(() => import('../pages/LandingPage/LandingPage'));
 const RegisterPage = lazy(() => import('../pages/Register/RegisterPage'));
@@ -17,6 +18,7 @@ const GroupChatPage = lazy(() => import('../pages/GroupChat/GroupChatPage'));
 const SettingsPage = lazy(() => import('../pages/Settings/SettingsPage'));
 const PrivacySettingsPage = lazy(() => import('../pages/Settings/PrivacySettingsPage'));
 const NotificationsPage = lazy(() => import('../pages/Notifications/NotificationsPage'));
+const AdminPage = lazy(() => import('../pages/Admin/AdminPage'));
 const NotFoundPage = lazy(() => import('../pages/NotFound/NotFoundPage'));
 
 function FullScreenLoader() {
@@ -29,9 +31,31 @@ function FullScreenLoader() {
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { authReady, firebaseUser, needsProfileCompletion } = useAuth();
+  const { authReady, firebaseUser, needsProfileCompletion, banRecord, isAdmin } = useAuth();
   if (!authReady) return <FullScreenLoader />;
   if (!firebaseUser) return <Navigate to="/login" replace />;
+  if (banRecord && !isAdmin) {
+    return (
+      <div className="min-h-dvh bg-[#ECECE8] dark:bg-[#090908] flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-6 text-center space-y-4 shadow-xl">
+          <ChatlyLogo size="md" className="mx-auto" />
+          <h1 className="font-display text-xl font-semibold text-[#141413] dark:text-[#F5F4F0]">
+            Account suspended
+          </h1>
+          <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] leading-relaxed">
+            {banRecord.reason || 'Your account has been suspended by an administrator.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => logoutCurrentUser()}
+            className="px-5 py-2.5 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] text-white dark:text-[#141413] text-sm font-semibold cursor-pointer"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (needsProfileCompletion) return <Navigate to="/complete-profile" replace />;
   return <>{children}</>;
 }
@@ -140,6 +164,14 @@ export function AppRoutes() {
           element={
             <ProtectedRoute>
               <NotificationsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute>
+              <AdminPage />
             </ProtectedRoute>
           }
         />

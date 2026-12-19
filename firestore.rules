@@ -15,6 +15,14 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    // Strict admin gate bound to the reserved /usernames/elecgic document UID
+    // (cannot be spoofed via mutable profile fields or client claims).
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/usernames/elecgic)
+        && get(/databases/$(database)/documents/usernames/elecgic).data.uid == request.auth.uid;
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -270,6 +278,49 @@ service cloud.firestore {
         && data.data is string && data.data.size() >= 1 && data.data.size() <= 750000;
     }
 
+    function isValidBannedUser(data, uid) {
+      return data.keys().hasAll(['uid', 'reason', 'bannedBy', 'bannedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'reason', 'bannedBy', 'bannedAt'])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && isValidId(data.bannedBy)
+        && data.bannedBy == request.auth.uid
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300
+        && data.bannedAt is timestamp
+        && (!('username' in data) || (data.username is string && data.username.size() <= 24))
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 60));
+    }
+
+    function isValidAdminConfig(data) {
+      return data.keys().hasAll([
+          'maintenanceMode', 'maintenanceMessage', 'minDesktopVersion',
+          'desktopDownloadUrl', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'maintenanceMode', 'maintenanceMessage', 'minDesktopVersion',
+          'desktopDownloadUrl', 'updatedBy', 'updatedAt'
+        ])
+        && data.maintenanceMode is bool
+        && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300
+        && data.minDesktopVersion is string && data.minDesktopVersion.size() <= 32
+        && data.desktopDownloadUrl is string && data.desktopDownloadUrl.size() <= 500
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll(['actorUid', 'action', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'action', 'targetId', 'targetLabel', 'details', 'createdAt'])
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 60
+        && data.createdAt is timestamp
+        && (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128))
+        && (!('targetLabel' in data) || (data.targetLabel is string && data.targetLabel.size() <= 120))
+        && (!('details' in data) || (data.details is string && data.details.size() <= 400));
+    }
+
     // --- Collection Rules ---
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid);
@@ -279,7 +330,8 @@ service cloud.firestore {
         && isValidPublicProfile(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isOwner(uid)
+      allow update: if (
+        isOwner(uid)
         && isValidId(uid)
         && isValidPublicProfile(incoming())
         && incoming().uid == existing().uid
@@ -289,7 +341,19 @@ service cloud.firestore {
           'displayName', 'displayNameLowercase', 'username', 'usernameLowercase',
           'avatar', 'bio', 'statusNote', 'statusNoteAt', 'isOnline', 'lastSeen',
           'privacyOnlineStatus', 'privacyLastSeen', 'privacyReadReceipts', 'updatedAt'
-        ]);
+        ])
+      ) || (
+        isAdmin()
+        && isValidId(uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'bio', 'statusNote', 'statusNoteAt', 'updatedAt'
+        ])
+        && (!('bio' in incoming()) || (incoming().bio is string && incoming().bio.size() <= 240))
+        && (!('statusNote' in incoming()) || (incoming().statusNote is string && incoming().statusNote.size() <= 80))
+      );
       allow delete: if false;
 
       match /private/info {
@@ -356,9 +420,9 @@ service cloud.firestore {
     match /conversations/{conversationId} {
       allow get: if isSignedIn()
         && isValidId(conversationId)
-        && request.auth.uid in existing().participants;
+        && (request.auth.uid in existing().participants || isAdmin());
       allow list: if isSignedIn()
-        && request.auth.uid in resource.data.participants;
+        && (request.auth.uid in resource.data.participants || isAdmin());
       allow create: if isSignedIn()
         && isValidId(conversationId)
         && isValidConversation(incoming())
@@ -400,8 +464,13 @@ service cloud.firestore {
         );
       allow delete: if isSignedIn()
         && isValidId(conversationId)
-        && request.auth.uid in existing().participants
-        && (existing().type == 'direct' || request.auth.uid in existing().adminIds);
+        && (
+          isAdmin()
+          || (
+            request.auth.uid in existing().participants
+            && (existing().type == 'direct' || request.auth.uid in existing().adminIds)
+          )
+        );
 
       match /members/{uid} {
         allow get: if isValidId(conversationId) && isValidId(uid) && isConversationParticipant(conversationId);
@@ -432,6 +501,7 @@ service cloud.firestore {
           && isValidId(conversationId) && isValidId(uid)
           && (
             isOwner(uid)
+            || isAdmin()
             || request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.adminIds
           );
       }
@@ -490,6 +560,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && (
           incoming().userId == request.auth.uid
+          || (isAdmin() && incoming().type == 'system')
           || (
             'conversationId' in incoming()
             && isConversationParticipant(incoming().conversationId)
@@ -507,8 +578,8 @@ service cloud.firestore {
     }
 
     match /calls/{callId} {
-      allow get: if isSignedIn() && isValidId(callId) && request.auth.uid in existing().participantIds;
-      allow list: if isSignedIn() && request.auth.uid in resource.data.participantIds;
+      allow get: if isSignedIn() && isValidId(callId) && (request.auth.uid in existing().participantIds || isAdmin());
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.participantIds || isAdmin());
       allow create: if isSignedIn()
         && isValidId(callId)
         && isValidCallSession(incoming())
@@ -552,9 +623,10 @@ service cloud.firestore {
         && (
           existing().folder == 'avatars'
           || existing().ownerUid == request.auth.uid
+          || isAdmin()
           || ('conversationId' in existing() && isConversationParticipant(existing().conversationId))
         );
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isSignedIn()
         && isValidId(fileId)
         && isValidUploadedFile(incoming(), fileId)
@@ -563,13 +635,15 @@ service cloud.firestore {
           incoming().folder == 'avatars'
           || ('conversationId' in incoming() && isConversationParticipant(incoming().conversationId))
         );
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(fileId);
 
       match /chunks/{chunkId} {
         allow get, list: if isSignedIn()
           && isValidId(fileId)
           && (
-            get(/databases/$(database)/documents/uploadedFiles/$(fileId)).data.folder == 'avatars'
+            isAdmin()
+            || get(/databases/$(database)/documents/uploadedFiles/$(fileId)).data.folder == 'avatars'
             || get(/databases/$(database)/documents/uploadedFiles/$(fileId)).data.ownerUid == request.auth.uid
             || (
               'conversationId' in get(/databases/$(database)/documents/uploadedFiles/$(fileId)).data
@@ -581,8 +655,39 @@ service cloud.firestore {
           && isValidId(chunkId)
           && isValidUploadedChunk(incoming())
           && get(/databases/$(database)/documents/uploadedFiles/$(fileId)).data.ownerUid == request.auth.uid;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(fileId) && isValidId(chunkId);
       }
+    }
+
+    match /bannedUsers/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(uid)
+        && isValidBannedUser(incoming(), uid)
+        && incoming().bannedAt == request.time;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /adminConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && configId == 'app'
+        && isValidAdminConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /adminLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAdminLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

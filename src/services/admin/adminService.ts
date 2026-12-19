@@ -56,6 +56,27 @@ export function isBanActive(record?: BannedUserRecord | null): boolean {
   return true;
 }
 
+export function formatBanSecondsLabel(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds));
+  if (safe === 0) return 'PERM';
+  if (safe < 60) return `${safe}s`;
+  if (safe < 3600) {
+    const m = Math.floor(safe / 60);
+    const s = safe % 60;
+    return s > 0 ? `${m}m ${s}s` : `${m}m`;
+  }
+  if (safe < 86400) {
+    const h = Math.floor(safe / 3600);
+    const m = Math.floor((safe % 3600) / 60);
+    const s = safe % 60;
+    if (s > 0 && h < 2) return `${h}h ${m}m ${s}s`;
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+  const d = Math.floor(safe / 86400);
+  const h = Math.floor((safe % 86400) / 3600);
+  return h > 0 ? `${d}d ${h}h` : `${d}d`;
+}
+
 export function formatBanDurationRemaining(record?: BannedUserRecord | null): string {
   if (!record) return '';
   if (!record.expiresAt || typeof record.expiresAt.toMillis !== 'function') {
@@ -63,23 +84,8 @@ export function formatBanDurationRemaining(record?: BannedUserRecord | null): st
   }
   const diffMs = record.expiresAt.toMillis() - Date.now();
   if (diffMs <= 0) return 'Expired';
-  const totalMinutes = Math.ceil(diffMs / 60_000);
-  if (totalMinutes < 60) return `${totalMinutes}m left`;
-  const totalHours = Math.floor(totalMinutes / 60);
-  const remMinutes = totalMinutes % 60;
-  if (totalHours < 24) {
-    return remMinutes > 0 ? `${totalHours}h ${remMinutes}m left` : `${totalHours}h left`;
-  }
-  const days = Math.floor(totalHours / 24);
-  const remHours = totalHours % 24;
-  return remHours > 0 ? `${days}d ${remHours}h left` : `${days}d left`;
-}
-
-function formatDurationBadge(durationHours: number): string {
-  if (durationHours <= 0) return 'PERM';
-  if (durationHours % 24 === 0) return `${durationHours / 24}d`;
-  if (durationHours < 1) return `${Math.max(1, Math.round(durationHours * 60))}m`;
-  return `${durationHours}h`;
+  const totalSeconds = Math.ceil(diffMs / 1000);
+  return `${formatBanSecondsLabel(totalSeconds)} left`;
 }
 
 export async function getBannedRecord(uid: string): Promise<BannedUserRecord | null> {
@@ -258,18 +264,18 @@ export async function banUserAdmin(
   actorUid: string,
   target: UserPublicProfile,
   reason: string,
-  durationHours = 0
+  durationSeconds = 0
 ): Promise<void> {
   const trimmedReason = reason.trim().slice(0, 300) || 'Banned by administrator.';
-  const normalizedHours =
-    Number.isFinite(durationHours) && durationHours > 0
-      ? Math.min(Math.round(durationHours * 100) / 100, 87600)
+  const normalizedSeconds =
+    Number.isFinite(durationSeconds) && durationSeconds > 0
+      ? Math.min(Math.round(durationSeconds), 315_360_000)
       : 0;
   const expiresAt =
-    normalizedHours > 0
-      ? Timestamp.fromMillis(Date.now() + normalizedHours * 3_600_000)
+    normalizedSeconds > 0
+      ? Timestamp.fromMillis(Date.now() + normalizedSeconds * 1000)
       : null;
-  const durationLabel = formatDurationBadge(normalizedHours);
+  const durationLabel = formatBanSecondsLabel(normalizedSeconds);
 
   try {
     await setDoc(doc(db, 'bannedUsers', target.uid), {
@@ -279,7 +285,7 @@ export async function banUserAdmin(
       reason: trimmedReason,
       bannedBy: actorUid,
       bannedAt: serverTimestamp(),
-      durationHours: normalizedHours,
+      durationSeconds: normalizedSeconds,
       expiresAt,
     });
     await logAdminAction({

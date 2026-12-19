@@ -201,6 +201,7 @@ export interface BannedUserRecord {
   bannedBy: string;
   bannedAt: Timestamp;
   durationHours?: number;
+  durationSeconds?: number;
   expiresAt?: Timestamp | null;
 }
 

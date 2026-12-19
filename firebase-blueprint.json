@@ -215,6 +215,7 @@
         "bannedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "bannedAt": { "type": "string", "format": "date-time" },
         "durationHours": { "type": "number", "minimum": 0, "maximum": 87600 },
+        "durationSeconds": { "type": "number", "minimum": 0, "maximum": 315360000 },
         "expiresAt": { "type": ["string", "null"], "format": "date-time" }
       },
       "required": ["uid", "reason", "bannedBy", "bannedAt"]

@@ -883,7 +883,7 @@ export default function MainChatPage() {
       {/* Mobile/Tablet overlay for Details Panel */}
       {activeConversation && detailsOpen && (
         <div
-          onClick={() => setDetailsOpen(false)}
+          onClick={(e) => e.stopPropagation()}
           className="xl:hidden fixed inset-0 z-40 flex justify-end bg-[#0C0C0B]/55 backdrop-blur-xs"
         >
           <div className="w-[min(calc(100vw-2.5rem),20rem)] h-full shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -971,7 +971,7 @@ export default function MainChatPage() {
       {lightboxMedia && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/92 p-4"
-          onClick={() => setLightboxMedia(null)}
+          onClick={(e) => e.stopPropagation()}
         >
           <div
             className="relative max-w-4xl max-h-[90vh] flex flex-col items-center"

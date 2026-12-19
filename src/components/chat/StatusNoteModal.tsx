@@ -58,7 +58,7 @@ export function StatusNoteModal({ open, currentNote, onSave, onClose }: StatusNo
 
   return (
     <div
-      onClick={() => !saving && onClose()}
+      onClick={(e) => e.stopPropagation()}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/65 backdrop-blur-xs p-3 sm:p-4"
       role="dialog"
       aria-modal="true"

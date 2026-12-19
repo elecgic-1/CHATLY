@@ -32,6 +32,7 @@ import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { formatFileSize } from '../../utils/validation';
 import {
   banUserAdmin,
+  cleanupExpiredBansAdmin,
   clearUserNoteAndBioAdmin,
   deleteConversationAdmin,
   deleteUploadedFileAdmin,
@@ -94,6 +95,7 @@ export default function AdminPage() {
 
   const [users, setUsers] = useState<UserPublicProfile[]>([]);
   const [banned, setBanned] = useState<BannedUserRecord[]>([]);
+  const [banTick, setBanTick] = useState(0);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [files, setFiles] = useState<UploadedFileRecord[]>([]);
   const [logs, setLogs] = useState<AdminAuditLog[]>([]);
@@ -149,8 +151,13 @@ export default function AdminPage() {
         fetchCallsCountAdmin(),
         fetchAdminConfig(),
       ]);
+      const activeBans = b.filter((rec) => isBanActive(rec));
+      const expiredBans = b.filter((rec) => !isBanActive(rec));
+      if (expiredBans.length > 0) {
+        cleanupExpiredBansAdmin(expiredBans).catch(() => {});
+      }
       setUsers(u);
-      setBanned(b);
+      setBanned(activeBans);
       setConversations(c);
       setFiles(f);
       setLogs(l);
@@ -169,6 +176,24 @@ export default function AdminPage() {
     loadAll(false);
   }, [loadAll]);
 
+  const hasTimedBan = useMemo(
+    () => banned.some((b) => b.expiresAt && typeof b.expiresAt.toMillis === 'function'),
+    [banned]
+  );
+
+  useEffect(() => {
+    if (!hasTimedBan) return;
+    const timer = window.setInterval(() => setBanTick((t) => t + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [hasTimedBan]);
+
+  useEffect(() => {
+    const expiredNow = banned.filter((b) => !isBanActive(b));
+    if (expiredNow.length === 0) return;
+    setBanned((prev) => prev.filter((b) => isBanActive(b)));
+    cleanupExpiredBansAdmin(expiredNow).catch(() => {});
+  }, [banTick, banned]);
+
   const bannedMap = useMemo(() => {
     const map: Record<string, BannedUserRecord> = {};
     banned.forEach((b) => {
@@ -177,7 +202,7 @@ export default function AdminPage() {
       }
     });
     return map;
-  }, [banned]);
+  }, [banned, banTick]);
 
   const usersMap = useMemo(() => {
     const map: Record<string, UserPublicProfile> = {};
@@ -1136,7 +1161,7 @@ export default function AdminPage() {
       {/* Ban User Modal */}
       {banTarget && (
         <div
-          onClick={() => !actionBusy && setBanTarget(null)}
+          onClick={(e) => e.stopPropagation()}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-4"
           role="dialog"
           aria-modal="true"

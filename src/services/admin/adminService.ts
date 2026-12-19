@@ -319,6 +319,14 @@ export async function unbanUserAdmin(
   }
 }
 
+export async function cleanupExpiredBansAdmin(records: BannedUserRecord[]): Promise<void> {
+  const expired = records.filter((r) => !isBanActive(r));
+  if (expired.length === 0) return;
+  await Promise.allSettled(
+    expired.map((r) => deleteDoc(doc(db, 'bannedUsers', r.uid)))
+  );
+}
+
 export async function clearUserNoteAndBioAdmin(
   actorUid: string,
   target: UserPublicProfile,

@@ -222,7 +222,18 @@ function showAndFocusWindow() {
   }
   if (mainWindow.isMinimized()) mainWindow.restore();
   if (!mainWindow.isVisible()) mainWindow.show();
-  mainWindow.focus();
+  if (process.platform === 'win32') {
+    mainWindow.setAlwaysOnTop(true);
+    mainWindow.focus();
+    mainWindow.moveTop();
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setAlwaysOnTop(false);
+      }
+    }, 150);
+  } else {
+    mainWindow.focus();
+  }
   mainWindow.flashFrame(false);
 }
 

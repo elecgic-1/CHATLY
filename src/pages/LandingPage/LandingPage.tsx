@@ -619,7 +619,7 @@ export default function LandingPage() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/60 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
-          onClick={() => setInfoModal(null)}
+          onClick={(e) => e.stopPropagation()}
         >
           <div
             className="max-w-lg w-full rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 shadow-2xl animate-chatly-in"

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
-import { AlertCircle, CheckCircle2, ExternalLink, Laptop, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Laptop, Loader2, ShieldCheck } from 'lucide-react';
 import { auth, firebaseConfig, googleProvider } from '../../services/firebase/config';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { GoogleButton } from '../../components/auth/GoogleButton';
@@ -127,20 +127,16 @@ export default function DesktopAuthPage() {
             </div>
             <div>
               <h1 className="font-display text-xl font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                Returning to Chatly
+                Completing sign-in
               </h1>
               <p className="text-sm text-[#575652] dark:text-[#B4B3AC] mt-1.5">
-                Sending your Google sign-in securely to the desktop app. You can close this tab if
-                it doesn&apos;t redirect automatically.
+                Sending your Google sign-in securely to the Chatly desktop app...
               </p>
             </div>
-            <a
-              href="chatly://open"
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors"
-            >
-              <ExternalLink className="w-4 h-4" />
-              Open Chatly App
-            </a>
+            <div className="inline-flex items-center gap-2 text-xs font-medium text-[#2563EB] dark:text-[#60A5FA]">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Redirecting to Chatly</span>
+            </div>
           </div>
         ) : (
           <div className="space-y-5">

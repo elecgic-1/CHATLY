@@ -240,10 +240,7 @@ export function AvatarCropModal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (!saving) onCancel();
-      }}
+      onClick={(e) => e.stopPropagation()}
     >
       <div
         className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] shadow-2xl animate-chatly-in"

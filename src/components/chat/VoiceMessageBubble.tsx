@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Play, Pause } from 'lucide-react';
+import { Play, Pause, Loader2, VolumeX } from 'lucide-react';
+import { useStoredMediaUrl } from '../../services/storage/firestoreFileStore';
 
 interface VoiceMessageBubbleProps {
   url: string;
@@ -17,14 +18,18 @@ function formatAudioSeconds(sec: number): string {
 }
 
 export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBubbleProps) {
+  const { resolvedUrl, loading, missing } = useStoredMediaUrl(url);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [audioError, setAudioError] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [totalDuration, setTotalDuration] = useState(durationSec || 0);
   const [speed, setSpeed] = useState<1 | 1.5 | 2>(1);
 
   useEffect(() => {
-    const audio = new Audio(url);
+    setAudioError(false);
+    if (!resolvedUrl) return;
+    const audio = new Audio(resolvedUrl);
     audioRef.current = audio;
 
     const onLoaded = () => {
@@ -37,28 +42,38 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
       setPlaying(false);
       setCurrentTime(0);
     };
+    const onError = () => {
+      setPlaying(false);
+      setAudioError(true);
+    };
 
     audio.addEventListener('loadedmetadata', onLoaded);
     audio.addEventListener('timeupdate', onTime);
     audio.addEventListener('ended', onEnded);
+    audio.addEventListener('error', onError);
 
     return () => {
       audio.pause();
       audio.removeEventListener('loadedmetadata', onLoaded);
       audio.removeEventListener('timeupdate', onTime);
       audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('error', onError);
+      audioRef.current = null;
     };
-  }, [url]);
+  }, [resolvedUrl]);
 
   const togglePlay = () => {
     const audio = audioRef.current;
-    if (!audio) return;
+    if (!audio || missing || audioError) return;
     if (playing) {
       audio.pause();
       setPlaying(false);
     } else {
       audio.playbackRate = speed;
-      audio.play().then(() => setPlaying(true)).catch(() => {});
+      audio
+        .play()
+        .then(() => setPlaying(true))
+        .catch(() => setAudioError(true));
     }
   };
 
@@ -82,19 +97,39 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
   const progressRatio = totalDuration > 0 ? Math.min(1, currentTime / totalDuration) : 0;
   const activeBarsCount = Math.round(progressRatio * WAVEFORM_WEIGHTS.length);
 
+  if (missing || audioError) {
+    return (
+      <div
+        className={`flex items-center gap-2.5 min-w-[200px] py-1 text-xs ${
+          isMine ? 'text-white/85' : 'text-[#6E6E68] dark:text-[#9A9A92]'
+        }`}
+      >
+        <VolumeX className="w-4 h-4 shrink-0" />
+        <span>Tin nhắn thoại không còn khả dụng</span>
+      </div>
+    );
+  }
+
   return (
     <div className="flex items-center gap-2.5 min-w-[220px] sm:min-w-[250px] py-0.5">
       <button
         type="button"
         onClick={togglePlay}
+        disabled={loading}
         aria-label={playing ? 'Pause voice message' : 'Play voice message'}
-        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer ${
+        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer disabled:opacity-60 ${
           isMine
-            ? 'bg-white text-[#1D4ED8] hover:bg-white/90'
-            : 'bg-[#1D4ED8] text-white hover:bg-blue-700'
+            ? 'bg-white text-[#141413] hover:bg-white/90'
+            : 'bg-[#E5482E] dark:bg-[#F06047] text-white hover:opacity-90'
         }`}
       >
-        {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+        {loading ? (
+          <Loader2 className="w-4 h-4 animate-spin" />
+        ) : playing ? (
+          <Pause className="w-4 h-4" />
+        ) : (
+          <Play className="w-4 h-4 ml-0.5" />
+        )}
       </button>
 
       <div className="flex-1 min-w-0">
@@ -114,8 +149,8 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
                       ? 'bg-white'
                       : 'bg-white/35 hover:bg-white/60'
                     : filled
-                      ? 'bg-[#1D4ED8] dark:bg-blue-400'
-                      : 'bg-slate-300 dark:bg-slate-600 hover:bg-slate-400'
+                      ? 'bg-[#E5482E] dark:bg-[#F06047]'
+                      : 'bg-[#D6D6D0] dark:bg-[#3A3A35] hover:bg-[#B8B8B0]'
                 }`}
               />
             );
@@ -123,7 +158,7 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
         </div>
         <div
           className={`flex items-center justify-between text-[10px] font-mono tabular-nums mt-0.5 ${
-            isMine ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'
+            isMine ? 'text-white/80' : 'text-[#6E6E68] dark:text-[#9A9A92]'
           }`}
         >
           <span>{formatAudioSeconds(playing || currentTime > 0 ? currentTime : totalDuration)}</span>
@@ -133,7 +168,7 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
             className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
               isMine
                 ? 'bg-white/15 hover:bg-white/25 text-white'
-                : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
+                : 'bg-[#EFEFEC] dark:bg-[#232320] hover:bg-[#E4E4E0] dark:hover:bg-[#2C2C28] text-[#141413] dark:text-[#F5F4F0]'
             }`}
           >
             {speed}x

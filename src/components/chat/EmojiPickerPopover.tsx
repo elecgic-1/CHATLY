@@ -108,20 +108,20 @@ export function EmojiPickerPopover({ onSelect, onClose }: EmojiPickerPopoverProp
   }, [activeTab, filter]);
 
   return (
-    <div className="w-72 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1525] shadow-xl p-3 z-40 animate-chatly-in">
+    <div className="w-72 rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] shadow-xl p-3 z-40 animate-chatly-in">
       <div className="relative mb-2.5">
-        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+        <Search className="w-3.5 h-3.5 text-[#9A9A92] absolute left-2.5 top-1/2 -translate-y-1/2" />
         <input
           type="text"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Search emojis (e.g. heart, fire)..."
-          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] pl-8 pr-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-[#1D4ED8]"
+          className="w-full rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-8 pr-2.5 py-1.5 text-xs text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
         />
       </div>
 
       {!filter.trim() && (
-        <div className="flex items-center gap-1 mb-2 border-b border-slate-100 dark:border-slate-800 pb-1.5 overflow-x-auto">
+        <div className="flex items-center gap-1 mb-2 border-b border-[#E4E4E0] dark:border-[#282825] pb-1.5 overflow-x-auto">
           {GROUPS.map((tab) => (
             <button
               key={tab}
@@ -129,8 +129,8 @@ export function EmojiPickerPopover({ onSelect, onClose }: EmojiPickerPopoverProp
               onClick={() => setActiveTab(tab)}
               className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === tab
-                  ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-blue-400'
-                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'bg-[#E5482E]/12 text-[#E5482E] dark:text-[#F06047]'
+                  : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
               }`}
             >
               {tab}
@@ -140,7 +140,7 @@ export function EmojiPickerPopover({ onSelect, onClose }: EmojiPickerPopoverProp
       )}
 
       {visibleEmojis.length === 0 ? (
-        <p className="py-6 text-center text-xs text-slate-400">No matching emojis.</p>
+        <p className="py-6 text-center text-xs text-[#9A9A92]">No matching emojis.</p>
       ) : (
         <div className="grid grid-cols-6 gap-1 max-h-44 overflow-y-auto">
           {visibleEmojis.map((entry, idx) => (
@@ -152,7 +152,7 @@ export function EmojiPickerPopover({ onSelect, onClose }: EmojiPickerPopoverProp
                 onSelect(entry.char);
                 onClose?.();
               }}
-              className="h-9 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-lg transition-transform active:scale-95 cursor-pointer"
+              className="h-9 rounded-lg hover:bg-[#EFEFEC] dark:hover:bg-[#232320] flex items-center justify-center text-lg transition-transform active:scale-95 cursor-pointer"
             >
               {entry.char}
             </button>

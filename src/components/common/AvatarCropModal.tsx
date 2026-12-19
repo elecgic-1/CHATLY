@@ -235,23 +235,23 @@ export function AvatarCropModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/70 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={() => !saving && onCancel()}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] shadow-2xl overflow-hidden animate-chatly-in"
+        className="w-full max-w-md rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] shadow-2xl overflow-hidden animate-chatly-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+        <div className="px-5 py-4 border-b border-[#E4E4E0] dark:border-[#282825] flex items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+            <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
               {title}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
               Drag to reposition, adjust zoom &amp; output size
             </p>
           </div>
@@ -260,7 +260,7 @@ export function AvatarCropModal({
             disabled={saving}
             onClick={onCancel}
             aria-label="Close cropper"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer disabled:opacity-50"
+            className="p-1.5 rounded-lg text-[#6E6E68] hover:text-[#141413] dark:text-[#9A9A92] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer disabled:opacity-50 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -280,7 +280,7 @@ export function AvatarCropModal({
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
                 onWheel={handleWheel}
-                className={`relative overflow-hidden rounded-2xl bg-[#090D16] border border-slate-300/60 dark:border-slate-700 select-none touch-none flex items-center justify-center ${
+                className={`relative overflow-hidden rounded-2xl bg-[#0C0C0B] border border-[#E4E4E0] dark:border-[#2C2C28] select-none touch-none flex items-center justify-center ${
                   dragging ? 'cursor-grabbing' : 'cursor-grab'
                 }`}
                 style={{ width: VIEW_SIZE, height: VIEW_SIZE }}
@@ -316,9 +316,9 @@ export function AvatarCropModal({
 
                 {/* Circular Mask + Rule-of-thirds overlay */}
                 <div
-                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-white/90"
+                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#F5F4F0]/90"
                   style={{
-                    boxShadow: '0 0 0 999px rgba(9, 13, 22, 0.62)',
+                    boxShadow: '0 0 0 999px rgba(12, 12, 11, 0.68)',
                   }}
                 />
                 {dragging && (
@@ -331,7 +331,7 @@ export function AvatarCropModal({
                 )}
               </div>
 
-              <div className="mt-2.5 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="mt-2.5 flex items-center gap-2 text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">
                 <Move className="w-3.5 h-3.5" />
                 <span>Drag photo to align · Scroll or slide to zoom</span>
               </div>
@@ -340,9 +340,9 @@ export function AvatarCropModal({
 
           {/* Crop Zoom & Rotate Controls */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
+            <div className="flex items-center justify-between text-xs font-medium text-[#141413] dark:text-[#F5F4F0]">
               <span>Crop Zoom</span>
-              <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              <span className="font-mono tabular-nums text-[#6E6E68] dark:text-[#9A9A92]">
                 {zoom.toFixed(2)}×
               </span>
             </div>
@@ -352,7 +352,7 @@ export function AvatarCropModal({
                 disabled={saving || zoom <= 1}
                 onClick={() => handleZoomChange(zoom - 0.15)}
                 aria-label="Zoom out"
-                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                className="p-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <ZoomOut className="w-4 h-4" />
               </button>
@@ -365,14 +365,14 @@ export function AvatarCropModal({
                 disabled={saving || !naturalSize}
                 onChange={(e) => handleZoomChange(parseFloat(e.target.value))}
                 aria-label="Zoom level"
-                className="flex-1 accent-[#1D4ED8] cursor-pointer"
+                className="flex-1 accent-[#E5482E] cursor-pointer"
               />
               <button
                 type="button"
                 disabled={saving || zoom >= 3}
                 onClick={() => handleZoomChange(zoom + 0.15)}
                 aria-label="Zoom in"
-                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                className="p-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <ZoomIn className="w-4 h-4" />
               </button>
@@ -382,7 +382,7 @@ export function AvatarCropModal({
                 onClick={handleRotate}
                 title="Rotate 90°"
                 aria-label="Rotate 90 degrees"
-                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                className="p-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <RotateCw className="w-4 h-4" />
               </button>
@@ -392,7 +392,7 @@ export function AvatarCropModal({
                 onClick={handleReset}
                 title="Reset crop"
                 aria-label="Reset crop"
-                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                className="p-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
@@ -401,9 +401,9 @@ export function AvatarCropModal({
 
           {/* Output Avatar Size Selector */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
+            <div className="flex items-center justify-between text-xs font-medium text-[#141413] dark:text-[#F5F4F0]">
               <span>Output Size</span>
-              <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <span className="font-mono text-[11px] text-[#6E6E68] dark:text-[#9A9A92] tabular-nums">
                 {outputSize} × {outputSize} px
               </span>
             </div>
@@ -418,8 +418,8 @@ export function AvatarCropModal({
                     onClick={() => setOutputSize(opt.value)}
                     className={`rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
                       selected
-                        ? 'border-[#1D4ED8] bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-blue-400'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                        ? 'border-[#E5482E] dark:border-[#F06047] bg-[#E5482E]/[0.08] text-[#E5482E] dark:text-[#F06047]'
+                        : 'border-[#E4E4E0] dark:border-[#2C2C28] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
                     }`}
                   >
                     <p className="text-xs font-semibold">{opt.label}</p>
@@ -432,13 +432,13 @@ export function AvatarCropModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-[#F4F6FA]/70 dark:bg-[#090D16]/70 flex items-center justify-between gap-2">
+        <div className="px-5 py-3.5 border-t border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B]/80 flex items-center justify-between gap-2">
           {onPickAnother ? (
             <button
               type="button"
               disabled={saving}
               onClick={onPickAnother}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1525] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-white dark:bg-[#181816] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
             >
               <ImagePlus className="w-3.5 h-3.5" />
               Change Photo
@@ -452,7 +452,7 @@ export function AvatarCropModal({
               type="button"
               disabled={saving}
               onClick={onCancel}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1525] text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-white dark:bg-[#181816] text-xs font-semibold text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
             >
               Cancel
             </button>
@@ -460,7 +460,7 @@ export function AvatarCropModal({
               type="button"
               disabled={saving || !naturalSize || Boolean(decodeError)}
               onClick={handleApplyCrop}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E5482E] hover:bg-[#CF3A22] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               {saving ? (
                 <>

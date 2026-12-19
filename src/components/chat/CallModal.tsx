@@ -635,15 +635,15 @@ export function CallModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-md p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/92 backdrop-blur-md p-4"
       role="dialog"
       aria-modal="true"
     >
       <audio ref={remoteAudioRef} autoPlay playsInline className="sr-only" />
 
-      <div className="relative w-full max-w-2xl rounded-3xl border border-slate-800 bg-slate-900 text-white overflow-hidden shadow-2xl">
+      <div className="relative w-full max-w-2xl rounded-3xl border border-[#282825] bg-[#181816] text-[#F5F4F0] overflow-hidden shadow-2xl">
         {activeCallType === 'video' && !isIncomingRinging ? (
-          <div className="relative aspect-video bg-slate-950 flex items-center justify-center">
+          <div className="relative aspect-video bg-[#0C0C0B] flex items-center justify-center">
             <video
               ref={remoteVideoRef}
               autoPlay
@@ -652,14 +652,14 @@ export function CallModal({
               className="w-full h-full object-cover"
             />
             {(!connected || !hasRemoteVideo) && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/75">
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0C0C0B]/78">
                 <Avatar src={partnerAvatar} name={partnerName} size="xl" />
-                <p className="mt-4 font-display text-xl font-bold">{partnerName}</p>
-                <p className="text-sm text-slate-400 mt-1 tabular-nums">{statusSubtitle}</p>
+                <p className="mt-4 font-display text-xl font-semibold">{partnerName}</p>
+                <p className="text-sm text-[#9A9A92] mt-1 font-mono tabular-nums">{statusSubtitle}</p>
               </div>
             )}
             {connected && hasRemoteVideo && (
-              <span className="absolute top-4 left-4 px-3 py-1 rounded-full bg-slate-950/70 text-xs font-medium text-white tabular-nums">
+              <span className="absolute top-4 left-4 px-3 py-1 rounded-full bg-[#0C0C0B]/75 border border-[#282825] text-xs font-mono font-medium text-[#F5F4F0] tabular-nums">
                 {formattedTimer}
               </span>
             )}
@@ -668,23 +668,23 @@ export function CallModal({
               autoPlay
               muted
               playsInline
-              className="absolute bottom-4 right-4 w-32 sm:w-40 aspect-video rounded-xl object-cover border border-slate-700 bg-slate-900 shadow-lg"
+              className="absolute bottom-4 right-4 w-32 sm:w-40 aspect-video rounded-xl object-cover border border-[#2C2C28] bg-[#181816] shadow-lg"
             />
           </div>
         ) : (
           <div className="py-14 px-6 flex flex-col items-center justify-center text-center">
             <Avatar src={partnerAvatar} name={partnerName} size="xl" />
-            <h2 className="mt-5 font-display text-2xl font-bold">{partnerName}</h2>
-            <p className="mt-1.5 text-sm text-slate-400 tabular-nums">{statusSubtitle}</p>
+            <h2 className="mt-5 font-display text-2xl font-semibold tracking-tight">{partnerName}</h2>
+            <p className="mt-1.5 text-sm text-[#9A9A92] font-mono tabular-nums">{statusSubtitle}</p>
           </div>
         )}
 
-        <div className="px-6 py-5 bg-slate-950/90 border-t border-slate-800 flex flex-wrap items-center justify-center gap-4">
+        <div className="px-6 py-5 bg-[#111110] border-t border-[#282825] flex flex-wrap items-center justify-center gap-3.5">
           {audioBlocked && !isIncomingRinging && (
             <button
               type="button"
               onClick={() => syncMediaElements()}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold cursor-pointer"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F5A524] hover:bg-[#E09215] text-[#111110] text-xs font-semibold cursor-pointer"
             >
               <Volume2 className="w-4 h-4" />
               Enable Audio
@@ -697,7 +697,7 @@ export function CallModal({
                 type="button"
                 disabled={accepting}
                 onClick={handleReject}
-                className="flex items-center gap-2 px-6 py-3 rounded-full bg-rose-600 hover:bg-rose-700 text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                className="flex items-center gap-2 px-6 py-3 rounded-full bg-[#E5482E] hover:bg-[#CC3A21] text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-60"
               >
                 <PhoneOff className="w-4 h-4" />
                 Decline
@@ -706,7 +706,7 @@ export function CallModal({
                 type="button"
                 disabled={accepting}
                 onClick={handleAccept}
-                className="flex items-center gap-2 px-6 py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                className="flex items-center gap-2 px-6 py-3 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-60"
               >
                 <Phone className="w-4 h-4" />
                 {accepting ? 'Connecting...' : 'Accept'}
@@ -719,7 +719,7 @@ export function CallModal({
                 onClick={toggleMute}
                 aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
                 className={`p-3.5 rounded-full transition-colors cursor-pointer ${
-                  muted ? 'bg-rose-600/20 text-rose-400' : 'bg-slate-800 hover:bg-slate-700 text-white'
+                  muted ? 'bg-[#E5482E]/20 text-[#F06047]' : 'bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0]'
                 }`}
               >
                 {muted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
@@ -733,8 +733,8 @@ export function CallModal({
                     aria-label={cameraOff ? 'Turn camera on' : 'Turn camera off'}
                     className={`p-3.5 rounded-full transition-colors cursor-pointer ${
                       cameraOff
-                        ? 'bg-rose-600/20 text-rose-400'
-                        : 'bg-slate-800 hover:bg-slate-700 text-white'
+                        ? 'bg-[#E5482E]/20 text-[#F06047]'
+                        : 'bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0]'
                     }`}
                   >
                     {cameraOff ? <VideoOff className="w-5 h-5" /> : <Video className="w-5 h-5" />}
@@ -743,7 +743,7 @@ export function CallModal({
                     type="button"
                     onClick={switchCamera}
                     aria-label="Switch camera"
-                    className="p-3.5 rounded-full bg-slate-800 hover:bg-slate-700 text-white transition-colors cursor-pointer"
+                    className="p-3.5 rounded-full bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0] transition-colors cursor-pointer"
                   >
                     <RefreshCw className="w-5 h-5" />
                   </button>
@@ -754,7 +754,7 @@ export function CallModal({
                 type="button"
                 onClick={handleEnd}
                 aria-label="End call"
-                className="flex items-center gap-2 px-6 py-3.5 rounded-full bg-rose-600 hover:bg-rose-700 text-sm font-semibold transition-colors cursor-pointer"
+                className="flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#E5482E] hover:bg-[#CC3A21] text-white text-sm font-medium transition-colors cursor-pointer"
               >
                 <PhoneOff className="w-5 h-5" />
                 End Call

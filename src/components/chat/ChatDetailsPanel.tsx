@@ -9,8 +9,6 @@ import {
   UserPlus,
   Shield,
   LogOut,
-  FileText,
-  Download,
   Camera,
   Check,
   UserMinus,
@@ -22,11 +20,11 @@ import {
 import { Avatar } from '../common/Avatar';
 import { AvatarCropModal, type AvatarOutputSize } from '../common/AvatarCropModal';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { StoredFileButton, StoredImage, StoredVideo } from '../common/StoredMedia';
 import {
   ALLOWED_IMAGE_TYPES,
   CHAT_THEMES,
   extractUrls,
-  formatFileSize,
   LIMITS,
 } from '../../utils/validation';
 import {
@@ -259,23 +257,23 @@ export function ChatDetailsPanel({
     : (partner && conversation.nicknames?.[partner.uid]) || partner?.displayName || 'User';
 
   return (
-    <aside className="w-full lg:w-[310px] xl:w-[330px] shrink-0 h-full border-l border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0E1525] flex flex-col overflow-y-auto">
-      <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-        <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-          Chat Studio
+    <aside className="w-full lg:w-[308px] xl:w-[328px] shrink-0 h-full border-l border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] flex flex-col overflow-y-auto">
+      <div className="px-4 py-3.5 border-b border-[#E4E4E0] dark:border-[#282825] flex items-center justify-between shrink-0">
+        <h2 className="font-display text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
+          Details
         </h2>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close details panel"
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+          className="p-1.5 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Identity Block */}
-      <div className="p-5 text-center border-b border-slate-100 dark:border-slate-800">
+      {/* Identity */}
+      <div className="p-5 text-center border-b border-[#E4E4E0] dark:border-[#282825]">
         <div className="relative inline-block">
           <Avatar
             src={isGroup ? conversation.groupAvatar : partner?.avatar}
@@ -297,7 +295,7 @@ export function ChatDetailsPanel({
                 disabled={busy}
                 onClick={() => groupAvatarInputRef.current?.click()}
                 title="Change group photo"
-                className="absolute bottom-0 right-0 p-1.5 rounded-full bg-[#1D4ED8] text-white shadow hover:bg-blue-700 cursor-pointer"
+                className="absolute bottom-0 right-0 p-1.5 rounded-full bg-[#E5482E] dark:bg-[#F06047] text-white hover:opacity-90 ring-2 ring-[#FFFFFF] dark:ring-[#181816] cursor-pointer"
               >
                 <Camera className="w-3.5 h-3.5" />
               </button>
@@ -311,23 +309,23 @@ export function ChatDetailsPanel({
               type="text"
               value={groupNameDraft}
               onChange={(e) => setGroupNameDraft(e.target.value)}
-              className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] px-2.5 py-1 text-sm text-slate-900 dark:text-white"
+              className="flex-1 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-2.5 py-1 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#E5482E]"
             />
             <button
               type="button"
               onClick={handleSaveGroupName}
-              className="p-1.5 rounded-lg bg-[#1D4ED8] text-white cursor-pointer"
+              className="p-1.5 rounded-lg bg-[#E5482E] text-white cursor-pointer"
             >
               <Check className="w-4 h-4" />
             </button>
           </div>
         ) : (
-          <h3 className="mt-3 font-display text-base font-bold text-slate-900 dark:text-white">
+          <h3 className="mt-3 font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
             {displayTitle}
           </h3>
         )}
 
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+        <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5 font-mono">
           {isGroup
             ? `${conversation.participants.length} members`
             : partner?.username
@@ -336,7 +334,7 @@ export function ChatDetailsPanel({
         </p>
 
         {!isGroup && partner?.bio && (
-          <p className="mt-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="mt-2.5 text-xs text-[#6E6E68] dark:text-[#9A9A92] leading-relaxed">
             {partner.bio}
           </p>
         )}
@@ -348,7 +346,7 @@ export function ChatDetailsPanel({
               setGroupNameDraft(conversation.groupName || '');
               setEditingGroupName(true);
             }}
-            className="mt-2 text-xs font-medium text-[#1D4ED8] dark:text-blue-400 hover:underline cursor-pointer"
+            className="mt-2 text-xs font-medium text-[#E5482E] dark:text-[#F06047] hover:underline cursor-pointer"
           >
             Edit group name
           </button>
@@ -356,11 +354,11 @@ export function ChatDetailsPanel({
       </div>
 
       {/* Quick Actions */}
-      <div className="p-3 grid grid-cols-2 gap-2 border-b border-slate-100 dark:border-slate-800">
+      <div className="p-3 grid grid-cols-2 gap-2 border-b border-[#E4E4E0] dark:border-[#282825]">
         <button
           type="button"
           onClick={handleToggleMute}
-          className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+          className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-xs font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors cursor-pointer whitespace-nowrap"
         >
           {isMuted ? <BellOff className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
           {isMuted ? 'Unmute' : 'Mute'}
@@ -368,17 +366,17 @@ export function ChatDetailsPanel({
         <button
           type="button"
           onClick={onToggleSearchInChat}
-          className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+          className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-xs font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors cursor-pointer whitespace-nowrap"
         >
           <Search className="w-3.5 h-3.5" />
           Search
         </button>
       </div>
 
-      {/* Customize Chat (Theme, Quick Emoji, Nicknames) */}
-      <div className="p-4 border-b border-slate-100 dark:border-slate-800 space-y-4">
+      {/* Customize */}
+      <div className="p-4 border-b border-[#E4E4E0] dark:border-[#282825] space-y-4">
         <div>
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 mb-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-2.5">
             <Palette className="w-3.5 h-3.5" />
             <span>Chat Theme</span>
           </div>
@@ -399,7 +397,9 @@ export function ChatDetailsPanel({
                   }
                   style={{ backgroundColor: t.swatch }}
                   className={`w-7 h-7 rounded-full flex items-center justify-center text-white transition-transform cursor-pointer ${
-                    selected ? 'ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#0E1525] ring-slate-900 dark:ring-white scale-105' : 'hover:scale-105 opacity-85 hover:opacity-100'
+                    selected
+                      ? 'ring-2 ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#181816] ring-[#141413] dark:ring-[#F5F4F0] scale-105'
+                      : 'hover:scale-105 opacity-85 hover:opacity-100'
                   }`}
                 >
                   {selected && <Check className="w-3.5 h-3.5" />}
@@ -410,10 +410,10 @@ export function ChatDetailsPanel({
         </div>
 
         <div>
-          <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2">
-            Quick Reaction Emoji
+          <p className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-2">
+            Quick Reaction
           </p>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             {QUICK_EMOJI_CHOICES.map((emoji) => (
               <button
                 key={emoji}
@@ -426,8 +426,8 @@ export function ChatDetailsPanel({
                 }
                 className={`w-8 h-8 rounded-lg flex items-center justify-center text-base transition-colors cursor-pointer ${
                   activeQuickEmoji === emoji
-                    ? 'bg-[#1D4ED8]/15 ring-1 ring-[#1D4ED8]'
-                    : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? 'bg-[#E5482E]/12 ring-1 ring-[#E5482E] dark:ring-[#F06047]'
+                    : 'hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
                 }`}
               >
                 {emoji}
@@ -438,7 +438,7 @@ export function ChatDetailsPanel({
 
         {/* Nicknames */}
         <div>
-          <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2">
+          <p className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-2">
             Nicknames
           </p>
           <div className="space-y-1.5">
@@ -461,12 +461,12 @@ export function ChatDetailsPanel({
                           if (e.key === 'Escape') setEditingNickUid(null);
                         }}
                         placeholder={p?.displayName || 'Nickname'}
-                        className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] px-2.5 py-1 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-[#1D4ED8]"
+                        className="flex-1 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-2.5 py-1 text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#E5482E]"
                       />
                       <button
                         type="button"
                         onClick={() => handleSaveNickname(uid)}
-                        className="p-1.5 rounded-lg bg-[#1D4ED8] text-white cursor-pointer"
+                        className="p-1.5 rounded-lg bg-[#E5482E] text-white cursor-pointer"
                       >
                         <Check className="w-3 h-3" />
                       </button>
@@ -474,14 +474,12 @@ export function ChatDetailsPanel({
                   ) : (
                     <>
                       <div className="min-w-0">
-                        <p className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                        <p className="font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
                           {currentNick || p?.displayName || 'Member'}
                           {uid === currentUser.uid ? ' (You)' : ''}
                         </p>
                         {currentNick && (
-                          <p className="text-[11px] text-slate-400 truncate">
-                            {p?.displayName}
-                          </p>
+                          <p className="text-[11px] text-[#9A9A92] truncate">{p?.displayName}</p>
                         )}
                       </div>
                       <button
@@ -491,7 +489,7 @@ export function ChatDetailsPanel({
                           setNickDraft(currentNick);
                         }}
                         title="Edit nickname"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-[#1D4ED8] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                        className="p-1.5 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer shrink-0"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
@@ -504,11 +502,11 @@ export function ChatDetailsPanel({
         </div>
       </div>
 
-      {/* Group Members Section */}
+      {/* Group Members */}
       {isGroup && (
-        <div className="p-4 border-b border-slate-100 dark:border-slate-800 space-y-3">
+        <div className="p-4 border-b border-[#E4E4E0] dark:border-[#282825] space-y-3">
           <div className="flex items-center justify-between">
-            <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400">
+            <h4 className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
               Members ({conversation.participants.length})
             </h4>
             {isAdmin && (
@@ -519,7 +517,7 @@ export function ChatDetailsPanel({
                   setShowAddMember(next);
                   if (next) handleSearchAddMembers('');
                 }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#E5482E] dark:text-[#F06047] hover:underline cursor-pointer"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 Add
@@ -528,13 +526,13 @@ export function ChatDetailsPanel({
           </div>
 
           {showAddMember && isAdmin && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 space-y-2 bg-[#F4F6FA] dark:bg-[#090D16]">
+            <div className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] p-2.5 space-y-2 bg-[#F7F7F5] dark:bg-[#0C0C0B]">
               <input
                 type="text"
                 value={memberSearch}
                 onChange={(e) => handleSearchAddMembers(e.target.value)}
                 placeholder="Search username..."
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1525] px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
+                className="w-full rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] px-2.5 py-1.5 text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#E5482E]"
               />
               <div className="max-h-36 overflow-y-auto space-y-1">
                 {searchResults.map((u) => (
@@ -552,16 +550,18 @@ export function ChatDetailsPanel({
                       setShowAddMember(false);
                       showToast(`Added ${u.displayName}`, 'success');
                     }}
-                    className="w-full flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-left text-xs cursor-pointer"
+                    className="w-full flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-left text-xs cursor-pointer"
                   >
-                    <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                    <span className="truncate font-medium text-[#141413] dark:text-[#F5F4F0]">
                       {u.displayName} (@{u.username})
                     </span>
-                    <span className="text-[#1D4ED8] font-semibold">Add</span>
+                    <span className="text-[#E5482E] dark:text-[#F06047] font-semibold">Add</span>
                   </button>
                 ))}
                 {searchResults.length === 0 && (
-                  <p className="text-[11px] text-slate-500 text-center py-2">No users available.</p>
+                  <p className="text-[11px] text-[#9A9A92] text-center py-2">
+                    No users available.
+                  </p>
                 )}
               </div>
             </div>
@@ -576,11 +576,11 @@ export function ChatDetailsPanel({
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Avatar src={p?.avatar} name={p?.displayName || uid} size="xs" />
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      <p className="text-xs font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
                         {p?.displayName || 'Member'}
                         {uid === currentUser.uid ? ' (You)' : ''}
                       </p>
-                      <p className="text-[11px] text-slate-500 truncate">
+                      <p className="text-[11px] text-[#9A9A92] truncate">
                         {memberIsAdmin ? 'Admin' : 'Member'}
                       </p>
                     </div>
@@ -598,7 +598,7 @@ export function ChatDetailsPanel({
                           )
                         }
                         title={memberIsAdmin ? 'Demote admin' : 'Make admin'}
-                        className="p-1 rounded-lg text-slate-400 hover:text-[#1D4ED8] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        className="p-1 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
                       >
                         <Shield className="w-3.5 h-3.5" />
                       </button>
@@ -610,7 +610,7 @@ export function ChatDetailsPanel({
                           )
                         }
                         title="Remove member"
-                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                        className="p-1 rounded-lg text-[#9A9A92] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
                       >
                         <UserMinus className="w-3.5 h-3.5" />
                       </button>
@@ -624,46 +624,59 @@ export function ChatDetailsPanel({
       )}
 
       {/* Shared Media / Files / Links */}
-      <div className="p-4 border-b border-slate-100 dark:border-slate-800">
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F4F6FA] dark:bg-[#090D16] mb-3">
-          {(['media', 'files', 'links'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setSharedTab(t)}
-              className={`py-1.5 rounded-lg text-xs font-semibold capitalize transition-colors cursor-pointer ${
-                sharedTab === t
-                  ? 'bg-white dark:bg-[#0E1525] text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              {t}
-            </button>
-          ))}
+      <div className="p-4 border-b border-[#E4E4E0] dark:border-[#282825]">
+        <div className="flex items-center gap-4 border-b border-[#E4E4E0] dark:border-[#282825] mb-3">
+          {(['media', 'files', 'links'] as const).map((t) => {
+            const active = sharedTab === t;
+            return (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setSharedTab(t)}
+                className={`relative pb-2 text-xs font-medium capitalize transition-colors cursor-pointer ${
+                  active
+                    ? 'text-[#141413] dark:text-[#F5F4F0]'
+                    : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                }`}
+              >
+                {t}
+                {active && (
+                  <span className="absolute inset-x-0 bottom-[-1px] h-[2px] rounded-full bg-[#E5482E] dark:bg-[#F06047]" />
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        {sharedTab === 'media' && (
-          sharedMedia.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">No shared photos or videos yet.</p>
+        {sharedTab === 'media' &&
+          (sharedMedia.length === 0 ? (
+            <p className="text-xs text-[#9A9A92]">No shared photos or videos yet.</p>
           ) : (
             <div className="grid grid-cols-3 gap-1.5">
               {sharedMedia.slice(0, 9).map((item, idx) => (
                 <button
                   key={`${item.storagePath}-${idx}`}
                   type="button"
-                  onClick={() => onOpenLightbox(item.url, item.name, item.kind === 'video' ? 'video' : 'image')}
-                  className="relative aspect-square rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 cursor-pointer group"
+                  onClick={() =>
+                    onOpenLightbox(item.url, item.name, item.kind === 'video' ? 'video' : 'image')
+                  }
+                  className="relative aspect-square rounded-lg overflow-hidden bg-[#EFEFEC] dark:bg-[#232320] cursor-pointer group"
                 >
                   {item.kind === 'image' ? (
-                    <img
-                      src={item.url}
+                    <StoredImage
+                      url={item.url}
                       alt={item.name}
-                      referrerPolicy="no-referrer"
+                      compact
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                     />
                   ) : (
                     <>
-                      <video src={item.url} className="w-full h-full object-cover" />
+                      <StoredVideo
+                        url={item.url}
+                        controls={false}
+                        compact
+                        className="w-full h-full object-cover"
+                      />
                       <span className="absolute inset-0 bg-black/30 flex items-center justify-center text-white">
                         <Play className="w-5 h-5 fill-white" />
                       </span>
@@ -672,44 +685,35 @@ export function ChatDetailsPanel({
                 </button>
               ))}
             </div>
-          )
-        )}
+          ))}
 
-        {sharedTab === 'files' && (
-          sharedFiles.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">No shared documents yet.</p>
+        {sharedTab === 'files' &&
+          (sharedFiles.length === 0 ? (
+            <p className="text-xs text-[#9A9A92]">No shared documents yet.</p>
           ) : (
             <div className="space-y-2">
               {sharedFiles.slice(0, 8).map((file, idx) => (
-                <a
+                <StoredFileButton
                   key={`${file.storagePath}-${idx}`}
-                  href={file.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  download={file.name}
-                  className="flex items-center justify-between gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <FileText className="w-4 h-4 text-[#1D4ED8] shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-slate-900 dark:text-white truncate">
-                        {file.name}
-                      </p>
-                      <p className="text-[11px] font-mono text-slate-500 tabular-nums">
-                        {formatFileSize(file.size)}
-                      </p>
-                    </div>
-                  </div>
-                  <Download className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                </a>
+                  url={file.url}
+                  name={file.name}
+                  size={file.size}
+                  variant="panel"
+                  onMissing={() =>
+                    showToast(
+                      'Tệp không khả dụng',
+                      'error',
+                      'Tệp cũ này không còn trên máy chủ. Hãy gửi lại để lưu vĩnh viễn.'
+                    )
+                  }
+                />
               ))}
             </div>
-          )
-        )}
+          ))}
 
-        {sharedTab === 'links' && (
-          sharedLinks.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">No shared links yet.</p>
+        {sharedTab === 'links' &&
+          (sharedLinks.length === 0 ? (
+            <p className="text-xs text-[#9A9A92]">No shared links yet.</p>
           ) : (
             <div className="space-y-2">
               {sharedLinks.slice(0, 10).map((url) => (
@@ -718,24 +722,23 @@ export function ChatDetailsPanel({
                   href={url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-xs text-[#1D4ED8] dark:text-blue-400"
+                  className="flex items-center gap-2 p-2 rounded-xl border border-[#E4E4E0] dark:border-[#282825] hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors text-xs text-[#E5482E] dark:text-[#F06047]"
                 >
                   <Link2 className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{url}</span>
                 </a>
               ))}
             </div>
-          )
-        )}
+          ))}
       </div>
 
       {/* Danger Zone */}
-      <div className="p-4 space-y-2">
+      <div className="p-4 space-y-1">
         {!isGroup && partner && (
           <button
             type="button"
             onClick={handleToggleBlock}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors cursor-pointer"
           >
             <Ban className="w-4 h-4" />
             {isBlocked ? 'Unblock User' : 'Block User'}
@@ -746,7 +749,7 @@ export function ChatDetailsPanel({
           <button
             type="button"
             onClick={() => setConfirmLeaveOpen(true)}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
             Leave Group
@@ -757,7 +760,7 @@ export function ChatDetailsPanel({
           <button
             type="button"
             onClick={() => setConfirmDeleteOpen(true)}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
           >
             <Trash2 className="w-4 h-4" />
             Delete Conversation

@@ -20,6 +20,8 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { Avatar } from '../../components/common/Avatar';
+import { StoredImage, StoredVideo } from '../../components/common/StoredMedia';
+import { downloadStoredFile } from '../../services/storage/firestoreFileStore';
 import { ChatSidebar } from '../../components/chat/ChatSidebar';
 import { ChatWindow } from '../../components/chat/ChatWindow';
 import { ChatDetailsPanel } from '../../components/chat/ChatDetailsPanel';
@@ -304,14 +306,14 @@ export default function MainChatPage() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-[#F4F6FA] dark:bg-[#090D16]">
+    <div className="h-screen w-screen overflow-hidden flex bg-[#F7F7F5] dark:bg-[#111110]">
       {/* Column 0: Slim Desktop Workspace Navigation Dock */}
       <nav
         aria-label="Workspace navigation"
-        className="hidden lg:flex flex-col items-center justify-between w-[64px] shrink-0 border-r border-slate-200 dark:border-slate-800/80 bg-[#F4F6FA] dark:bg-[#090D16] py-4"
+        className="hidden lg:flex flex-col items-center justify-between w-[64px] shrink-0 border-r border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] py-4"
       >
-        <div className="flex flex-col items-center gap-3">
-          <Link to="/chat" title="CHATLY Home" className="mb-2">
+        <div className="flex flex-col items-center gap-2.5">
+          <Link to="/chat" title="Chatly Home" className="mb-2">
             <ChatlyLogo size="sm" showText={false} />
           </Link>
 
@@ -319,7 +321,7 @@ export default function MainChatPage() {
             to="/chat"
             title="Chats"
             aria-label="Chats"
-            className="p-2.5 rounded-xl bg-[#1D4ED8]/12 text-[#1D4ED8] dark:text-blue-400 transition-colors"
+            className="p-2.5 rounded-xl bg-[#E5482E]/12 text-[#E5482E] dark:text-[#F06047] transition-colors"
           >
             <MessageSquare className="w-5 h-5" />
           </Link>
@@ -332,7 +334,7 @@ export default function MainChatPage() {
             }}
             title="Find People"
             aria-label="Find People"
-            className="p-2.5 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#0E1525] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+            className="p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#1E1E1B] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
           >
             <UserSearch className="w-5 h-5" />
           </button>
@@ -342,7 +344,7 @@ export default function MainChatPage() {
             onClick={() => setShowCreateGroupModal(true)}
             title="Create Group"
             aria-label="Create Group"
-            className="p-2.5 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#0E1525] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+            className="p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#1E1E1B] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
           >
             <Users className="w-5 h-5" />
           </button>
@@ -351,18 +353,18 @@ export default function MainChatPage() {
             to="/notifications"
             title="Notifications"
             aria-label="Notifications"
-            className="relative p-2.5 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#0E1525] hover:text-slate-900 dark:hover:text-white transition-colors"
+            className="relative p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#1E1E1B] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors"
           >
             <Bell className="w-5 h-5" />
             {unreadNotificationsCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-[#1D4ED8] text-white text-[10px] font-mono font-bold flex items-center justify-center tabular-nums">
+              <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-[#E5482E] dark:bg-[#F06047] text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums">
                 {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
               </span>
             )}
           </Link>
         </div>
 
-        <div className="flex flex-col items-center gap-2.5">
+        <div className="flex flex-col items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -377,7 +379,7 @@ export default function MainChatPage() {
             }}
             title={resolvedTheme === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode'}
             aria-label="Toggle theme"
-            className="p-2.5 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#0E1525] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+            className="p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#1E1E1B] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
           >
             {resolvedTheme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
           </button>
@@ -386,7 +388,7 @@ export default function MainChatPage() {
             to="/settings"
             title="Settings"
             aria-label="Settings"
-            className="p-2.5 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#0E1525] hover:text-slate-900 dark:hover:text-white transition-colors"
+            className="p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#1E1E1B] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors"
           >
             <Settings className="w-5 h-5" />
           </Link>
@@ -399,12 +401,12 @@ export default function MainChatPage() {
             }}
             title="Log out"
             aria-label="Log out"
-            className="p-2.5 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 transition-colors cursor-pointer"
+            className="p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 transition-colors cursor-pointer"
           >
             <LogOut className="w-5 h-5" />
           </button>
 
-          <Link to="/profile" title={profile.displayName} className="mt-1">
+          <Link to="/profile" title={profile.displayName} className="mt-1.5">
             <Avatar
               src={profile.avatar}
               name={profile.displayName}
@@ -443,8 +445,8 @@ export default function MainChatPage() {
         </div>
 
         {/* Mobile bottom nav bar when viewing conversation list */}
-        <div className="lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1525] px-4 py-2 flex items-center justify-around shrink-0">
-          <Link to="/chat" className="flex flex-col items-center gap-0.5 text-[#1D4ED8] dark:text-blue-400 text-[11px] font-semibold">
+        <div className="lg:hidden border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] px-4 py-2 flex items-center justify-around shrink-0">
+          <Link to="/chat" className="flex flex-col items-center gap-0.5 text-[#E5482E] dark:text-[#F06047] text-[11px] font-medium">
             <MessageSquare className="w-5 h-5" />
             <span>Chats</span>
           </Link>
@@ -454,19 +456,19 @@ export default function MainChatPage() {
               setNewMessageInitialQuery('');
               setShowNewMessageModal(true);
             }}
-            className="flex flex-col items-center gap-0.5 text-slate-500 dark:text-slate-400 text-[11px] font-medium"
+            className="flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium"
           >
             <UserSearch className="w-5 h-5" />
             <span>People</span>
           </button>
-          <Link to="/notifications" className="relative flex flex-col items-center gap-0.5 text-slate-500 dark:text-slate-400 text-[11px] font-medium">
+          <Link to="/notifications" className="relative flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium">
             <Bell className="w-5 h-5" />
             <span>Alerts</span>
             {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-0.5 right-0 w-2 h-2 rounded-full bg-[#1D4ED8]" />
+              <span className="absolute -top-0.5 right-0 w-2 h-2 rounded-full bg-[#E5482E] dark:bg-[#F06047]" />
             )}
           </Link>
-          <Link to="/settings" className="flex flex-col items-center gap-0.5 text-slate-500 dark:text-slate-400 text-[11px] font-medium">
+          <Link to="/settings" className="flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium">
             <Settings className="w-5 h-5" />
             <span>Settings</span>
           </Link>
@@ -517,30 +519,30 @@ export default function MainChatPage() {
           />
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center chat-canvas-bg">
-            <div className="w-16 h-16 rounded-2xl bg-[#1D4ED8]/10 dark:bg-[#1D4ED8]/20 text-[#1D4ED8] dark:text-blue-400 flex items-center justify-center mb-5">
-              <MessageSquare className="w-8 h-8" />
+            <div className="w-14 h-14 rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] text-[#E5482E] dark:text-[#F06047] flex items-center justify-center mb-5">
+              <MessageSquare className="w-7 h-7" />
             </div>
-            <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white mb-2">
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0] mb-2">
               Select a conversation
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400 max-w-sm mb-6">
-              Pick a thread from the sidebar, share a 24h status note, search for people by name, or spin up a group room.
+            <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] max-w-sm mb-6 leading-relaxed">
+              Pick a thread from the sidebar, post a 24-hour note, find people by username, or start a group room.
             </p>
-            <div className="flex flex-wrap items-center justify-center gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
                   setNewMessageInitialQuery('');
                   setShowNewMessageModal(true);
                 }}
-                className="px-5 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-blue-700 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="px-5 py-2.5 rounded-xl bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-sm font-medium transition-opacity cursor-pointer whitespace-nowrap"
               >
                 New Message
               </button>
               <button
                 type="button"
                 onClick={() => setShowCreateGroupModal(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1525] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Users className="w-4 h-4" />
                 Create Group
@@ -659,7 +661,7 @@ export default function MainChatPage() {
       {/* Lightbox Image & Video Preview */}
       {lightboxMedia && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/92 p-4"
           onClick={() => setLightboxMedia(null)}
         >
           <div
@@ -667,36 +669,42 @@ export default function MainChatPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="absolute -top-11 right-0 flex items-center gap-2">
-              <a
-                href={lightboxMedia.url}
-                download={lightboxMedia.title || 'media'}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-2 rounded-xl bg-slate-800 text-white hover:bg-slate-700"
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await downloadStoredFile(
+                    lightboxMedia.url,
+                    lightboxMedia.title || 'media'
+                  );
+                  if (!ok) {
+                    showToast('Tệp không khả dụng', 'error', 'Không thể tải tệp này.');
+                  }
+                }}
+                aria-label="Download media"
+                className="p-2 rounded-xl bg-[#232320] text-[#F5F4F0] hover:bg-[#32322E] cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-              </a>
+              </button>
               <button
                 type="button"
                 onClick={() => setLightboxMedia(null)}
                 aria-label="Close preview"
-                className="p-2 rounded-xl bg-slate-800 text-white hover:bg-slate-700 cursor-pointer"
+                className="p-2 rounded-xl bg-[#232320] text-[#F5F4F0] hover:bg-[#32322E] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             {lightboxMedia.kind === 'video' ? (
-              <video
-                src={lightboxMedia.url}
+              <StoredVideo
+                url={lightboxMedia.url}
                 controls
                 autoPlay
                 className="max-h-[82vh] max-w-full rounded-2xl shadow-2xl bg-black"
               />
             ) : (
-              <img
-                src={lightboxMedia.url}
+              <StoredImage
+                url={lightboxMedia.url}
                 alt={lightboxMedia.title || 'Shared media'}
-                referrerPolicy="no-referrer"
                 className="max-h-[82vh] max-w-full rounded-2xl object-contain shadow-2xl"
               />
             )}

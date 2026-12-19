@@ -47,19 +47,19 @@ export function ForwardModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/65 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] shadow-xl overflow-hidden animate-chatly-in"
+        className="w-full max-w-md rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] shadow-2xl overflow-hidden animate-chatly-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E4E4E0] dark:border-[#282825]">
           <div className="flex items-center gap-2">
-            <Forward className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+            <Forward className="w-4 h-4 text-[#E5482E] dark:text-[#F06047]" />
+            <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
               Forward Message
             </h2>
           </div>
@@ -67,7 +67,7 @@ export function ForwardModal({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+            className="p-1.5 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -79,7 +79,7 @@ export function ForwardModal({
             return (
               <div
                 key={conv.id}
-                className="flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                className="flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-[#F7F7F5] dark:hover:bg-[#232320]"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar
@@ -88,7 +88,7 @@ export function ForwardModal({
                     size="sm"
                     isGroup={conv.type === 'group'}
                   />
-                  <span className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                  <span className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
                     {title}
                   </span>
                 </div>
@@ -104,7 +104,7 @@ export function ForwardModal({
                       setSendingId(null);
                     }
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold shrink-0 disabled:opacity-60 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-xs font-medium shrink-0 disabled:opacity-60 cursor-pointer"
                 >
                   {sendingId === conv.id ? 'Sending...' : 'Send'}
                 </button>

@@ -34,12 +34,12 @@ export function PollBubble({ poll, currentUid, profilesMap, isMine, onVote }: Po
   return (
     <div className="min-w-[240px] sm:min-w-[280px] space-y-2.5 py-0.5">
       <div className="flex items-start gap-2">
-        <BarChart3 className={`w-4 h-4 mt-0.5 shrink-0 ${isMine ? 'text-white/85' : 'text-[#1D4ED8] dark:text-blue-400'}`} />
+        <BarChart3 className={`w-4 h-4 mt-0.5 shrink-0 ${isMine ? 'text-white/85' : 'text-[#E5482E] dark:text-[#F06047]'}`} />
         <div>
           <p className="text-sm font-semibold leading-snug">{poll.question}</p>
-          <p className={`text-[11px] mt-0.5 ${isMine ? 'text-white/75' : 'text-slate-500 dark:text-slate-400'}`}>
+          <p className={`text-[11px] mt-0.5 ${isMine ? 'text-white/75' : 'text-[#6E6E68] dark:text-[#9A9A92]'}`}>
             {poll.allowMultiple ? 'Multiple choice' : 'Single choice'} ·{' '}
-            <span className="tabular-nums">{totalVoters}</span> {totalVoters === 1 ? 'vote' : 'votes'}
+            <span className="tabular-nums font-mono">{totalVoters}</span> {totalVoters === 1 ? 'vote' : 'votes'}
           </p>
         </div>
       </div>
@@ -66,14 +66,14 @@ export function PollBubble({ poll, currentUid, profilesMap, isMine, onVote }: Po
                     ? 'border-white/60 bg-white/15'
                     : 'border-white/25 bg-white/5 hover:bg-white/10'
                   : votedByMe
-                    ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:bg-blue-500/10'
-                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] hover:border-slate-300 dark:hover:border-slate-600'
+                    ? 'border-[#E5482E] dark:border-[#F06047] bg-[#E5482E]/6 dark:bg-[#F06047]/10'
+                    : 'border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#111110] hover:border-[#C8C8C0] dark:hover:border-[#3D3D37]'
               }`}
             >
               <div
                 style={{ width: `${pct}%` }}
                 className={`absolute inset-y-0 left-0 transition-all duration-200 ${
-                  isMine ? 'bg-white/15' : 'bg-[#1D4ED8]/12 dark:bg-blue-500/20'
+                  isMine ? 'bg-white/15' : 'bg-[#E5482E]/12 dark:bg-[#F06047]/20'
                 }`}
               />
               <div className="relative flex items-center justify-between gap-2 text-xs">
@@ -82,11 +82,11 @@ export function PollBubble({ poll, currentUid, profilesMap, isMine, onVote }: Po
                     className={`w-4 h-4 rounded-full flex items-center justify-center border shrink-0 ${
                       isMine
                         ? votedByMe
-                          ? 'border-white bg-white text-[#1D4ED8]'
+                          ? 'border-white bg-white text-[#141413]'
                           : 'border-white/50'
                         : votedByMe
-                          ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                          : 'border-slate-300 dark:border-slate-600'
+                          ? 'border-[#E5482E] bg-[#E5482E] dark:border-[#F06047] dark:bg-[#F06047] text-white'
+                          : 'border-[#C8C8C0] dark:border-[#44443E]'
                     }`}
                   >
                     {votedByMe && <Check className="w-2.5 h-2.5" />}
@@ -95,7 +95,7 @@ export function PollBubble({ poll, currentUid, profilesMap, isMine, onVote }: Po
                 </span>
                 <span
                   className={`font-mono text-[11px] tabular-nums shrink-0 ${
-                    isMine ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'
+                    isMine ? 'text-white/85' : 'text-[#6E6E68] dark:text-[#9A9A92]'
                   }`}
                 >
                   {votes.length} ({pct}%)

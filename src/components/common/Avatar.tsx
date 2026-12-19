@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { getInitials } from '../../utils/validation';
+import { useStoredMediaUrl } from '../../services/storage/firestoreFileStore';
 
 interface AvatarProps {
   src?: string | null;
   name?: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  size?: '2xs' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   isOnline?: boolean;
   showPresence?: boolean;
   isGroup?: boolean;
@@ -13,6 +14,7 @@ interface AvatarProps {
 }
 
 const SIZE_MAP = {
+  '2xs': 'w-4 h-4 text-[8px]',
   xs: 'w-7 h-7 text-[11px]',
   sm: 'w-9 h-9 text-xs',
   md: 'w-11 h-11 text-sm',
@@ -21,12 +23,29 @@ const SIZE_MAP = {
 };
 
 const DOT_MAP = {
+  '2xs': 'w-1.5 h-1.5 border',
   xs: 'w-2 h-2 border',
   sm: 'w-2.5 h-2.5 border-2',
   md: 'w-3 h-3 border-2',
   lg: 'w-3.5 h-3.5 border-2',
   xl: 'w-4 h-4 border-2',
 };
+
+const INITIAL_PALETTES = [
+  'bg-[#141413] text-[#F5F4F0] dark:bg-[#2E2E2B] dark:text-[#F5F4F0]',
+  'bg-[#E5482E] text-white',
+  'bg-[#335C67] text-white',
+  'bg-[#7C5A3D] text-white',
+  'bg-[#4A5568] text-white',
+];
+
+function getPalette(name?: string, isGroup?: boolean) {
+  if (isGroup) return 'bg-[#141413] text-[#F5F4F0] dark:bg-[#E5482E] dark:text-white';
+  if (!name) return INITIAL_PALETTES[0];
+  let sum = 0;
+  for (let i = 0; i < name.length; i += 1) sum += name.charCodeAt(i);
+  return INITIAL_PALETTES[sum % INITIAL_PALETTES.length];
+}
 
 export function Avatar({
   src,
@@ -38,34 +57,31 @@ export function Avatar({
   hasNote = false,
   className = '',
 }: AvatarProps) {
+  const { resolvedUrl } = useStoredMediaUrl(src);
   const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
     setImgError(false);
-  }, [src]);
+  }, [src, resolvedUrl]);
 
   const noteRing = hasNote
-    ? 'ring-2 ring-[#0D9488] ring-offset-2 ring-offset-[#F4F6FA] dark:ring-offset-[#0E1525]'
+    ? 'ring-2 ring-[#E5482E] ring-offset-2 ring-offset-[#F7F7F5] dark:ring-offset-[#181816]'
     : '';
 
   return (
     <div className={`relative inline-flex shrink-0 ${className}`}>
-      {src && !imgError ? (
+      {resolvedUrl && !imgError ? (
         <img
-          src={src}
+          src={resolvedUrl}
           alt={name || 'User avatar'}
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className={`${SIZE_MAP[size]} ${noteRing} rounded-full object-cover bg-slate-200 dark:bg-slate-800`}
+          className={`${SIZE_MAP[size]} ${noteRing} rounded-full object-cover bg-[#EFEFEC] dark:bg-[#282825]`}
         />
       ) : (
         <div
           aria-label={name || 'Avatar'}
-          className={`${SIZE_MAP[size]} ${noteRing} rounded-full flex items-center justify-center font-semibold select-none font-display ${
-            isGroup
-              ? 'bg-gradient-to-br from-[#0D9488] to-[#1D4ED8] text-white'
-              : 'bg-gradient-to-br from-[#1D4ED8] to-[#2563EB] text-white'
-          }`}
+          className={`${SIZE_MAP[size]} ${noteRing} ${getPalette(name, isGroup)} rounded-full flex items-center justify-center font-semibold select-none font-display tracking-tight`}
         >
           {getInitials(name)}
         </div>
@@ -73,7 +89,7 @@ export function Avatar({
       {showPresence && isOnline && (
         <span
           title="Online"
-          className={`absolute bottom-0 right-0 rounded-full bg-emerald-500 border-white dark:border-[#0E1525] ${DOT_MAP[size]}`}
+          className={`absolute bottom-0 right-0 rounded-full bg-[#16A34A] border-[#FFFFFF] dark:border-[#181816] ${DOT_MAP[size]}`}
         />
       )}
     </div>

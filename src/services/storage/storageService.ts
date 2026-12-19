@@ -13,11 +13,15 @@ import {
   LIMITS,
   compressImageFile,
 } from '../../utils/validation';
+import {
+  MAX_FIRESTORE_FILE_BYTES,
+  uploadFileToFirestore,
+} from './firestoreFileStore';
 import type { MessageAttachment } from '../../types/chatly';
 
 // Fail fast if Firebase Storage bucket is unprovisioned on Spark plan
-storage.maxUploadRetryTime = 3000;
-storage.maxOperationRetryTime = 3000;
+storage.maxUploadRetryTime = 2500;
+storage.maxOperationRetryTime = 2500;
 
 const STORAGE_UNAVAILABLE_KEY = 'chatly_fb_storage_unavailable';
 let firebaseStorageUnavailable =
@@ -118,7 +122,7 @@ export function validateAttachmentFile(file: File): {
   return { kind: 'file', mimeType };
 }
 
-function shouldFallbackToServerUpload(error: unknown): boolean {
+function shouldFallbackToFirestore(error: unknown): boolean {
   const code = (error as { code?: string })?.code || '';
   if (code === 'storage/canceled') return false;
   if (code.startsWith('storage/')) return true;
@@ -132,59 +136,6 @@ function shouldFallbackToServerUpload(error: unknown): boolean {
   );
 }
 
-async function uploadToServerEndpoint(params: {
-  file: File;
-  mimeType: string;
-  folder: 'conversations' | 'avatars' | 'groups';
-  conversationId?: string;
-  onProgress?: (percent: number) => void;
-  registerAbort?: (abortFn: () => void) => void;
-}): Promise<{ url: string; storagePath: string; size: number; mimeType: string }> {
-  const token = await auth.currentUser?.getIdToken();
-  if (!token) {
-    throw new Error('Please sign in again before uploading files.');
-  }
-
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/uploads', true);
-    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    xhr.setRequestHeader('Content-Type', params.mimeType || 'application/octet-stream');
-    xhr.setRequestHeader('x-upload-folder', params.folder);
-    xhr.setRequestHeader('x-file-name', encodeURIComponent(params.file.name));
-    xhr.setRequestHeader('x-file-type', params.mimeType || 'application/octet-stream');
-    if (params.conversationId) {
-      xhr.setRequestHeader('x-conversation-id', params.conversationId);
-    }
-
-    params.registerAbort?.(() => xhr.abort());
-
-    xhr.upload.onprogress = (evt) => {
-      if (evt.lengthComputable && evt.total > 0) {
-        params.onProgress?.(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
-      }
-    };
-
-    xhr.onload = () => {
-      try {
-        const data = JSON.parse(xhr.responseText || '{}');
-        if (xhr.status >= 200 && xhr.status < 300 && data.url) {
-          params.onProgress?.(100);
-          resolve(data);
-        } else {
-          reject(new Error(data.message || `Upload failed (${xhr.status}).`));
-        }
-      } catch {
-        reject(new Error(`Upload failed (${xhr.status}).`));
-      }
-    };
-
-    xhr.onerror = () => reject(new Error('Network error while uploading file.'));
-    xhr.onabort = () => reject(new Error('Upload cancelled.'));
-    xhr.send(params.file);
-  });
-}
-
 export function uploadChatAttachment(params: {
   conversationId: string;
   senderUid: string;
@@ -194,7 +145,6 @@ export function uploadChatAttachment(params: {
 }): UploadHandle {
   const { kind, mimeType } = validateAttachmentFile(params.file);
   let activeTask: UploadTask | null = null;
-  let abortServerUpload: (() => void) | null = null;
   let cancelled = false;
 
   const promise = (async (): Promise<MessageAttachment> => {
@@ -207,6 +157,7 @@ export function uploadChatAttachment(params: {
     const safeName = preparedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     const storagePath = `conversations/${params.conversationId}/${params.senderUid}/${Date.now()}_${safeName}`;
 
+    // 1. Try Firebase Storage first if available
     if (!firebaseStorageUnavailable) {
       try {
         const storageRef = ref(storage, storagePath);
@@ -221,9 +172,7 @@ export function uploadChatAttachment(params: {
               const pct = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
               params.onProgress?.(pct);
             },
-            (error) => {
-              reject(error);
-            },
+            (error) => reject(error),
             async () => {
               try {
                 const url = await getDownloadURL(activeTask!.snapshot.ref);
@@ -247,22 +196,29 @@ export function uploadChatAttachment(params: {
         if (cancelled || (err as Error)?.message === 'Upload cancelled.') {
           throw err;
         }
-        if (!shouldFallbackToServerUpload(err)) {
+        if (!shouldFallbackToFirestore(err)) {
           throw err;
         }
         markFirebaseStorageUnavailable();
       }
     }
 
-    const uploaded = await uploadToServerEndpoint({
+    // 2. Durable Firestore chunked storage (survives Render sleep & restarts permanently!)
+    const ownerUid = auth.currentUser?.uid || params.senderUid;
+    if (preparedFile.size > MAX_FIRESTORE_FILE_BYTES) {
+      throw new Error(
+        `Files must be ${Math.round(MAX_FIRESTORE_FILE_BYTES / (1024 * 1024))} MB or smaller.`
+      );
+    }
+
+    const uploaded = await uploadFileToFirestore({
       file: preparedFile,
-      mimeType: effectiveMime,
+      ownerUid,
       folder: 'conversations',
       conversationId: params.conversationId,
+      mimeType: effectiveMime,
       onProgress: params.onProgress,
-      registerAbort: (fn) => {
-        abortServerUpload = fn;
-      },
+      isCancelled: () => cancelled,
     });
 
     return {
@@ -281,7 +237,6 @@ export function uploadChatAttachment(params: {
     cancel: () => {
       cancelled = true;
       activeTask?.cancel();
-      abortServerUpload?.();
     },
   };
 }
@@ -298,7 +253,7 @@ export async function uploadUserAvatar(
   if (file.size > LIMITS.MAX_IMAGE_BYTES) {
     throw new Error('Avatar image must be 10 MB or smaller.');
   }
-  const compressed = await compressImageFile(file, maxDimension, 0.88);
+  const compressed = await compressImageFile(file, maxDimension, 0.86);
   const effectiveMime = compressed.type || mimeType;
 
   if (!firebaseStorageUnavailable) {
@@ -308,17 +263,18 @@ export async function uploadUserAvatar(
       await task;
       return getDownloadURL(task.snapshot.ref);
     } catch (err) {
-      if (!shouldFallbackToServerUpload(err)) {
+      if (!shouldFallbackToFirestore(err)) {
         throw err;
       }
       markFirebaseStorageUnavailable();
     }
   }
 
-  const uploaded = await uploadToServerEndpoint({
+  const uploaded = await uploadFileToFirestore({
     file: compressed,
-    mimeType: effectiveMime,
+    ownerUid: auth.currentUser?.uid || uid,
     folder: 'avatars',
+    mimeType: effectiveMime,
   });
   return uploaded.url;
 }
@@ -335,7 +291,7 @@ export async function uploadGroupAvatar(
   if (file.size > LIMITS.MAX_IMAGE_BYTES) {
     throw new Error('Group photo must be 10 MB or smaller.');
   }
-  const compressed = await compressImageFile(file, maxDimension, 0.88);
+  const compressed = await compressImageFile(file, maxDimension, 0.86);
   const effectiveMime = compressed.type || mimeType;
 
   if (!firebaseStorageUnavailable) {
@@ -345,18 +301,19 @@ export async function uploadGroupAvatar(
       await task;
       return getDownloadURL(task.snapshot.ref);
     } catch (err) {
-      if (!shouldFallbackToServerUpload(err)) {
+      if (!shouldFallbackToFirestore(err)) {
         throw err;
       }
       markFirebaseStorageUnavailable();
     }
   }
 
-  const uploaded = await uploadToServerEndpoint({
+  const uploaded = await uploadFileToFirestore({
     file: compressed,
-    mimeType: effectiveMime,
+    ownerUid: auth.currentUser?.uid || '',
     folder: 'groups',
     conversationId,
+    mimeType: effectiveMime,
   });
   return uploaded.url;
 }

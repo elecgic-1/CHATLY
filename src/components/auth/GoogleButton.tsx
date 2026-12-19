@@ -16,9 +16,9 @@ export function GoogleButton({
       type="button"
       onClick={onClick}
       disabled={disabled || loading}
-      className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#090D16] hover:bg-slate-50 dark:hover:bg-slate-800/80 text-slate-800 dark:text-slate-100 text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+      className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#111110] hover:bg-[#EFEFEC] dark:hover:bg-[#222220] text-[#141413] dark:text-[#F5F4F0] text-sm font-medium transition-colors disabled:opacity-60 cursor-pointer"
     >
-      <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <svg className="w-4.5 h-4.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
         <path
           fill="#4285F4"
           d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"

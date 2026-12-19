@@ -169,7 +169,7 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
   ).padStart(2, '0')}`;
 
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-[#1D4ED8]/30 bg-[#1D4ED8]/5 dark:bg-[#1D4ED8]/15 px-3.5 py-2.5 animate-chatly-in">
+    <div className="flex items-center gap-3 rounded-2xl border border-[#E5482E]/35 bg-[#E5482E]/6 dark:bg-[#F06047]/10 px-3.5 py-2.5 animate-chatly-in">
       <button
         type="button"
         onClick={handleCancel}
@@ -182,8 +182,8 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
       </button>
 
       <div className="flex items-center gap-2 shrink-0">
-        <Mic className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-        <span className="font-mono text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
+        <Mic className="w-4 h-4 text-[#E5482E] dark:text-[#F06047]" />
+        <span className="font-mono text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] tabular-nums">
           {formatted}
         </span>
       </div>
@@ -193,7 +193,7 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
           <span
             key={i}
             style={{ height: `${heightPct}%` }}
-            className="w-1 rounded-full bg-[#1D4ED8] dark:bg-blue-400 transition-all duration-75"
+            className="w-1 rounded-full bg-[#E5482E] dark:bg-[#F06047] transition-all duration-75"
           />
         ))}
       </div>
@@ -202,7 +202,7 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
         type="button"
         onClick={handleSend}
         disabled={sending}
-        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-60 whitespace-nowrap"
+        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-xs font-medium transition-opacity cursor-pointer shrink-0 disabled:opacity-60 whitespace-nowrap"
       >
         {sending ? (
           <>

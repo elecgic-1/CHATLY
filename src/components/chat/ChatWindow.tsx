@@ -23,7 +23,6 @@ import {
   RotateCcw,
   Forward,
   FileText,
-  Download,
   Loader2,
   Mic,
   BarChart3,
@@ -31,13 +30,13 @@ import {
   PhoneCall,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
+import { StoredFileButton, StoredImage, StoredVideo } from '../common/StoredMedia';
 import { EmojiPickerPopover, QUICK_REACTIONS } from './EmojiPickerPopover';
 import { VoiceRecorderBar } from './VoiceRecorderBar';
 import { VoiceMessageBubble } from './VoiceMessageBubble';
 import { PollBubble } from './PollBubble';
 import {
   formatDateDivider,
-  formatFileSize,
   formatLastSeen,
   formatMessageTime,
   getChatTheme,
@@ -114,7 +113,7 @@ function renderMessageText(text: string, highlightTerm: string, isMine: boolean)
           target="_blank"
           rel="noopener noreferrer"
           className={`underline underline-offset-2 break-all ${
-            isMine ? 'text-white hover:text-white/85' : 'text-[#1D4ED8] dark:text-blue-400 hover:opacity-80'
+            isMine ? 'text-white hover:text-white/85' : 'text-[#E5482E] dark:text-[#F06047] hover:opacity-80'
           }`}
         >
           {part}
@@ -543,25 +542,25 @@ export function ChatWindow({
     >
       {/* Drag-and-drop overlay */}
       {isDraggingOver && (
-        <div className="absolute inset-4 z-40 rounded-3xl border-2 border-dashed border-[#1D4ED8] bg-white/85 dark:bg-[#090D16]/85 backdrop-blur-xs flex flex-col items-center justify-center pointer-events-none">
-          <ImageIcon className="w-10 h-10 text-[#1D4ED8] mb-2" />
-          <p className="font-display text-lg font-bold text-slate-900 dark:text-white">
+        <div className="absolute inset-4 z-40 rounded-3xl border-2 border-dashed border-[#E5482E] dark:border-[#F06047] bg-[#F7F7F5]/90 dark:bg-[#111110]/90 backdrop-blur-xs flex flex-col items-center justify-center pointer-events-none">
+          <ImageIcon className="w-10 h-10 text-[#E5482E] dark:text-[#F06047] mb-2" />
+          <p className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
             Drop files to share
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Photos, videos, or documents up to 50 MB
+          <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-1">
+            Photos, videos, or documents up to 12 MB
           </p>
         </div>
       )}
 
       {/* Chat Header */}
-      <header className="px-4 py-3 border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-[#0E1525]/95 backdrop-blur-sm flex items-center justify-between gap-3 shrink-0">
+      <header className="px-4 py-3 border-b border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF]/95 dark:bg-[#181816]/95 backdrop-blur-sm flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBackMobile}
             aria-label="Back to conversations"
-            className="lg:hidden p-1.5 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="lg:hidden p-1.5 -ml-1 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
@@ -574,16 +573,16 @@ export function ChatWindow({
             isGroup={isGroup}
           />
           <div className="min-w-0">
-            <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+            <h2 className="font-display text-sm sm:text-base font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
               {title}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+            <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] truncate">
               {partnerSubtitle}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           {!isGroup && partner && !isBlocked && (
             <>
               <button
@@ -591,18 +590,18 @@ export function ChatWindow({
                 onClick={() => onStartCall('voice')}
                 title="Voice Call"
                 aria-label="Voice Call"
-                className={`p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${theme.accentText}`}
+                className="p-2.5 rounded-xl text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
               >
-                <Phone className="w-4 h-4 sm:w-5 sm:h-5" />
+                <Phone className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
               </button>
               <button
                 type="button"
                 onClick={() => onStartCall('video')}
                 title="Video Call"
                 aria-label="Video Call"
-                className={`p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${theme.accentText}`}
+                className="p-2.5 rounded-xl text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
               >
-                <Video className="w-4 h-4 sm:w-5 sm:h-5" />
+                <Video className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
               </button>
             </>
           )}
@@ -614,31 +613,31 @@ export function ChatWindow({
             className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
               showSearchBar
                 ? `${theme.softBg} ${theme.accentText}`
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                : 'text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
             }`}
           >
-            <Search className="w-4 h-4 sm:w-5 sm:h-5" />
+            <Search className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
           </button>
           <button
             type="button"
             onClick={onToggleDetails}
-            title="Chat Studio & Details"
-            aria-label="Chat Studio & Details"
+            title="Conversation Details"
+            aria-label="Conversation Details"
             className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
               detailsOpen
                 ? `${theme.softBg} ${theme.accentText}`
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                : 'text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
             }`}
           >
-            <Info className="w-4 h-4 sm:w-5 sm:h-5" />
+            <Info className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
           </button>
         </div>
       </header>
 
       {/* Search in Conversation Bar with Match Stepper */}
       {showSearchBar && (
-        <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1525] flex items-center gap-2">
-          <Search className="w-4 h-4 text-slate-400 shrink-0" />
+        <div className="px-4 py-2.5 border-b border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] flex items-center gap-2">
+          <Search className="w-4 h-4 text-[#9A9A92] shrink-0" />
           <input
             type="text"
             autoFocus
@@ -651,11 +650,11 @@ export function ChatWindow({
               }
             }}
             placeholder="Search messages or filenames..."
-            className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white focus:outline-none"
+            className="flex-1 bg-transparent text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none"
           />
           {searchTerm && (
             <div className="flex items-center gap-1 shrink-0">
-              <span className="text-xs font-mono text-slate-500 tabular-nums mr-1">
+              <span className="text-xs font-mono text-[#6E6E68] dark:text-[#9A9A92] tabular-nums mr-1">
                 {searchMatches.length === 0
                   ? '0 matches'
                   : `${searchMatchIdx + 1} / ${searchMatches.length}`}
@@ -665,7 +664,7 @@ export function ChatWindow({
                 disabled={searchMatches.length === 0}
                 onClick={() => handleStepMatch(-1)}
                 aria-label="Previous match"
-                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 disabled:opacity-40 cursor-pointer"
+                className="p-1 rounded-lg hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[#6E6E68] dark:text-[#9A9A92] disabled:opacity-40 cursor-pointer"
               >
                 <ChevronUp className="w-4 h-4" />
               </button>
@@ -674,7 +673,7 @@ export function ChatWindow({
                 disabled={searchMatches.length === 0}
                 onClick={() => handleStepMatch(1)}
                 aria-label="Next match"
-                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 disabled:opacity-40 cursor-pointer"
+                className="p-1 rounded-lg hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[#6E6E68] dark:text-[#9A9A92] disabled:opacity-40 cursor-pointer"
               >
                 <ChevronDown className="w-4 h-4" />
               </button>
@@ -687,7 +686,7 @@ export function ChatWindow({
               onToggleSearchBar();
             }}
             aria-label="Close search"
-            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+            className="p-1 text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -696,14 +695,14 @@ export function ChatWindow({
 
       {/* Clickable Pinned Message Banner */}
       {conversation.pinnedMessageId && conversation.pinnedMessageText && (
-        <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#0E1525]/90 flex items-center justify-between gap-3">
+        <div className="px-4 py-2 border-b border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF]/90 dark:bg-[#181816]/90 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => scrollToMessage(conversation.pinnedMessageId!)}
             className="flex items-center gap-2 min-w-0 flex-1 text-left hover:opacity-80 cursor-pointer"
           >
             <Pin className={`w-3.5 h-3.5 shrink-0 ${theme.accentText}`} />
-            <p className="text-xs text-slate-700 dark:text-slate-200 truncate">
+            <p className="text-xs text-[#141413] dark:text-[#E5E4DE] truncate">
               <span className="font-semibold">Pinned:</span> {conversation.pinnedMessageText}
             </p>
           </button>
@@ -711,7 +710,7 @@ export function ChatWindow({
             type="button"
             onClick={() => unpinConversationMessage(conversation.id)}
             aria-label="Unpin message"
-            className="text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0 cursor-pointer"
+            className="text-xs text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -731,7 +730,7 @@ export function ChatWindow({
               type="button"
               onClick={onLoadOlder}
               disabled={loadingOlder}
-              className="px-4 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1525] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              className="px-4 py-1.5 rounded-full border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
             >
               {loadingOlder ? 'Loading earlier messages...' : 'Load older messages'}
             </button>
@@ -745,7 +744,7 @@ export function ChatWindow({
                 key={skeleton}
                 className={`flex ${skeleton % 2 === 0 ? 'justify-end' : 'justify-start'}`}
               >
-                <div className="h-12 w-56 rounded-2xl bg-slate-200/70 dark:bg-slate-800 animate-pulse" />
+                <div className="h-12 w-56 rounded-2xl bg-[#E4E4E0]/70 dark:bg-[#232320] animate-pulse" />
               </div>
             ))}
           </div>
@@ -757,10 +756,10 @@ export function ChatWindow({
               size="xl"
               isGroup={isGroup}
             />
-            <h3 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
+            <h3 className="mt-4 font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
               {title}
             </h3>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 max-w-xs">
+            <p className="mt-1 text-sm text-[#6E6E68] dark:text-[#9A9A92] max-w-xs">
               Send a message, voice note, poll, or photo to start the conversation.
             </p>
           </div>
@@ -776,10 +775,10 @@ export function ChatWindow({
                 <div key={msg.id} id={`msg-${msg.id}`}>
                   {showDateDivider && (
                     <div className="my-4 text-center">
-                      <span className="text-[11px] font-medium text-slate-400">{dateLabel}</span>
+                      <span className="text-[11px] font-mono text-[#9A9A92]">{dateLabel}</span>
                     </div>
                   )}
-                  <div className="my-2 text-center text-xs text-slate-500 dark:text-slate-400">
+                  <div className="my-2 text-center text-xs text-[#6E6E68] dark:text-[#9A9A92]">
                     {msg.content}
                   </div>
                 </div>
@@ -791,14 +790,14 @@ export function ChatWindow({
                 <div key={msg.id} id={`msg-${msg.id}`}>
                   {showDateDivider && (
                     <div className="my-4 text-center">
-                      <span className="text-[11px] font-medium text-slate-400">{dateLabel}</span>
+                      <span className="text-[11px] font-mono text-[#9A9A92]">{dateLabel}</span>
                     </div>
                   )}
                   <div className="my-3 flex justify-center">
-                    <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1525] px-3.5 py-1.5 text-xs text-slate-600 dark:text-slate-300 shadow-2xs">
+                    <div className="inline-flex items-center gap-2 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] px-3.5 py-1.5 text-xs text-[#6E6E68] dark:text-[#D5D4CE]">
                       <PhoneCall className={`w-3.5 h-3.5 ${theme.accentText}`} />
                       <span>{msg.content}</span>
-                      <span className="text-slate-400 font-mono tabular-nums">
+                      <span className="text-[#9A9A92] font-mono tabular-nums">
                         · {formatMessageTime(msg.createdAt)}
                       </span>
                     </div>
@@ -840,12 +839,12 @@ export function ChatWindow({
                 key={msg.id}
                 id={`msg-${msg.id}`}
                 className={`transition-all rounded-2xl ${
-                  isHighlighted ? 'ring-2 ring-[#1D4ED8]/50 bg-[#1D4ED8]/5 p-1 -m-1' : ''
+                  isHighlighted ? 'ring-2 ring-[#E5482E]/50 bg-[#E5482E]/5 p-1 -m-1' : ''
                 }`}
               >
                 {showDateDivider && (
                   <div className="my-4 text-center">
-                    <span className="text-[11px] font-medium text-slate-400">{dateLabel}</span>
+                    <span className="text-[11px] font-mono text-[#9A9A92]">{dateLabel}</span>
                   </div>
                 )}
 
@@ -872,7 +871,7 @@ export function ChatWindow({
                     }`}
                   >
                     {!isMine && isGroup && !sameSenderAsPrev && (
-                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 ml-1 mb-0.5">
+                      <span className="text-[11px] font-medium text-[#6E6E68] dark:text-[#9A9A92] ml-1 mb-0.5">
                         {senderLabel}
                       </span>
                     )}
@@ -883,14 +882,14 @@ export function ChatWindow({
                     >
                       {/* Hover Actions (left side for mine) */}
                       {isMine && !msg.unsent && (
-                        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 bg-white dark:bg-[#0E1525] border border-slate-200 dark:border-slate-700 rounded-lg px-1 py-0.5 shadow-xs">
+                        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 bg-[#FFFFFF] dark:bg-[#181816] border border-[#E4E4E0] dark:border-[#2C2C28] rounded-lg px-1 py-0.5 shadow-xs">
                           <button
                             type="button"
                             onClick={() =>
                               setReactingMessageId(reactingMessageId === msg.id ? null : msg.id)
                             }
                             title="React"
-                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
                           >
                             <Smile className="w-3.5 h-3.5" />
                           </button>
@@ -906,7 +905,7 @@ export function ChatWindow({
                               })
                             }
                             title="Reply"
-                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
                           >
                             <Reply className="w-3.5 h-3.5" />
                           </button>
@@ -918,7 +917,7 @@ export function ChatWindow({
                                 setDraft(msg.content);
                               }}
                               title="Edit"
-                              className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+                              className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
@@ -931,7 +930,7 @@ export function ChatWindow({
                               )
                             }
                             title="Unsend"
-                            className="p-1 text-slate-500 hover:text-rose-600 cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-rose-600 cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                           </button>
@@ -939,7 +938,7 @@ export function ChatWindow({
                             type="button"
                             onClick={() => onForwardMessage(msg)}
                             title="Forward"
-                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
                           >
                             <Forward className="w-3.5 h-3.5" />
                           </button>
@@ -953,7 +952,7 @@ export function ChatWindow({
                               )
                             }
                             title="Pin"
-                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
                           >
                             <Pin className="w-3.5 h-3.5" />
                           </button>
@@ -968,15 +967,15 @@ export function ChatWindow({
                             : hasOnlyVisualMedia
                               ? `overflow-hidden ${
                                   isMine
-                                    ? `${theme.bubbleBg} text-white rounded-br-sm shadow-xs`
-                                    : 'bg-white dark:bg-[#0E1525] text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-800 rounded-bl-sm'
+                                    ? `${theme.bubbleBg} text-white rounded-br-sm`
+                                    : 'bg-[#FFFFFF] dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] border border-[#E4E4E0] dark:border-[#282825] rounded-bl-sm'
                                 }`
                               : `px-3.5 py-2.5 ${
                                   msg.unsent
-                                    ? 'border border-slate-200 dark:border-slate-700 bg-transparent text-slate-400 italic'
+                                    ? 'border border-[#E4E4E0] dark:border-[#2C2C28] bg-transparent text-[#9A9A92] italic'
                                     : isMine
-                                      ? `${theme.bubbleBg} text-white rounded-br-sm shadow-xs`
-                                      : 'bg-white dark:bg-[#0E1525] text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-800 rounded-bl-sm'
+                                      ? `${theme.bubbleBg} text-white rounded-br-sm`
+                                      : 'bg-[#FFFFFF] dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] border border-[#E4E4E0] dark:border-[#282825] rounded-bl-sm'
                                 }`
                         }`}
                       >
@@ -984,7 +983,7 @@ export function ChatWindow({
                           <p
                             className={`text-[11px] flex items-center gap-1 ${
                               hasOnlyVisualMedia ? 'px-3.5 pt-2 pb-1' : 'mb-1'
-                            } ${isMine ? 'text-white/80' : 'text-slate-400'}`}
+                            } ${isMine ? 'text-white/80' : 'text-[#9A9A92]'}`}
                           >
                             <Forward className="w-3 h-3" /> Forwarded
                           </p>
@@ -998,7 +997,7 @@ export function ChatWindow({
                               className={`w-full text-left ${hasOnlyVisualMedia ? '' : 'mb-2'} px-2.5 py-1.5 rounded-lg text-xs border cursor-pointer ${
                                 isMine
                                   ? 'bg-black/15 border-white/25 text-white/95'
-                                  : 'bg-slate-50 dark:bg-[#090D16] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                  : 'bg-[#F7F7F5] dark:bg-[#111110] border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#D5D4CE]'
                               }`}
                             >
                               <p className="font-semibold text-[11px]">{msg.replyTo.senderName}</p>
@@ -1037,10 +1036,9 @@ export function ChatWindow({
                                       isStandaloneVisualMedia ? 'rounded-2xl' : hasOnlyVisualMedia ? 'w-full' : 'rounded-xl'
                                     }`}
                                   >
-                                    <img
-                                      src={att.url}
+                                    <StoredImage
+                                      url={att.url}
                                       alt={att.name}
-                                      referrerPolicy="no-referrer"
                                       className={`block max-h-72 object-cover ${
                                         isStandaloneVisualMedia
                                           ? 'w-auto rounded-2xl'
@@ -1054,9 +1052,9 @@ export function ChatWindow({
                               }
                               if (att.kind === 'video') {
                                 return (
-                                  <video
+                                  <StoredVideo
                                     key={`${att.storagePath}-${aIdx}`}
-                                    src={att.url}
+                                    url={att.url}
                                     controls
                                     className={`block max-h-72 max-w-xs bg-black ${
                                       isStandaloneVisualMedia ? 'rounded-2xl' : hasOnlyVisualMedia ? 'w-full' : 'rounded-xl'
@@ -1075,27 +1073,20 @@ export function ChatWindow({
                                 );
                               }
                               return (
-                                <a
+                                <StoredFileButton
                                   key={`${att.storagePath}-${aIdx}`}
-                                  href={att.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  download={att.name}
-                                  className={`flex items-center gap-3 p-2.5 rounded-xl border transition-colors ${
-                                    isMine
-                                      ? 'bg-black/15 border-white/25 text-white hover:bg-black/25'
-                                      : 'bg-slate-50 dark:bg-[#090D16] border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                                  }`}
-                                >
-                                  <FileText className="w-5 h-5 shrink-0" />
-                                  <div className="min-w-0 flex-1">
-                                    <p className="text-xs font-semibold truncate">{att.name}</p>
-                                    <p className="text-[11px] opacity-80 tabular-nums font-mono">
-                                      {formatFileSize(att.size)}
-                                    </p>
-                                  </div>
-                                  <Download className="w-4 h-4 shrink-0" />
-                                </a>
+                                  url={att.url}
+                                  name={att.name}
+                                  size={att.size}
+                                  variant={isMine ? 'mine' : 'other'}
+                                  onMissing={() =>
+                                    showToast(
+                                      'Tệp không khả dụng',
+                                      'error',
+                                      'Tệp cũ này không còn trên máy chủ. Hãy gửi lại để lưu vĩnh viễn.'
+                                    )
+                                  }
+                                />
                               );
                             })}
                           </div>
@@ -1112,14 +1103,14 @@ export function ChatWindow({
 
                       {/* Hover Actions (right side for partner) */}
                       {!isMine && !msg.unsent && (
-                        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 bg-white dark:bg-[#0E1525] border border-slate-200 dark:border-slate-700 rounded-lg px-1 py-0.5 shadow-xs">
+                        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 bg-[#FFFFFF] dark:bg-[#181816] border border-[#E4E4E0] dark:border-[#2C2C28] rounded-lg px-1 py-0.5 shadow-xs">
                           <button
                             type="button"
                             onClick={() =>
                               setReactingMessageId(reactingMessageId === msg.id ? null : msg.id)
                             }
                             title="React"
-                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
                           >
                             <Smile className="w-3.5 h-3.5" />
                           </button>
@@ -1135,7 +1126,7 @@ export function ChatWindow({
                               })
                             }
                             title="Reply"
-                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
                           >
                             <Reply className="w-3.5 h-3.5" />
                           </button>
@@ -1147,7 +1138,7 @@ export function ChatWindow({
                                 showToast('Copied to clipboard', 'info');
                               }}
                               title="Copy"
-                              className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+                              className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </button>
@@ -1156,7 +1147,7 @@ export function ChatWindow({
                             type="button"
                             onClick={() => onForwardMessage(msg)}
                             title="Forward"
-                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
                           >
                             <Forward className="w-3.5 h-3.5" />
                           </button>
@@ -1170,7 +1161,7 @@ export function ChatWindow({
                               )
                             }
                             title="Pin"
-                            className="p-1 text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
                           >
                             <Pin className="w-3.5 h-3.5" />
                           </button>
@@ -1180,7 +1171,7 @@ export function ChatWindow({
                               deleteMessageForMe(conversation.id, msg.id, currentUser.uid)
                             }
                             title="Delete for me"
-                            className="p-1 text-slate-500 hover:text-rose-600 cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-rose-600 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1192,7 +1183,7 @@ export function ChatWindow({
                         <div
                           className={`absolute -top-11 ${
                             isMine ? 'right-0' : 'left-0'
-                          } z-30 flex items-center gap-1 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1525] px-2 py-1 shadow-lg animate-chatly-in`}
+                          } z-30 flex items-center gap-1 rounded-full border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] px-2 py-1 shadow-lg animate-chatly-in`}
                         >
                           {QUICK_REACTIONS.map((emoji) => (
                             <button
@@ -1208,7 +1199,7 @@ export function ChatWindow({
                                 });
                                 setReactingMessageId(null);
                               }}
-                              className="w-7 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-base cursor-pointer"
+                              className="w-7 h-7 rounded-full hover:bg-[#EFEFEC] dark:hover:bg-[#232320] flex items-center justify-center text-base cursor-pointer"
                             >
                               {emoji}
                             </button>
@@ -1241,8 +1232,8 @@ export function ChatWindow({
                               }
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs border transition-colors cursor-pointer ${
                                 iReacted
-                                  ? `${theme.softBg} border-[#1D4ED8]/40 ${theme.accentText}`
-                                  : 'bg-white dark:bg-[#0E1525] border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                                  ? `${theme.softBg} border-[#E5482E]/35 ${theme.accentText}`
+                                  : 'bg-[#FFFFFF] dark:bg-[#181816] border-[#E4E4E0] dark:border-[#2C2C28] text-[#141413] dark:text-[#D5D4CE]'
                               }`}
                             >
                               <span>{emoji}</span>
@@ -1254,7 +1245,7 @@ export function ChatWindow({
                     )}
 
                     {/* Timestamp + Delivery + Seen mini avatars */}
-                    <div className="flex items-center gap-1.5 mt-1 px-1 text-[11px] font-mono text-slate-400 tabular-nums">
+                    <div className="flex items-center gap-1.5 mt-1 px-1 text-[11px] font-mono text-[#9A9A92] tabular-nums">
                       <span>{formatMessageTime(msg.createdAt)}</span>
                       {msg.editedAt && !msg.unsent && <span className="font-sans">· Edited</span>}
                       {isMine && !msg.unsent && (
@@ -1271,13 +1262,13 @@ export function ChatWindow({
                           className="inline-flex items-center"
                         >
                           {msg.pending ? (
-                            <Clock className="w-3 h-3 text-slate-400" />
+                            <Clock className="w-3 h-3 text-[#9A9A92]" />
                           ) : readByOthers.length > 0 ? (
                             <CheckCheck className={`w-3.5 h-3.5 ${theme.accentText}`} />
                           ) : deliveredToOthers.length > 0 ? (
-                            <CheckCheck className="w-3.5 h-3.5 text-slate-400" />
+                            <CheckCheck className="w-3.5 h-3.5 text-[#9A9A92]" />
                           ) : (
-                            <Check className="w-3.5 h-3.5 text-slate-400" />
+                            <Check className="w-3.5 h-3.5 text-[#9A9A92]" />
                           )}
                         </span>
                       )}
@@ -1289,13 +1280,16 @@ export function ChatWindow({
                           {seenHereUids.slice(0, 4).map((uid) => {
                             const p = profilesMap[uid];
                             return (
-                              <img
+                              <span
                                 key={uid}
-                                src={p?.avatar || undefined}
-                                alt={getDisplayName(uid)}
-                                referrerPolicy="no-referrer"
-                                className="w-4 h-4 rounded-full object-cover border border-white dark:border-[#090D16] bg-slate-300 dark:bg-slate-700"
-                              />
+                                className="inline-flex rounded-full ring-1 ring-[#F7F7F5] dark:ring-[#111110]"
+                              >
+                                <Avatar
+                                  src={p?.avatar}
+                                  name={getDisplayName(uid)}
+                                  size="2xs"
+                                />
+                              </span>
                             );
                           })}
                         </span>
@@ -1310,11 +1304,11 @@ export function ChatWindow({
 
         {/* Typing Indicator */}
         {typingUsers.length > 0 && (
-          <div className="flex items-center gap-2 pt-2 pl-9 text-xs text-slate-500 dark:text-slate-400">
-            <div className="inline-flex items-center gap-1 rounded-2xl bg-white dark:bg-[#0E1525] border border-slate-200 dark:border-slate-800 px-3 py-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:-0.3s]" />
-              <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:-0.15s]" />
-              <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" />
+          <div className="flex items-center gap-2 pt-2 pl-9 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+            <div className="inline-flex items-center gap-1 rounded-2xl bg-[#FFFFFF] dark:bg-[#181816] border border-[#E4E4E0] dark:border-[#282825] px-3 py-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#9A9A92] animate-bounce [animation-delay:-0.3s]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#9A9A92] animate-bounce [animation-delay:-0.15s]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#9A9A92] animate-bounce" />
             </div>
             <span>
               {typingUsers.map((t) => getDisplayName(t.uid, t.displayName)).join(', ')}{' '}
@@ -1335,21 +1329,21 @@ export function ChatWindow({
             messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
           }}
           aria-label="Scroll to latest messages"
-          className="absolute bottom-24 right-6 z-30 p-2.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1525] text-slate-700 dark:text-slate-200 shadow-lg hover:scale-105 transition-transform cursor-pointer"
+          className="absolute bottom-24 right-6 z-30 p-2.5 rounded-full border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] shadow-lg hover:scale-105 transition-transform cursor-pointer"
         >
           <ArrowDown className="w-4 h-4" />
         </button>
       )}
 
       {/* Composer */}
-      <div className="p-3 sm:p-4 border-t border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-[#0E1525]/95 backdrop-blur-sm shrink-0">
+      <div className="p-3 sm:p-4 border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF]/95 dark:bg-[#181816]/95 backdrop-blur-sm shrink-0">
         {isBlocked ? (
-          <div className="flex items-center justify-between gap-4 rounded-xl bg-slate-100 dark:bg-slate-800 px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+          <div className="flex items-center justify-between gap-4 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] px-4 py-3 text-xs text-[#6E6E68] dark:text-[#D5D4CE]">
             <span>You have blocked this user. Unblock them to resume messaging.</span>
             <button
               type="button"
               onClick={onUnblockPartner}
-              className="font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline shrink-0 cursor-pointer"
+              className="font-semibold text-[#E5482E] dark:text-[#F06047] hover:underline shrink-0 cursor-pointer"
             >
               Unblock
             </button>
@@ -1364,12 +1358,12 @@ export function ChatWindow({
           <div className="space-y-2.5 relative">
             {/* Reply or Edit Banner */}
             {(replyTo || editingMsg) && (
-              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#F4F6FA] dark:bg-[#090D16] border border-slate-200 dark:border-slate-800 text-xs">
+              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#F7F7F5] dark:bg-[#0C0C0B] border border-[#E4E4E0] dark:border-[#282825] text-xs">
                 <div className="min-w-0">
                   <p className={`font-semibold ${theme.accentText}`}>
                     {editingMsg ? 'Editing message' : `Replying to ${replyTo?.senderName}`}
                   </p>
-                  <p className="text-slate-500 truncate">
+                  <p className="text-[#6E6E68] dark:text-[#9A9A92] truncate">
                     {editingMsg ? editingMsg.content : replyTo?.content}
                   </p>
                 </div>
@@ -1380,7 +1374,7 @@ export function ChatWindow({
                     setEditingMsg(null);
                     if (editingMsg) setDraft('');
                   }}
-                  className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  className="p-1 text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1393,7 +1387,7 @@ export function ChatWindow({
                 {pendingUploads.map((item) => (
                   <div
                     key={item.id}
-                    className="relative flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] p-2 pr-8 max-w-[220px]"
+                    className="relative flex items-center gap-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] p-2 pr-8 max-w-[220px]"
                   >
                     {item.previewUrl ? (
                       <img
@@ -1402,10 +1396,10 @@ export function ChatWindow({
                         className="w-10 h-10 rounded-lg object-cover shrink-0"
                       />
                     ) : (
-                      <FileText className="w-8 h-8 text-[#1D4ED8] shrink-0" />
+                      <FileText className="w-8 h-8 text-[#E5482E] dark:text-[#F06047] shrink-0" />
                     )}
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-medium text-slate-900 dark:text-white truncate">
+                      <p className="text-xs font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
                         {item.file.name}
                       </p>
                       {item.error ? (
@@ -1413,9 +1407,9 @@ export function ChatWindow({
                           {item.error}
                         </p>
                       ) : (
-                        <div className="mt-1 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div className="mt-1 h-1.5 w-full rounded-full bg-[#E4E4E0] dark:bg-[#282825] overflow-hidden">
                           <div
-                            className="h-full transition-all bg-[#1D4ED8]"
+                            className="h-full transition-all bg-[#E5482E] dark:bg-[#F06047]"
                             style={{ width: `${item.progress}%` }}
                           />
                         </div>
@@ -1425,7 +1419,7 @@ export function ChatWindow({
                       type="button"
                       onClick={() => cancelUpload(item)}
                       aria-label="Cancel upload"
-                      className="absolute right-1.5 top-1.5 p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      className="absolute right-1.5 top-1.5 p-1 text-[#9A9A92] hover:text-rose-600 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1474,7 +1468,7 @@ export function ChatWindow({
                   onClick={() => setShowEmojiPicker((prev) => !prev)}
                   title="Emoji"
                   aria-label="Insert emoji"
-                  className="p-2 rounded-xl text-slate-500 hover:text-[#1D4ED8] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <Smile className="w-5 h-5" />
                 </button>
@@ -1483,7 +1477,7 @@ export function ChatWindow({
                   onClick={() => imageInputRef.current?.click()}
                   title="Upload Photo or Video"
                   aria-label="Upload Photo or Video"
-                  className="p-2 rounded-xl text-slate-500 hover:text-[#1D4ED8] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <ImageIcon className="w-5 h-5" />
                 </button>
@@ -1492,7 +1486,7 @@ export function ChatWindow({
                   onClick={() => fileInputRef.current?.click()}
                   title="Attach Document"
                   aria-label="Attach Document"
-                  className="hidden sm:inline-flex p-2 rounded-xl text-slate-500 hover:text-[#1D4ED8] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <Paperclip className="w-5 h-5" />
                 </button>
@@ -1501,7 +1495,7 @@ export function ChatWindow({
                   onClick={onOpenPollModal}
                   title="Create Live Poll"
                   aria-label="Create Live Poll"
-                  className="p-2 rounded-xl text-slate-500 hover:text-[#0D9488] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <BarChart3 className="w-5 h-5" />
                 </button>
@@ -1510,7 +1504,7 @@ export function ChatWindow({
                   onClick={() => setIsRecordingVoice(true)}
                   title="Record Voice Note"
                   aria-label="Record Voice Note"
-                  className="p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#E5482E] dark:hover:text-[#F06047] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <Mic className="w-5 h-5" />
                 </button>
@@ -1523,7 +1517,7 @@ export function ChatWindow({
                 onKeyDown={handleComposerKeyDown}
                 onPaste={handleComposerPaste}
                 placeholder="Write a message or paste an image..."
-                className="flex-1 max-h-32 resize-none rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-[#F4F6FA] dark:bg-[#090D16] px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+                className="flex-1 max-h-32 resize-none rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-4 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047] transition-colors"
               />
 
               {hasDraftOrFiles ? (
@@ -1546,7 +1540,7 @@ export function ChatWindow({
                   onClick={handleQuickEmoji}
                   title={`Send ${quickEmoji}`}
                   aria-label={`Send ${quickEmoji}`}
-                  className="w-10 h-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-xl transition-transform active:scale-90 shrink-0 cursor-pointer"
+                  className="w-10 h-10 rounded-xl hover:bg-[#EFEFEC] dark:hover:bg-[#232320] flex items-center justify-center text-xl transition-transform active:scale-90 shrink-0 cursor-pointer"
                 >
                   {quickEmoji}
                 </button>

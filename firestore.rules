@@ -246,6 +246,30 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
     }
 
+    function isValidUploadedFile(data, fileId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'folder', 'name', 'mimeType', 'size', 'chunkCount', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'folder', 'conversationId', 'name', 'mimeType', 'size', 'chunkCount', 'createdAt'])
+        && data.id == fileId
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.folder in ['avatars', 'groups', 'conversations']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 120
+        && data.size is int && data.size >= 1 && data.size <= 13000000
+        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 30
+        && data.createdAt is timestamp
+        && (!('conversationId' in data) || isValidId(data.conversationId));
+    }
+
+    function isValidUploadedChunk(data) {
+      return data.keys().hasAll(['index', 'ownerUid', 'data'])
+        && data.keys().hasOnly(['index', 'ownerUid', 'data'])
+        && data.index is int && data.index >= 0 && data.index < 30
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 750000;
+    }
+
     // --- Collection Rules ---
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid);
@@ -518,6 +542,45 @@ service cloud.firestore {
           && isValidIceCandidate(incoming())
           && incoming().createdAt == request.time
           && request.auth.uid in get(/databases/$(database)/documents/calls/$(callId)).data.participantIds;
+        allow update, delete: if false;
+      }
+    }
+
+    match /uploadedFiles/{fileId} {
+      allow get: if isSignedIn()
+        && isValidId(fileId)
+        && (
+          existing().folder == 'avatars'
+          || existing().ownerUid == request.auth.uid
+          || ('conversationId' in existing() && isConversationParticipant(existing().conversationId))
+        );
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(fileId)
+        && isValidUploadedFile(incoming(), fileId)
+        && incoming().createdAt == request.time
+        && (
+          incoming().folder == 'avatars'
+          || ('conversationId' in incoming() && isConversationParticipant(incoming().conversationId))
+        );
+      allow update, delete: if false;
+
+      match /chunks/{chunkId} {
+        allow get, list: if isSignedIn()
+          && isValidId(fileId)
+          && (
+            get(/databases/$(database)/documents/uploadedFiles/$(fileId)).data.folder == 'avatars'
+            || get(/databases/$(database)/documents/uploadedFiles/$(fileId)).data.ownerUid == request.auth.uid
+            || (
+              'conversationId' in get(/databases/$(database)/documents/uploadedFiles/$(fileId)).data
+              && isConversationParticipant(get(/databases/$(database)/documents/uploadedFiles/$(fileId)).data.conversationId)
+            )
+          );
+        allow create: if isSignedIn()
+          && isValidId(fileId)
+          && isValidId(chunkId)
+          && isValidUploadedChunk(incoming())
+          && get(/databases/$(database)/documents/uploadedFiles/$(fileId)).data.ownerUid == request.auth.uid;
         allow update, delete: if false;
       }
     }

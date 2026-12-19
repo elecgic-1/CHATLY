@@ -28,21 +28,21 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0F172A] px-6">
-          <div className="max-w-md w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center shadow-sm">
-            <div className="w-12 h-12 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto mb-4">
+        <div className="min-h-screen flex items-center justify-center bg-[#F7F7F5] dark:bg-[#111110] px-6">
+          <div className="max-w-md w-full rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-8 text-center shadow-sm">
+            <div className="w-12 h-12 rounded-xl bg-[#E5482E]/10 text-[#E5482E] dark:text-[#F06047] flex items-center justify-center mx-auto mb-4">
               <AlertTriangle className="w-6 h-6" />
             </div>
-            <h1 className="text-xl font-bold text-slate-900 dark:text-white mb-2">
+            <h1 className="font-display text-xl font-semibold text-[#141413] dark:text-[#F5F4F0] mb-2">
               Something went wrong
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mb-6 break-words">
+            <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] mb-6 break-words">
               {this.state.message}
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#E5482E] hover:bg-[#CF3A22] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className="w-4 h-4" />
               Reload Application

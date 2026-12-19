@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { ChatlyLogo } from '../../components/common/ChatlyLogo';
+import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
 import { completePasswordReset, verifyResetCode } from '../../services/auth/authService';
 import { evaluatePasswordStrength } from '../../utils/validation';
 import { useToast } from '../../contexts/ToastContext';
@@ -65,100 +65,98 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#090D16] chat-canvas-bg flex flex-col justify-center py-10 px-4 sm:px-6">
-      <div className="max-w-md w-full mx-auto">
-        <div className="mb-6 flex items-center justify-center">
-          <ChatlyLogo size="sm" />
+    <AuthSplitShell
+      backTo="/login"
+      backLabel="Sign In"
+      kicker="Security update"
+      headline="Choose a fresh, strong password."
+      caption="Mix uppercase, lowercase, and numbers with at least 8 characters."
+    >
+      <div className="space-y-6">
+        <div>
+          <h1 className="font-display text-3xl font-bold tracking-tight text-[#141413] dark:text-[#F5F4F0] mb-1.5">
+            New password
+          </h1>
+          <p className="text-sm text-[#575652] dark:text-[#B4B3AC]">
+            {email ? `Updating password for ${email}` : 'Set a strong new password for your account.'}
+          </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6 sm:p-8 shadow-sm">
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white mb-1.5">
-            Reset Password
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mb-6">
-            {email
-              ? `Choose a new password for ${email}`
-              : 'Set a strong new password for your account.'}
-          </p>
-
-          {checking ? (
-            <div className="py-8 text-center text-sm text-slate-500">Verifying reset link...</div>
-          ) : success ? (
-            <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 p-4 text-sm text-emerald-800 dark:text-emerald-200 flex items-center gap-3">
-              <CheckCircle2 className="w-5 h-5 shrink-0" />
-              <span>Password updated! Redirecting to sign in...</span>
+        {checking ? (
+          <div className="py-8 text-center text-sm text-[#85847E]">Verifying reset link...</div>
+        ) : success ? (
+          <div className="rounded-xl border border-[#16A34A]/30 bg-[#16A34A]/8 p-4 text-sm text-[#15803D] dark:text-emerald-300 flex items-center gap-3">
+            <CheckCircle2 className="w-5 h-5 shrink-0" />
+            <span>Password updated! Redirecting to sign in...</span>
+          </div>
+        ) : error && !email ? (
+          <div className="space-y-4">
+            <div className="flex items-start gap-2.5 rounded-xl border border-[#DC2626]/30 bg-[#DC2626]/8 p-3.5 text-sm text-[#B91C1C] dark:text-rose-300">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
             </div>
-          ) : error && !email ? (
-            <div className="space-y-4">
-              <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-3.5 text-sm text-rose-700 dark:text-rose-300">
+            <Link
+              to="/forgot-password"
+              className="block w-full text-center py-2.5 px-4 rounded-xl bg-[#E5482E] hover:bg-[#CF3920] text-white text-sm font-semibold transition-colors"
+            >
+              Request a new link
+            </Link>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {error && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-[#DC2626]/30 bg-[#DC2626]/8 p-3.5 text-sm text-[#B91C1C] dark:text-rose-300">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{error}</span>
               </div>
-              <Link
-                to="/forgot-password"
-                className="block w-full text-center py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors"
-              >
-                Request a new link
-              </Link>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {error && (
-                <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-3.5 text-sm text-rose-700 dark:text-rose-300">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{error}</span>
-                </div>
-              )}
+            )}
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  New Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] px-3.5 pr-10 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-                {password && (
-                  <p className="mt-1.5 text-xs text-slate-500">Strength: {strength.label}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Confirm Password
-                </label>
+            <div>
+              <label className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1.5">
+                New Password
+              </label>
+              <div className="relative">
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#E5482E]"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
+              {password && <p className="mt-1.5 text-xs text-[#85847E]">Strength: {strength.label}</p>}
+            </div>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
-              >
-                {loading ? 'Updating password...' : 'Update Password'}
-              </button>
-            </form>
-          )}
-        </div>
+            <div>
+              <label className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1.5">
+                Confirm Password
+              </label>
+              <input
+                type="password"
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#E5482E]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-2.5 px-4 rounded-xl bg-[#E5482E] hover:bg-[#CF3920] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+            >
+              {loading ? 'Updating password...' : 'Update Password'}
+            </button>
+          </form>
+        )}
       </div>
-    </div>
+    </AuthSplitShell>
   );
 }

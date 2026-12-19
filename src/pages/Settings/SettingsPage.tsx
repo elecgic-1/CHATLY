@@ -85,12 +85,12 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
-      <header className="border-b border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525]">
-        <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between">
+    <div className="min-h-screen bg-[#F7F7F5] dark:bg-[#111110] text-[#141413] dark:text-[#F5F4F0]">
+      <header className="sticky top-0 z-20 border-b border-[#E4E4E0] dark:border-[#282825] bg-white/95 dark:bg-[#181816]/95 backdrop-blur-sm">
+        <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
           <Link
             to="/chat"
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+            className="inline-flex items-center gap-2 text-sm font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             Back to Messages
@@ -100,64 +100,70 @@ export default function SettingsPage() {
       </header>
 
       <main className="max-w-4xl mx-auto px-6 py-8 space-y-6">
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-          Settings
-        </h1>
+        <div className="pb-2 border-b border-[#E4E4E0] dark:border-[#282825]">
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
+            Settings
+          </h1>
+          <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] mt-1">
+            Appearance, notifications, privacy, and active devices.
+          </p>
+        </div>
 
         {/* Account & Profile Shortcuts */}
-        <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] divide-y divide-slate-100 dark:divide-slate-800">
+        <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] divide-y divide-[#E4E4E0] dark:divide-[#282825] overflow-hidden">
           <Link
             to="/profile"
-            className="flex items-center justify-between p-5 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+            className="flex items-center justify-between p-5 hover:bg-[#EFEFEC]/60 dark:hover:bg-[#232320]/60 transition-colors"
           >
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-blue-400 flex items-center justify-center">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#E5482E]/10 text-[#E5482E] dark:text-[#F06047] flex items-center justify-center shrink-0">
                 <User className="w-5 h-5" />
               </div>
-              <div>
-                <p className="text-sm font-bold text-slate-900 dark:text-white">
-                  Account & Profile
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                  Account &amp; Profile
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {profile.displayName} · @{profile.username} · {privateInfo?.email}
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] truncate">
+                  {profile.displayName} · @{profile.username}
+                  {privateInfo?.email ? ` · ${privateInfo.email}` : ''}
                 </p>
               </div>
             </div>
-            <ChevronRight className="w-4 h-4 text-slate-400" />
+            <ChevronRight className="w-4 h-4 text-[#9A9A92] shrink-0" />
           </Link>
 
           <Link
             to="/settings/privacy"
-            className="flex items-center justify-between p-5 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+            className="flex items-center justify-between p-5 hover:bg-[#EFEFEC]/60 dark:hover:bg-[#232320]/60 transition-colors"
           >
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-[#0D9488]/10 text-[#0D9488] dark:text-[#2DD4BF] flex items-center justify-center">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] flex items-center justify-center shrink-0">
                 <Shield className="w-5 h-5" />
               </div>
-              <div>
-                <p className="text-sm font-bold text-slate-900 dark:text-white">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
                   Privacy Settings
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
                   Online status, last seen, read receipts, and blocked users
                 </p>
               </div>
             </div>
-            <ChevronRight className="w-4 h-4 text-slate-400" />
+            <ChevronRight className="w-4 h-4 text-[#9A9A92] shrink-0" />
           </Link>
         </section>
 
         {/* Appearance */}
-        <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6">
-          <h2 className="font-display text-base font-bold text-slate-900 dark:text-white mb-4">
+        <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6">
+          <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0] mb-4">
             Appearance
           </h2>
           <div className="grid grid-cols-3 gap-3">
             {(
               [
-                { id: 'light', label: 'Light Mode', icon: Sun },
-                { id: 'dark', label: 'Dark Mode', icon: Moon },
-                { id: 'system', label: 'System Theme', icon: Monitor },
+                { id: 'light', label: 'Light', icon: Sun },
+                { id: 'dark', label: 'Dark', icon: Moon },
+                { id: 'system', label: 'System', icon: Monitor },
               ] as const
             ).map((opt) => {
               const Icon = opt.icon;
@@ -169,8 +175,8 @@ export default function SettingsPage() {
                   onClick={() => handleThemeSelect(opt.id)}
                   className={`flex flex-col items-center justify-center gap-2 p-4 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                     active
-                      ? 'border-[#1D4ED8] bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-blue-400'
-                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      ? 'border-[#E5482E] dark:border-[#F06047] bg-[#E5482E]/[0.08] text-[#E5482E] dark:text-[#F06047]'
+                      : 'border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
                   }`}
                 >
                   <Icon className="w-5 h-5" />
@@ -182,10 +188,10 @@ export default function SettingsPage() {
         </section>
 
         {/* Notifications */}
-        <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6 space-y-4">
-          <div className="flex items-center gap-2.5 mb-2">
-            <Bell className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+        <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 space-y-5">
+          <div className="flex items-center gap-2.5 pb-1">
+            <Bell className="w-4 h-4 text-[#E5482E] dark:text-[#F06047]" />
+            <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
               Notifications
             </h2>
           </div>
@@ -204,25 +210,25 @@ export default function SettingsPage() {
             {
               key: 'soundEnabled' as const,
               label: 'Notification Sound',
-              desc: 'Play subtle CHATLY chimes when messages or calls arrive',
+              desc: 'Play subtle Chatly chimes when messages or calls arrive',
             },
           ].map((row) => (
             <div key={row.key} className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-medium text-slate-900 dark:text-white">{row.label}</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">{row.desc}</p>
+                <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">{row.label}</p>
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">{row.desc}</p>
               </div>
               <button
                 type="button"
                 role="switch"
                 aria-checked={settings[row.key]}
                 onClick={() => persistSettings({ ...settings, [row.key]: !settings[row.key] })}
-                className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer ${
-                  settings[row.key] ? 'bg-[#1D4ED8]' : 'bg-slate-300 dark:bg-slate-700'
+                className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
+                  settings[row.key] ? 'bg-[#E5482E]' : 'bg-[#D5D5CE] dark:bg-[#32322D]'
                 }`}
               >
                 <span
-                  className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                  className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
                     settings[row.key] ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
@@ -230,12 +236,12 @@ export default function SettingsPage() {
             </div>
           ))}
 
-          <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-between gap-4 pt-4 border-t border-[#E4E4E0] dark:border-[#282825]">
             <div>
-              <p className="text-sm font-medium text-slate-900 dark:text-white">
+              <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
                 Push Notifications
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
                 Receive browser push notifications while away
               </p>
             </div>
@@ -244,12 +250,12 @@ export default function SettingsPage() {
               role="switch"
               aria-checked={settings.pushNotifications}
               onClick={handlePushToggle}
-              className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer ${
-                settings.pushNotifications ? 'bg-[#1D4ED8]' : 'bg-slate-300 dark:bg-slate-700'
+              className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
+                settings.pushNotifications ? 'bg-[#E5482E]' : 'bg-[#D5D5CE] dark:bg-[#32322D]'
               }`}
             >
               <span
-                className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
                   settings.pushNotifications ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
@@ -258,13 +264,13 @@ export default function SettingsPage() {
         </section>
 
         {/* Security & Sessions */}
-        <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] p-6 space-y-4">
-          <div className="flex items-center justify-between gap-4">
+        <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                Security & Active Sessions
+              <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                Security &amp; Active Sessions
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
                 Manage signed-in browsers and devices
               </p>
             </div>
@@ -280,7 +286,7 @@ export default function SettingsPage() {
                   setRevoking(false);
                 }
               }}
-              className="px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+              className="px-3.5 py-2 rounded-xl border border-rose-300/70 dark:border-rose-900/70 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               {revoking ? 'Revoking...' : 'Logout All Other Devices'}
             </button>
@@ -292,16 +298,16 @@ export default function SettingsPage() {
               return (
                 <div
                   key={sess.sessionId}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-[#F4F6FA] dark:bg-[#090D16]"
+                  className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B]"
                 >
-                  <div className="flex items-center gap-3">
-                    <Laptop className="w-4 h-4 text-slate-500" />
-                    <div>
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Laptop className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
                         {sess.deviceLabel}
                         {isCurrent ? ' (This device)' : ''}
                       </p>
-                      <p className="text-[11px] text-slate-500 tabular-nums">
+                      <p className="font-mono text-[11px] text-[#6E6E68] dark:text-[#9A9A92] tabular-nums">
                         {sess.revoked
                           ? 'Signed out'
                           : `Active ${formatConversationTime(sess.lastActiveAt)}`}
@@ -313,14 +319,14 @@ export default function SettingsPage() {
             })}
           </div>
 
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+          <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] flex justify-end">
             <button
               type="button"
               onClick={async () => {
                 await logoutCurrentUser();
                 navigate('/login', { replace: true });
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <LogOut className="w-4 h-4" />
               Logout

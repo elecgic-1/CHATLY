@@ -59,18 +59,18 @@ export function StatusNoteModal({ open, currentNote, onSave, onClose }: StatusNo
   return (
     <div
       onClick={() => !saving && onClose()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/65 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1525] shadow-xl overflow-hidden animate-chatly-in"
+        className="w-full max-w-md rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] shadow-2xl overflow-hidden animate-chatly-in"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E4E4E0] dark:border-[#282825]">
           <div className="flex items-center gap-2.5">
-            <MessageCircleHeart className="w-5 h-5 text-[#0D9488]" />
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+            <MessageCircleHeart className="w-5 h-5 text-[#E5482E] dark:text-[#F06047]" />
+            <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
               Share a 24h Note
             </h2>
           </div>
@@ -78,7 +78,7 @@ export function StatusNoteModal({ open, currentNote, onSave, onClose }: StatusNo
             type="button"
             onClick={onClose}
             aria-label="Close note dialog"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+            className="p-1.5 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -87,10 +87,10 @@ export function StatusNoteModal({ open, currentNote, onSave, onClose }: StatusNo
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              <label className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
                 What is on your mind?
               </label>
-              <span className="text-xs font-mono text-slate-400 tabular-nums">
+              <span className="text-xs font-mono text-[#9A9A92] tabular-nums">
                 {note.length}/60
               </span>
             </div>
@@ -101,7 +101,7 @@ export function StatusNoteModal({ open, currentNote, onSave, onClose }: StatusNo
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Share a quick thought for 24 hours..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]"
+              className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
             />
           </div>
 
@@ -111,7 +111,7 @@ export function StatusNoteModal({ open, currentNote, onSave, onClose }: StatusNo
                 key={preset}
                 type="button"
                 onClick={() => setNote(preset)}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:border-[#0D9488] hover:text-[#0D9488] transition-colors cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] text-xs text-[#6E6E68] dark:text-[#D5D4CE] hover:border-[#E5482E] hover:text-[#E5482E] dark:hover:border-[#F06047] dark:hover:text-[#F06047] transition-colors cursor-pointer"
               >
                 {preset}
               </button>
@@ -124,25 +124,25 @@ export function StatusNoteModal({ open, currentNote, onSave, onClose }: StatusNo
                 type="button"
                 disabled={saving}
                 onClick={handleClear}
-                className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
               >
                 Remove note
               </button>
             ) : (
-              <span className="text-xs text-slate-400">Visible in Active strip</span>
+              <span className="text-xs text-[#9A9A92]">Visible in Active strip</span>
             )}
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-4 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-sm font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer whitespace-nowrap shrink-0"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving || !note.trim()}
-                className="px-5 py-2 rounded-xl bg-[#0D9488] hover:bg-teal-700 text-white text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-5 py-2 rounded-xl bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-sm font-medium transition-opacity disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
               >
                 {saving ? 'Sharing...' : 'Share Note'}
               </button>

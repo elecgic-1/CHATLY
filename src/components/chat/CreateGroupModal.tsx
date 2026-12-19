@@ -98,19 +98,19 @@ export function CreateGroupModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/65 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0E1525] shadow-xl overflow-hidden animate-chatly-in"
+        className="w-full max-w-lg rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] shadow-2xl overflow-hidden animate-chatly-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E4E4E0] dark:border-[#282825]">
           <div className="flex items-center gap-2.5">
-            <Users className="w-5 h-5 text-[#0D9488] dark:text-[#2DD4BF]" />
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+            <Users className="w-5 h-5 text-[#E5482E] dark:text-[#F06047]" />
+            <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
               Create Group Chat
             </h2>
           </div>
@@ -118,7 +118,7 @@ export function CreateGroupModal({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+            className="p-1.5 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -126,7 +126,7 @@ export function CreateGroupModal({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+            <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
               Group Name
             </label>
             <input
@@ -136,38 +136,38 @@ export function CreateGroupModal({
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
               placeholder="Product Design Team"
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+              className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
             />
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              <label className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
                 Add Members
               </label>
-              <span className="text-xs text-slate-500 tabular-nums">
+              <span className="text-xs font-mono text-[#6E6E68] dark:text-[#9A9A92] tabular-nums">
                 {selectedUids.length} selected
               </span>
             </div>
             <div className="relative mb-2">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#9A9A92] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={queryText}
                 onChange={(e) => setQueryText(e.target.value)}
                 placeholder="Search users to add..."
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6FA] dark:bg-[#090D16] pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+                className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-9 pr-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
               />
             </div>
 
-            <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="max-h-56 overflow-y-auto rounded-xl border border-[#E4E4E0] dark:border-[#282825] divide-y divide-[#E4E4E0] dark:divide-[#282825]">
               {loadingUsers ? (
-                <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-500">
+                <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   Loading users...
                 </div>
               ) : directory.length === 0 ? (
-                <div className="py-8 text-center text-xs text-slate-500">No users found.</div>
+                <div className="py-8 text-center text-xs text-[#9A9A92]">No users found.</div>
               ) : (
                 directory.map((user) => {
                   const selected = selectedUids.includes(user.uid);
@@ -176,7 +176,7 @@ export function CreateGroupModal({
                       key={user.uid}
                       type="button"
                       onClick={() => toggleMember(user.uid)}
-                      className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
+                      className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <Avatar
@@ -186,17 +186,19 @@ export function CreateGroupModal({
                           hasNote={isStatusNoteActive(user)}
                         />
                         <div className="min-w-0">
-                          <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                          <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
                             {user.displayName}
                           </p>
-                          <p className="text-xs text-slate-500 truncate">@{user.username}</p>
+                          <p className="text-xs font-mono text-[#6E6E68] dark:text-[#9A9A92] truncate">
+                            @{user.username}
+                          </p>
                         </div>
                       </div>
                       <span
                         className={`w-5 h-5 rounded-md flex items-center justify-center border transition-colors ${
                           selected
-                            ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
-                            : 'border-slate-300 dark:border-slate-600'
+                            ? 'bg-[#E5482E] border-[#E5482E] dark:bg-[#F06047] dark:border-[#F06047] text-white'
+                            : 'border-[#C8C8C0] dark:border-[#44443E]'
                         }`}
                       >
                         {selected && <Check className="w-3.5 h-3.5" />}
@@ -208,18 +210,18 @@ export function CreateGroupModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-2">
+          <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 cursor-pointer"
+              className="px-4 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-sm font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={creating || !groupName.trim() || selectedUids.length === 0}
-              className="px-5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+              className="px-5 py-2 rounded-xl bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-sm font-medium transition-opacity disabled:opacity-50 cursor-pointer"
             >
               {creating ? 'Creating...' : 'Create Group'}
             </button>

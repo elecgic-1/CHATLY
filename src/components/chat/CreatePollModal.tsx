@@ -54,18 +54,18 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
   return (
     <div
       onClick={() => !submitting && onClose()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/65 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1525] shadow-xl overflow-hidden animate-chatly-in"
+        className="w-full max-w-md rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] shadow-2xl overflow-hidden animate-chatly-in"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E4E4E0] dark:border-[#282825]">
           <div className="flex items-center gap-2.5">
-            <BarChart3 className="w-5 h-5 text-[#1D4ED8] dark:text-blue-400" />
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+            <BarChart3 className="w-5 h-5 text-[#E5482E] dark:text-[#F06047]" />
+            <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
               Create Live Poll
             </h2>
           </div>
@@ -73,7 +73,7 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
             type="button"
             onClick={onClose}
             aria-label="Close poll dialog"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+            className="p-1.5 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -81,7 +81,7 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+            <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
               Question
             </label>
             <input
@@ -91,16 +91,16 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Where should we meet tonight?"
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+              className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
             />
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              <label className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
                 Options
               </label>
-              <span className="text-xs text-slate-400 tabular-nums">{options.length}/6</span>
+              <span className="text-xs font-mono text-[#9A9A92] tabular-nums">{options.length}/6</span>
             </div>
 
             {options.map((opt, idx) => (
@@ -113,14 +113,14 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
                     setOptions((prev) => prev.map((item, i) => (i === idx ? e.target.value : item)))
                   }
                   placeholder={`Option ${idx + 1}`}
-                  className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+                  className="flex-1 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
                 />
                 {options.length > 2 && (
                   <button
                     type="button"
                     onClick={() => setOptions((prev) => prev.filter((_, i) => i !== idx))}
                     aria-label="Remove option"
-                    className="p-2 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                    className="p-2 rounded-xl text-[#9A9A92] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -132,7 +132,7 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
               <button
                 type="button"
                 onClick={() => setOptions((prev) => [...prev, ''])}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline pt-1 cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E5482E] dark:text-[#F06047] hover:underline pt-1 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add option
@@ -141,29 +141,29 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
           </div>
 
           <label className="flex items-center justify-between gap-3 pt-1 cursor-pointer">
-            <span className="text-sm text-slate-700 dark:text-slate-300">
+            <span className="text-sm text-[#6E6E68] dark:text-[#D5D4CE]">
               Allow multiple choices
             </span>
             <input
               type="checkbox"
               checked={allowMultiple}
               onChange={(e) => setAllowMultiple(e.target.checked)}
-              className="w-4 h-4 accent-[#1D4ED8] rounded"
+              className="w-4 h-4 accent-[#E5482E] rounded"
             />
           </label>
 
-          <div className="flex items-center justify-end gap-3 pt-2">
+          <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-sm font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer whitespace-nowrap shrink-0"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={!canSubmit}
-              className="px-5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-blue-700 text-white text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-5 py-2 rounded-xl bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-sm font-medium transition-opacity disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
             >
               {submitting ? 'Sending...' : 'Send Poll'}
             </button>

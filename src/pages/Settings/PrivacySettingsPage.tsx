@@ -2,12 +2,14 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Shield, Ban } from 'lucide-react';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { useToast } from '../../contexts/ToastContext';
 import { unblockUser, updateUserProfile } from '../../services/users/userService';
 import type { PrivacyScope } from '../../types/chatly';
 
 export default function PrivacySettingsPage() {
   const { profile, blockedUsers } = useAuth();
+  const { t } = useLanguage();
   const { showToast } = useToast();
 
   if (!profile) return null;
@@ -27,9 +29,9 @@ export default function PrivacySettingsPage() {
         currentUsername: profile.username,
         ...patch,
       });
-      showToast('Privacy setting updated', 'success');
+      showToast(t('privacy.saved'), 'success');
     } catch (err: unknown) {
-      showToast('Could not save privacy setting', 'error', (err as Error).message);
+      showToast(t('privacy.saveFailed'), 'error', (err as Error).message);
     }
   };
 
@@ -42,7 +44,7 @@ export default function PrivacySettingsPage() {
             className="inline-flex items-center gap-2 text-sm font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back to Settings
+            {t('settings.backToSettings')}
           </Link>
           <ChatlyLogo size="sm" />
         </div>
@@ -52,7 +54,7 @@ export default function PrivacySettingsPage() {
         <div className="flex items-center gap-2.5 pb-2 border-b border-[#E4E4E0] dark:border-[#282825]">
           <Shield className="w-6 h-6 text-[#2563EB] dark:text-[#60A5FA]" />
           <h1 className="font-display text-3xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
-            Privacy Settings
+            {t('privacy.title')}
           </h1>
         </div>
 
@@ -60,10 +62,10 @@ export default function PrivacySettingsPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                Online Status
+                {t('privacy.onlineStatus')}
               </p>
               <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                Choose who can see when you are actively online
+                {t('privacy.onlineStatusDesc')}
               </p>
             </div>
             <select
@@ -73,17 +75,19 @@ export default function PrivacySettingsPage() {
               }
               className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
             >
-              <option value="everyone">Everyone</option>
-              <option value="contacts">Contacts</option>
-              <option value="nobody">Nobody</option>
+              <option value="everyone">{t('privacy.everyone')}</option>
+              <option value="contacts">{t('privacy.contacts')}</option>
+              <option value="nobody">{t('privacy.nobody')}</option>
             </select>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-[#E4E4E0] dark:border-[#282825]">
             <div>
-              <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">Last Seen</p>
+              <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                {t('privacy.lastSeen')}
+              </p>
               <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                Control visibility of your last active timestamp
+                {t('privacy.lastSeenDesc')}
               </p>
             </div>
             <select
@@ -93,19 +97,19 @@ export default function PrivacySettingsPage() {
               }
               className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
             >
-              <option value="everyone">Everyone</option>
-              <option value="contacts">Contacts</option>
-              <option value="nobody">Nobody</option>
+              <option value="everyone">{t('privacy.everyone')}</option>
+              <option value="contacts">{t('privacy.contacts')}</option>
+              <option value="nobody">{t('privacy.nobody')}</option>
             </select>
           </div>
 
           <div className="flex items-center justify-between gap-4 pt-4 border-t border-[#E4E4E0] dark:border-[#282825]">
             <div>
               <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                Read Receipts
+                {t('privacy.readReceipts')}
               </p>
               <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                Let others see when you have read their messages
+                {t('privacy.readReceiptsDesc')}
               </p>
             </div>
             <button
@@ -131,13 +135,13 @@ export default function PrivacySettingsPage() {
           <div className="flex items-center gap-2 mb-4">
             <Ban className="w-4 h-4 text-rose-500" />
             <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
-              Blocked Users ({blockedUsers.length})
+              {t('privacy.blockedUsers')} ({blockedUsers.length})
             </h2>
           </div>
 
           {blockedUsers.length === 0 ? (
             <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-              You have not blocked any users.
+              {t('privacy.noBlocked')}
             </p>
           ) : (
             <div className="divide-y divide-[#E4E4E0] dark:divide-[#282825]">
@@ -145,7 +149,7 @@ export default function PrivacySettingsPage() {
                 <div key={b.targetUid} className="py-3 flex items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                      {b.displayName || 'User'}
+                      {b.displayName || t('privacy.userFallback')}
                     </p>
                     <p className="font-mono text-xs text-[#6E6E68] dark:text-[#9A9A92]">
                       @{b.username || b.targetUid}
@@ -155,11 +159,11 @@ export default function PrivacySettingsPage() {
                     type="button"
                     onClick={async () => {
                       await unblockUser(profile.uid, b.targetUid);
-                      showToast('User unblocked', 'info');
+                      showToast(t('chat.userUnblocked'), 'info');
                     }}
                     className="px-3.5 py-1.5 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                   >
-                    Unblock
+                    {t('chat.unblock')}
                   </button>
                 </div>
               ))}

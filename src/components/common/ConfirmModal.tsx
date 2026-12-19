@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 interface ConfirmModalProps {
   open: boolean;
@@ -18,13 +19,14 @@ export function ConfirmModal({
   open,
   title,
   description,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   danger = false,
   loading = false,
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
+  const { t } = useLanguage();
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -57,7 +59,7 @@ export function ConfirmModal({
             type="button"
             onClick={onCancel}
             disabled={loading}
-            aria-label="Close dialog"
+            aria-label={t('confirm.closeDialog')}
             className="p-1.5 rounded-lg text-[#85847E] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#282825] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -73,7 +75,7 @@ export function ConfirmModal({
             disabled={loading}
             className="px-4 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#282825] text-sm font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#282825] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {cancelLabel}
+            {cancelLabel || t('common.cancel')}
           </button>
           <button
             type="button"
@@ -85,7 +87,7 @@ export function ConfirmModal({
                 : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
             }`}
           >
-            {loading ? 'Processing...' : confirmLabel}
+            {loading ? t('common.processing') : confirmLabel || t('common.confirm')}
           </button>
         </div>
       </div>

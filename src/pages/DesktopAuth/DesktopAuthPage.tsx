@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2, Laptop, Loader2, ShieldCheck } from 'lucide-
 import { auth, firebaseConfig, googleProvider } from '../../services/firebase/config';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { GoogleButton } from '../../components/auth/GoogleButton';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 function parseValidCallbackParams(searchParams: URLSearchParams): {
   port: number;
@@ -50,6 +51,7 @@ function submitTokensToDesktopApp(params: {
 }
 
 export default function DesktopAuthPage() {
+  const { t } = useLanguage();
   const [searchParams] = useSearchParams();
   const callbackParams = useMemo(() => parseValidCallbackParams(searchParams), [searchParams]);
 
@@ -68,7 +70,7 @@ export default function DesktopAuthPage() {
       const accessToken = credential?.accessToken || undefined;
 
       if (!idToken && !accessToken) {
-        throw new Error('Google did not return a sign-in token. Please try again.');
+        throw new Error(t('auth.desktopNoToken'));
       }
 
       setHandedOff(true);
@@ -83,14 +85,17 @@ export default function DesktopAuthPage() {
       if (fbErr.code === 'auth/unauthorized-domain') {
         const host = window.location.hostname;
         setError(
-          `Domain "${host}" is not authorized in Firebase Authentication (${firebaseConfig.projectId || 'project'}).`
+          t('auth.desktopUnauthorized', {
+            host,
+            project: firebaseConfig.projectId || 'project',
+          })
         );
       } else if (fbErr.code === 'auth/popup-blocked') {
-        setError('Your browser blocked the Google sign-in popup. Please allow popups and try again.');
+        setError(t('auth.desktopPopupBlocked'));
       } else if (fbErr.code === 'auth/popup-closed-by-user') {
-        setError('Sign-in window was closed before completing.');
+        setError(t('auth.desktopPopupClosed'));
       } else {
-        setError(fbErr.message || 'Could not sign in with Google.');
+        setError(fbErr.message || t('auth.desktopCouldNotSignIn'));
       }
       setLoading(false);
     }
@@ -103,7 +108,7 @@ export default function DesktopAuthPage() {
           <ChatlyLogo size="sm" />
           <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6E6E68] dark:text-[#9A9A92]">
             <Laptop className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
-            Desktop Sign-In
+            {t('auth.desktopSignIn')}
           </span>
         </div>
 
@@ -112,10 +117,9 @@ export default function DesktopAuthPage() {
             <div className="flex items-start gap-2.5 rounded-xl border border-[#DC2626]/30 bg-[#DC2626]/8 p-3.5 text-sm text-[#B91C1C] dark:text-rose-300">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
-                <p className="font-semibold">Invalid or expired sign-in link</p>
+                <p className="font-semibold">{t('auth.desktopInvalidTitle')}</p>
                 <p className="text-xs mt-1 opacity-90">
-                  Please click Continue with Google inside the Chatly desktop app to start a new
-                  sign-in session.
+                  {t('auth.desktopInvalidDesc')}
                 </p>
               </div>
             </div>
@@ -127,26 +131,25 @@ export default function DesktopAuthPage() {
             </div>
             <div>
               <h1 className="font-display text-xl font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                Completing sign-in
+                {t('auth.completingSignIn')}
               </h1>
               <p className="text-sm text-[#575652] dark:text-[#B4B3AC] mt-1.5">
-                Sending your Google sign-in securely to the Chatly desktop app...
+                {t('auth.completingDesc')}
               </p>
             </div>
             <div className="inline-flex items-center gap-2 text-xs font-medium text-[#2563EB] dark:text-[#60A5FA]">
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Redirecting to Chatly</span>
+              <span>{t('auth.redirecting')}</span>
             </div>
           </div>
         ) : (
           <div className="space-y-5">
             <div>
               <h1 className="font-display text-2xl font-bold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
-                Sign in to Chatly Desktop
+                {t('auth.desktopTitle')}
               </h1>
               <p className="text-sm text-[#575652] dark:text-[#B4B3AC] mt-1.5 leading-relaxed">
-                Continue with Google here in your browser, and we&apos;ll send your session right
-                back to the Chatly desktop app.
+                {t('auth.desktopSubtitle')}
               </p>
             </div>
 
@@ -160,13 +163,13 @@ export default function DesktopAuthPage() {
             <GoogleButton
               onClick={handleContinueWithGoogle}
               loading={loading}
-              label="Continue with Google"
-              loadingLabel="Signing in..."
+              label={t('auth.continueGoogle')}
+              loadingLabel={t('auth.signingIn')}
             />
 
             <div className="flex items-center gap-2 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
               <ShieldCheck className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0" />
-              <span>Protected one-time local handoff back to your Chatly app.</span>
+              <span>{t('auth.desktopProtected')}</span>
             </div>
           </div>
         )}

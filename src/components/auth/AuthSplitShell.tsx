@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { ChatlyLogo } from '../common/ChatlyLogo';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 interface AuthSplitShellProps {
   backTo?: string;
@@ -14,13 +15,15 @@ interface AuthSplitShellProps {
 
 export function AuthSplitShell({
   backTo = '/',
-  backLabel = 'Home',
+  backLabel,
   kicker,
   headline,
   caption,
   children,
 }: AuthSplitShellProps) {
+  const { language, setLanguage, t } = useLanguage();
   const [imgFailed, setImgFailed] = useState(false);
+  const resolvedBackLabel = backLabel ?? t('auth.home');
 
   return (
     <div className="min-h-dvh bg-[#F7F7F5] dark:bg-[#111110] flex">
@@ -29,7 +32,7 @@ export function AuthSplitShell({
         {!imgFailed && (
           <img
             src="/src/assets/images/auth_chatly_atelier_1797639880316.jpg"
-            alt="Minimalist creative studio bathed in warm daylight"
+            alt="Chatly studio"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className="absolute inset-0 w-full h-full object-cover opacity-80"
@@ -48,13 +51,23 @@ export function AuthSplitShell({
               </span>
             </span>
           </Link>
-          <Link
-            to={backTo}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-white/80 hover:text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            {backLabel}
-          </Link>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setLanguage(language === 'en' ? 'vi' : 'en')}
+              aria-label={t('lang.label')}
+              className="px-2 py-1 rounded-lg border border-white/20 text-[11px] font-mono font-semibold text-white/85 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              {language === 'en' ? 'VI' : 'EN'}
+            </button>
+            <Link
+              to={backTo}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-white/80 hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              {resolvedBackLabel}
+            </Link>
+          </div>
         </div>
 
         <div className="relative z-10 max-w-md">
@@ -73,7 +86,7 @@ export function AuthSplitShell({
         <div className="relative z-10 flex items-center gap-3 text-xs text-white/55 font-mono">
           <span>chatly</span>
           <span aria-hidden="true">·</span>
-          <span>direct, group, voice & video</span>
+          <span>{t('auth.shellMeta')}</span>
         </div>
       </aside>
 
@@ -86,9 +99,19 @@ export function AuthSplitShell({
               className="inline-flex items-center gap-1.5 text-sm font-medium text-[#575652] dark:text-[#B4B3AC] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
-              {backLabel}
+              {resolvedBackLabel}
             </Link>
-            <ChatlyLogo size="sm" />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setLanguage(language === 'en' ? 'vi' : 'en')}
+                aria-label={t('lang.label')}
+                className="px-2 py-1 rounded-lg border border-[#E4E4E0] dark:border-[#282825] text-[11px] font-mono font-semibold text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#222220] transition-colors cursor-pointer"
+              >
+                {language === 'en' ? 'VI' : 'EN'}
+              </button>
+              <ChatlyLogo size="sm" />
+            </div>
           </div>
 
           {children}

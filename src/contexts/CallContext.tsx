@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { CallModal } from '../components/chat/CallModal';
 import { useAuth } from './AuthContext';
+import { useLanguage } from './LanguageContext';
 import { sendCallLogMessage } from '../services/messages/messageService';
 import { triggerDesktopAlert } from '../services/notifications/notificationService';
 import type { CallSession, CallType } from '../types/chatly';
@@ -26,6 +27,7 @@ const CallContext = createContext<CallContextValue>({
 
 export function CallProvider({ children }: { children: React.ReactNode }) {
   const { profile, privateInfo, incomingCall } = useAuth();
+  const { t } = useLanguage();
   const [outgoingCallTarget, setOutgoingCallTarget] = useState<OutgoingCallTarget | null>(null);
   const [latchedIncomingCall, setLatchedIncomingCall] = useState<CallSession | null>(null);
   const [dismissedCallId, setDismissedCallId] = useState<string | null>(null);
@@ -54,10 +56,12 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
       if (!notifiedCallIdsRef.current.has(incomingCall.id)) {
         notifiedCallIdsRef.current.add(incomingCall.id);
-        const callerName = incomingCall.callerName || 'Someone';
+        const callerName = incomingCall.callerName || t('chat.someone');
         const isVideo = incomingCall.callType === 'video';
-        const title = isVideo ? 'Incoming video call' : 'Incoming voice call';
-        const body = `${callerName} is calling you (${isVideo ? 'Video' : 'Voice'})`;
+        const title = isVideo ? t('call.incomingVideo') : t('call.incomingVoice');
+        const body = isVideo
+          ? t('call.notifVideoBody', { name: callerName })
+          : t('call.notifVoiceBody', { name: callerName });
 
         // Always notify immediately for incoming calls on desktop/browser, even if the app window is open
         triggerDesktopAlert(title, body, {

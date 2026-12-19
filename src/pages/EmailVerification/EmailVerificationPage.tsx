@@ -4,6 +4,7 @@ import { AlertCircle, MailCheck } from 'lucide-react';
 import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import {
   requestRegistrationOtp,
   verifyEmailOtpAndCompleteSignup,
@@ -13,6 +14,7 @@ export default function EmailVerificationPage() {
   const navigate = useNavigate();
   const { pendingRegistration, setPendingRegistration } = useAuth();
   const { showToast } = useToast();
+  const { t } = useLanguage();
 
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [countdown, setCountdown] = useState<number>(120);
@@ -54,10 +56,10 @@ export default function EmailVerificationPage() {
         username: pendingRegistration.username,
       });
       setPendingRegistration(null);
-      showToast('Welcome to CHATLY!', 'success', 'Your email has been verified.');
+      showToast(t('auth.welcomeNewToast'), 'success', t('auth.veVerifiedDesc'));
       navigate('/chat', { replace: true });
     } catch (err: unknown) {
-      setError((err as Error).message || 'Verification failed. Please check your code.');
+      setError((err as Error).message || t('auth.veFailed'));
       setVerifying(false);
     }
   };
@@ -138,13 +140,13 @@ export default function EmailVerificationPage() {
       setDigits(['', '', '', '', '', '']);
       setCountdown(res.cooldownSeconds || 120);
       inputRefs.current[0]?.focus();
-      showToast('New code sent', 'info', 'Previous verification codes are now invalid.');
+      showToast(t('auth.veNewCodeToast'), 'info', t('auth.veNewCodeDesc'));
     } catch (err: unknown) {
       const customErr = err as Error & { retryAfterSeconds?: number };
       if (customErr.retryAfterSeconds) {
         setCountdown(customErr.retryAfterSeconds);
       }
-      setError(customErr.message || 'Unable to resend verification code.');
+      setError(customErr.message || t('auth.veResendFailed'));
     } finally {
       setResending(false);
     }
@@ -153,10 +155,10 @@ export default function EmailVerificationPage() {
   return (
     <AuthSplitShell
       backTo="/register"
-      backLabel="Back"
-      kicker="Security check"
-      headline="Confirm your email address."
-      caption="We use a short-lived 6-digit code to keep every account verified and spam-free."
+      backLabel={t('common.back')}
+      kicker={t('auth.veKicker')}
+      headline={t('auth.veHeadline')}
+      caption={t('auth.veCaption')}
     >
       <div className="space-y-6 text-center">
         <div className="w-12 h-12 rounded-2xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center mx-auto">
@@ -165,16 +167,16 @@ export default function EmailVerificationPage() {
 
         <div>
           <h1 className="font-display text-3xl font-bold tracking-tight text-[#141413] dark:text-[#F5F4F0] mb-2">
-            Verify email
+            {t('auth.veTitle')}
           </h1>
           <p className="text-sm text-[#575652] dark:text-[#B4B3AC]">
-            Enter the 6-digit code sent to
+            {t('auth.veSubtitle')}
           </p>
           <p className="font-mono text-sm font-semibold text-[#141413] dark:text-[#F5F4F0] mt-1">
             {pendingRegistration.maskedEmail}
           </p>
           <p className="text-xs text-[#575652] dark:text-[#B4B3AC] mt-3">
-            Didn&apos;t see it? Check your <span className="font-semibold text-[#141413] dark:text-[#F5F4F0]">Spam</span> or <span className="font-semibold text-[#141413] dark:text-[#F5F4F0]">Junk</span> folder.
+            {t('auth.veSpamHint')}
           </p>
         </div>
 
@@ -203,7 +205,7 @@ export default function EmailVerificationPage() {
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={6}
-                aria-label={`Verification digit ${index + 1}`}
+                aria-label={t('auth.veDigitAria', { n: index + 1 })}
                 value={digit}
                 onChange={(e) => handleDigitChange(index, e.target.value)}
                 onKeyDown={(e) => handleKeyDown(index, e)}
@@ -219,12 +221,12 @@ export default function EmailVerificationPage() {
             disabled={verifying || digits.join('').length !== 6}
             className="w-full py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
           >
-            {verifying ? 'Verifying...' : 'Verify Code'}
+            {verifying ? t('auth.veVerifying') : t('auth.veVerifyBtn')}
           </button>
         </form>
 
         <div className="pt-5 border-t border-[#E4E4E0] dark:border-[#282825] flex items-center justify-between text-xs">
-          <span className="text-[#85847E]">Expires in 15 minutes</span>
+          <span className="text-[#85847E]">{t('auth.veExpires')}</span>
           <button
             type="button"
             onClick={handleResend}
@@ -232,10 +234,10 @@ export default function EmailVerificationPage() {
             className="font-semibold text-[#2563EB] dark:text-[#60A5FA] disabled:text-[#85847E] tabular-nums cursor-pointer disabled:cursor-not-allowed"
           >
             {resending
-              ? 'Sending...'
+              ? t('auth.veSending')
               : countdown > 0
-                ? `Resend (${formattedCountdown})`
-                : 'Resend Code'}
+                ? t('auth.veResendIn', { time: formattedCountdown })
+                : t('auth.veResendBtn')}
           </button>
         </div>
       </div>

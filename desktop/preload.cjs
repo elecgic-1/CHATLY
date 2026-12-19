@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
   isDesktop: true,
   platform: process.platform,
   getAppUrl: () => ipcRenderer.invoke('chatly:get-app-url'),
+  getAppVersion: () => ipcRenderer.invoke('chatly:get-app-version'),
+  openExternal: (url) => ipcRenderer.invoke('chatly:open-external', url),
   retryConnection: () => ipcRenderer.invoke('chatly:retry-connection'),
   reload: () => ipcRenderer.invoke('chatly:reload'),
   focusWindow: () => ipcRenderer.send('chatly:focus-window'),
@@ -15,6 +17,13 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
   resetZoom: () => ipcRenderer.invoke('chatly:reset-zoom'),
   getAutoStart: () => ipcRenderer.invoke('chatly:get-auto-start'),
   setAutoStart: (enabled) => ipcRenderer.invoke('chatly:set-auto-start', enabled),
+  getLanguage: () => ipcRenderer.invoke('chatly:get-language'),
+  setLanguage: (lang) => ipcRenderer.invoke('chatly:set-language', lang),
+  onLanguageChanged: (callback) => {
+    const handler = (_event, lang) => callback(lang);
+    ipcRenderer.on('chatly:language-changed', handler);
+    return () => ipcRenderer.removeListener('chatly:language-changed', handler);
+  },
   startGoogleAuth: () => ipcRenderer.invoke('chatly:start-google-auth'),
   cancelGoogleAuth: () => ipcRenderer.invoke('chatly:cancel-google-auth'),
   onGoogleAuthResult: (callback) => {

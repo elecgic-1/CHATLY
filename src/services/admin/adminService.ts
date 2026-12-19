@@ -8,6 +8,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -21,8 +22,13 @@ import type {
   AdminAppConfig,
   AdminAuditLog,
   BannedUserRecord,
+  ChatMessage,
   Conversation,
+  ConversationMember,
+  DeviceSessionRecord,
+  KickedUserRecord,
   UploadedFileRecord,
+  UserPrivateInfo,
   UserPublicProfile,
 } from '../../types/chatly';
 
@@ -56,36 +62,54 @@ export function isBanActive(record?: BannedUserRecord | null): boolean {
   return true;
 }
 
+function isViLocale(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem('chatly_language') === 'vi';
+  } catch {
+    return false;
+  }
+}
+
 export function formatBanSecondsLabel(seconds: number): string {
+  const isVi = isViLocale();
   const safe = Math.max(0, Math.round(seconds));
-  if (safe === 0) return 'PERM';
+  if (safe === 0) return isVi ? 'VĨNH VIỄN' : 'PERM';
   if (safe < 60) return `${safe}s`;
   if (safe < 3600) {
     const m = Math.floor(safe / 60);
     const s = safe % 60;
-    return s > 0 ? `${m}m ${s}s` : `${m}m`;
+    return isVi
+      ? s > 0 ? `${m}p ${s}s` : `${m}p`
+      : s > 0 ? `${m}m ${s}s` : `${m}m`;
   }
   if (safe < 86400) {
     const h = Math.floor(safe / 3600);
     const m = Math.floor((safe % 3600) / 60);
     const s = safe % 60;
-    if (s > 0 && h < 2) return `${h}h ${m}m ${s}s`;
-    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    if (s > 0 && h < 2) return isVi ? `${h}g ${m}p ${s}s` : `${h}h ${m}m ${s}s`;
+    return isVi
+      ? m > 0 ? `${h}g ${m}p` : `${h}g`
+      : m > 0 ? `${h}h ${m}m` : `${h}h`;
   }
   const d = Math.floor(safe / 86400);
   const h = Math.floor((safe % 86400) / 3600);
-  return h > 0 ? `${d}d ${h}h` : `${d}d`;
+  return isVi
+    ? h > 0 ? `${d}n ${h}g` : `${d}n`
+    : h > 0 ? `${d}d ${h}h` : `${d}d`;
 }
 
 export function formatBanDurationRemaining(record?: BannedUserRecord | null): string {
   if (!record) return '';
+  const isVi = isViLocale();
   if (!record.expiresAt || typeof record.expiresAt.toMillis !== 'function') {
-    return 'PERM';
+    return isVi ? 'VĨNH VIỄN' : 'PERM';
   }
   const diffMs = record.expiresAt.toMillis() - Date.now();
-  if (diffMs <= 0) return 'Expired';
+  if (diffMs <= 0) return isVi ? 'Đã hết hạn' : 'Expired';
   const totalSeconds = Math.ceil(diffMs / 1000);
-  return `${formatBanSecondsLabel(totalSeconds)} left`;
+  return isVi
+    ? `Còn ${formatBanSecondsLabel(totalSeconds)}`
+    : `${formatBanSecondsLabel(totalSeconds)} left`;
 }
 
 export async function getBannedRecord(uid: string): Promise<BannedUserRecord | null> {
@@ -197,12 +221,77 @@ export async function fetchCallsCountAdmin(): Promise<number> {
   }
 }
 
+export type SaveAdminConfigInput = {
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  minDesktopVersion: string;
+  desktopDownloadUrl: string;
+  latestDesktopVersion?: string;
+  updateTitle?: string;
+  updateNotes?: string;
+};
+
+export function compareSemverVersions(a: string, b: string): number {
+  const clean = (v: string) =>
+    v
+      .trim()
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .map((part) => {
+        const n = Number.parseInt(part, 10);
+        return Number.isFinite(n) && n >= 0 ? n : 0;
+      });
+  const pa = clean(a);
+  const pb = clean(b);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const na = pa[i] ?? 0;
+    const nb = pb[i] ?? 0;
+    if (na > nb) return 1;
+    if (na < nb) return -1;
+  }
+  return 0;
+}
+
+export function subscribePublicAppConfig(
+  callback: (config: AdminAppConfig | null) => void
+): () => void {
+  return onSnapshot(
+    doc(db, 'adminConfig', 'app'),
+    (snap) => {
+      if (!snap.exists()) {
+        callback(null);
+        return;
+      }
+      callback({
+        maintenanceMode: false,
+        maintenanceMessage: '',
+        minDesktopVersion: '1.0.0',
+        desktopDownloadUrl: '',
+        latestDesktopVersion: '',
+        updateTitle: '',
+        updateNotes: '',
+        updatedBy: '',
+        updatedAt: null,
+        ...(snap.data() as Partial<AdminAppConfig>),
+      });
+    },
+    () => {
+      callback(null);
+    }
+  );
+}
+
 export async function fetchAdminConfig(): Promise<AdminAppConfig> {
   const fallback: AdminAppConfig = {
     maintenanceMode: false,
     maintenanceMessage: '',
     minDesktopVersion: '1.0.0',
     desktopDownloadUrl: '',
+    latestDesktopVersion: '',
+    updateTitle: '',
+    updateNotes: '',
     updatedBy: '',
     updatedAt: null,
   };
@@ -230,21 +319,24 @@ export async function fetchPublicDesktopDownloadUrl(): Promise<string> {
 
 export async function saveAdminConfig(
   actorUid: string,
-  config: Pick<
-    AdminAppConfig,
-    'maintenanceMode' | 'maintenanceMessage' | 'minDesktopVersion' | 'desktopDownloadUrl'
-  >
+  config: SaveAdminConfigInput
 ): Promise<void> {
   const cleanUrl = config.desktopDownloadUrl.trim();
   if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
     throw new Error('Download URL must start with http:// or https://');
   }
+  const cleanLatestVersion = (config.latestDesktopVersion ?? '').trim().replace(/^v/i, '').slice(0, 32);
+  const cleanUpdateTitle = (config.updateTitle ?? '').trim().slice(0, 120);
+  const cleanUpdateNotes = (config.updateNotes ?? '').trim().slice(0, 1000);
   try {
     await setDoc(doc(db, 'adminConfig', 'app'), {
       maintenanceMode: Boolean(config.maintenanceMode),
       maintenanceMessage: config.maintenanceMessage.trim().slice(0, 300),
       minDesktopVersion: (config.minDesktopVersion.trim() || '1.0.0').slice(0, 32),
       desktopDownloadUrl: cleanUrl.slice(0, 500),
+      latestDesktopVersion: cleanLatestVersion,
+      updateTitle: cleanUpdateTitle,
+      updateNotes: cleanUpdateNotes,
       updatedBy: actorUid,
       updatedAt: serverTimestamp(),
     });
@@ -253,7 +345,7 @@ export async function saveAdminConfig(
       action: 'update_config',
       targetId: 'app',
       targetLabel: 'System Config',
-      details: `maintenance=${config.maintenanceMode}, desktopMin=${config.minDesktopVersion || '1.0.0'}`,
+      details: `maintenance=${config.maintenanceMode}, desktopMin=${config.minDesktopVersion || '1.0.0'}, latest=${cleanLatestVersion || 'none'}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'adminConfig/app');
@@ -325,6 +417,146 @@ export async function cleanupExpiredBansAdmin(records: BannedUserRecord[]): Prom
   await Promise.allSettled(
     expired.map((r) => deleteDoc(doc(db, 'bannedUsers', r.uid)))
   );
+}
+
+export async function kickUserAdmin(
+  actorUid: string,
+  target: UserPublicProfile,
+  reason?: string
+): Promise<number> {
+  const trimmedReason = (reason ?? '').trim().slice(0, 300);
+  let revokedCount = 0;
+  try {
+    // 1. Mark all active device sessions as revoked (triggers immediate sign-out on clients).
+    const sessionsSnap = await getDocs(collection(db, 'users', target.uid, 'sessions'));
+    if (!sessionsSnap.empty) {
+      const batch = writeBatch(db);
+      sessionsSnap.docs.forEach((d) => {
+        if (!d.data()?.revoked) {
+          batch.update(d.ref, { revoked: true });
+          revokedCount += 1;
+        }
+      });
+      if (revokedCount > 0) {
+        await batch.commit();
+      }
+    }
+
+    // 2. Write kickedUsers marker so even clients without a registered session sign out immediately.
+    const kickPayload: Record<string, unknown> = {
+      uid: target.uid,
+      username: target.username.slice(0, 24),
+      displayName: target.displayName.slice(0, 60),
+      kickedBy: actorUid,
+      kickedAt: serverTimestamp(),
+    };
+    if (trimmedReason) kickPayload.reason = trimmedReason;
+    await setDoc(doc(db, 'kickedUsers', target.uid), kickPayload);
+
+    await logAdminAction({
+      actorUid,
+      action: 'kick_user',
+      targetId: target.uid,
+      targetLabel: `@${target.username}`,
+      details: trimmedReason
+        ? `Kicked (${revokedCount} sessions revoked): ${trimmedReason}`
+        : `Kicked (${revokedCount} sessions revoked)`,
+    });
+    return revokedCount;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `kickedUsers/${target.uid}`);
+  }
+}
+
+export function subscribeOwnBan(
+  uid: string,
+  callback: (record: BannedUserRecord | null) => void
+): () => void {
+  return onSnapshot(
+    doc(db, 'bannedUsers', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        callback(null);
+        return;
+      }
+      const data = snap.data() as BannedUserRecord;
+      callback(isBanActive(data) ? data : null);
+    },
+    () => {}
+  );
+}
+
+export function subscribeOwnKick(
+  uid: string,
+  callback: (record: KickedUserRecord | null) => void
+): () => void {
+  return onSnapshot(
+    doc(db, 'kickedUsers', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        callback(null);
+        return;
+      }
+      callback(snap.data() as KickedUserRecord);
+    },
+    () => {}
+  );
+}
+
+export interface AdminUserDetail {
+  privateInfo: UserPrivateInfo | null;
+  sessions: DeviceSessionRecord[];
+}
+
+export async function fetchUserDetailAdmin(uid: string): Promise<AdminUserDetail> {
+  const [privResult, sessResult] = await Promise.allSettled([
+    getDoc(doc(db, 'users', uid, 'private', 'info')),
+    getDocs(collection(db, 'users', uid, 'sessions')),
+  ]);
+
+  const privateInfo =
+    privResult.status === 'fulfilled' && privResult.value.exists()
+      ? (privResult.value.data() as UserPrivateInfo)
+      : null;
+
+  const sessions =
+    sessResult.status === 'fulfilled'
+      ? sessResult.value.docs
+          .map((d) => d.data() as DeviceSessionRecord)
+          .sort((a, b) => (b.lastActiveAt?.toMillis?.() || 0) - (a.lastActiveAt?.toMillis?.() || 0))
+      : [];
+
+  return { privateInfo, sessions };
+}
+
+export async function fetchConversationMessagesAdmin(
+  conversationId: string,
+  maxCount = 150
+): Promise<ChatMessage[]> {
+  try {
+    const q = query(
+      collection(db, 'conversations', conversationId, 'messages'),
+      orderBy('createdAt', 'desc'),
+      limit(maxCount)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<ChatMessage, 'id'>) }))
+      .reverse();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `conversations/${conversationId}/messages`);
+  }
+}
+
+export async function fetchConversationMembersAdmin(
+  conversationId: string
+): Promise<ConversationMember[]> {
+  try {
+    const snap = await getDocs(collection(db, 'conversations', conversationId, 'members'));
+    return snap.docs.map((d) => d.data() as ConversationMember);
+  } catch {
+    return [];
+  }
 }
 
 export async function clearUserNoteAndBioAdmin(

@@ -13,7 +13,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 
-const APP_TITLE = 'CHATLY';
+const APP_TITLE = 'Chatly';
 const DEFAULT_APP_URL = 'https://chatly-4pf5.onrender.com';
 const PROTOCOL_SCHEME = 'chatly';
 const OAUTH_LOOPBACK_TIMEOUT_MS = 5 * 60 * 1000;
@@ -25,6 +25,37 @@ const APP_ICON_PATH = path.join(__dirname, 'icons', 'icon.png');
 const APP_ICON_ICO_PATH = path.join(__dirname, 'icons', 'icon.ico');
 const TRAY_ICON_PATH = path.join(__dirname, 'icons', 'tray.png');
 const DEFAULT_CONFIG_PATH = path.join(__dirname, 'config.json');
+
+const TRAY_STRINGS = {
+  en: {
+    open: 'Open Chatly',
+    reload: 'Reload',
+    zoomIn: 'Zoom In (Ctrl +)',
+    zoomOut: 'Zoom Out (Ctrl -)',
+    zoomReset: 'Actual Size (Ctrl 0)',
+    fullscreen: 'Full Screen (F11)',
+    language: 'Language',
+    english: 'English',
+    vietnamese: 'Tiếng Việt',
+    autoStart: 'Launch at startup',
+    quit: 'Quit Chatly',
+    unreadTooltip: (count) => `${APP_TITLE} (${count} unread)`,
+  },
+  vi: {
+    open: 'Mở Chatly',
+    reload: 'Tải lại',
+    zoomIn: 'Phóng to (Ctrl +)',
+    zoomOut: 'Thu nhỏ (Ctrl -)',
+    zoomReset: 'Kích thước mặc định (Ctrl 0)',
+    fullscreen: 'Toàn màn hình (F11)',
+    language: 'Ngôn ngữ',
+    english: 'English',
+    vietnamese: 'Tiếng Việt',
+    autoStart: 'Khởi động cùng máy tính',
+    quit: 'Thoát hoàn toàn',
+    unreadTooltip: (count) => `${APP_TITLE} (${count} tin chưa đọc)`,
+  },
+};
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.chatly.desktop');
@@ -149,6 +180,27 @@ function getSavedZoomFactor() {
   return clampZoomFactor(settings.zoomFactor ?? 1.0);
 }
 
+function normalizeLanguage(value) {
+  return value === 'vi' ? 'vi' : 'en';
+}
+
+function getSavedLanguage() {
+  const settings = readJsonFile(getUserSettingsPath(), {});
+  return normalizeLanguage(settings.language);
+}
+
+function applyLanguage(lang, notifyRenderer = false) {
+  const next = normalizeLanguage(lang);
+  const current = readJsonFile(getUserSettingsPath(), {});
+  writeJsonFile(getUserSettingsPath(), { ...current, language: next });
+  updateTrayMenu();
+  updateUnreadIndicator(unreadCount);
+  if (notifyRenderer && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('chatly:language-changed', next);
+  }
+  return next;
+}
+
 function applyZoomFactor(factor) {
   const next = clampZoomFactor(factor);
   const current = readJsonFile(getUserSettingsPath(), {});
@@ -211,7 +263,7 @@ function loadTargetApp() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const appUrl = getConfiguredAppUrl();
   mainWindow.loadURL(appUrl).catch(() => {
-    loadLocalPage('offline.html', { url: appUrl });
+    loadLocalPage('offline.html', { url: appUrl, lang: getSavedLanguage() });
   });
 }
 
@@ -243,9 +295,8 @@ function updateUnreadIndicator(count) {
     app.dock.setBadge(unreadCount > 0 ? String(unreadCount) : '');
   }
   if (tray) {
-    tray.setToolTip(
-      unreadCount > 0 ? `${APP_TITLE} (${unreadCount} tin chưa đọc)` : APP_TITLE
-    );
+    const s = TRAY_STRINGS[getSavedLanguage()] || TRAY_STRINGS.en;
+    tray.setToolTip(unreadCount > 0 ? s.unreadTooltip(unreadCount) : APP_TITLE);
   }
   if (mainWindow && !mainWindow.isDestroyed() && unreadCount > 0 && !mainWindow.isFocused()) {
     mainWindow.flashFrame(true);
@@ -254,20 +305,22 @@ function updateUnreadIndicator(count) {
 
 function updateTrayMenu() {
   if (!tray) return;
+  const lang = getSavedLanguage();
+  const s = TRAY_STRINGS[lang] || TRAY_STRINGS.en;
   const menu = Menu.buildFromTemplate([
     {
-      label: 'Mở Chatly',
+      label: s.open,
       click: () => showAndFocusWindow(),
     },
     {
-      label: 'Tải lại',
+      label: s.reload,
       click: () => {
         showAndFocusWindow();
         loadTargetApp();
       },
     },
     {
-      label: 'Phóng to (Ctrl +)',
+      label: s.zoomIn,
       click: () => {
         const cur = mainWindow && !mainWindow.isDestroyed()
           ? mainWindow.webContents.getZoomFactor()
@@ -276,7 +329,7 @@ function updateTrayMenu() {
       },
     },
     {
-      label: 'Thu nhỏ (Ctrl -)',
+      label: s.zoomOut,
       click: () => {
         const cur = mainWindow && !mainWindow.isDestroyed()
           ? mainWindow.webContents.getZoomFactor()
@@ -285,11 +338,11 @@ function updateTrayMenu() {
       },
     },
     {
-      label: 'Kích thước mặc định (Ctrl 0)',
+      label: s.zoomReset,
       click: () => applyZoomFactor(1.0),
     },
     {
-      label: 'Toàn màn hình (F11)',
+      label: s.fullscreen,
       click: () => {
         showAndFocusWindow();
         toggleFullscreen();
@@ -297,14 +350,31 @@ function updateTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: 'Khởi động cùng máy tính',
+      label: s.language,
+      submenu: [
+        {
+          label: s.english,
+          type: 'radio',
+          checked: lang === 'en',
+          click: () => applyLanguage('en', true),
+        },
+        {
+          label: s.vietnamese,
+          type: 'radio',
+          checked: lang === 'vi',
+          click: () => applyLanguage('vi', true),
+        },
+      ],
+    },
+    {
+      label: s.autoStart,
       type: 'checkbox',
       checked: getAutoStartEnabled(),
       click: (item) => setAutoStartEnabled(item.checked),
     },
     { type: 'separator' },
     {
-      label: 'Thoát hoàn toàn',
+      label: s.quit,
       click: () => {
         isQuitting = true;
         app.quit();
@@ -657,6 +727,18 @@ function registerCustomProtocol() {
 
 function setupIpc() {
   ipcMain.handle('chatly:get-app-url', () => getConfiguredAppUrl());
+  ipcMain.handle('chatly:get-app-version', () => app.getVersion());
+  ipcMain.handle('chatly:open-external', (_event, targetUrl) => {
+    if (typeof targetUrl !== 'string') return false;
+    try {
+      const parsed = new URL(targetUrl);
+      if (!ALLOWED_EXTERNAL_PROTOCOLS.has(parsed.protocol)) return false;
+      safeOpenExternal(parsed.href);
+      return true;
+    } catch {
+      return false;
+    }
+  });
   ipcMain.handle('chatly:retry-connection', () => loadTargetApp());
   ipcMain.handle('chatly:reload', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -687,6 +769,8 @@ function setupIpc() {
   ipcMain.handle('chatly:reset-zoom', () => applyZoomFactor(1.0));
   ipcMain.handle('chatly:get-auto-start', () => getAutoStartEnabled());
   ipcMain.handle('chatly:set-auto-start', (_event, enabled) => setAutoStartEnabled(enabled));
+  ipcMain.handle('chatly:get-language', () => getSavedLanguage());
+  ipcMain.handle('chatly:set-language', (_event, lang) => applyLanguage(lang, false));
   ipcMain.handle('chatly:start-google-auth', () => startExternalGoogleAuth());
   ipcMain.handle('chatly:cancel-google-auth', () => {
     cleanupAuthSession();
@@ -793,7 +877,11 @@ function createMainWindow() {
     // Ignore aborted navigations (-3)
     if (errorCode === -3) return;
     if (validatedURL && !validatedURL.startsWith('file://')) {
-      loadLocalPage('offline.html', { url: validatedURL, reason: errorDesc || '' });
+      loadLocalPage('offline.html', {
+        url: validatedURL,
+        reason: errorDesc || '',
+        lang: getSavedLanguage(),
+      });
     }
   });
 

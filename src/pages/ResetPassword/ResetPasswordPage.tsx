@@ -5,11 +5,13 @@ import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
 import { completePasswordReset, verifyResetCode } from '../../services/auth/authService';
 import { evaluatePasswordStrength } from '../../utils/validation';
 import { useToast } from '../../contexts/ToastContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const { t } = useLanguage();
 
   const oobCode = searchParams.get('oobCode') || '';
   const [checking, setChecking] = useState(Boolean(oobCode));
@@ -26,7 +28,7 @@ export default function ResetPasswordPage() {
   useEffect(() => {
     if (!oobCode) {
       setChecking(false);
-      setError('Invalid or missing password reset link.');
+      setError(t('auth.rpInvalid'));
       return;
     }
     verifyResetCode(oobCode)
@@ -35,30 +37,30 @@ export default function ResetPasswordPage() {
         setChecking(false);
       })
       .catch(() => {
-        setError('This password reset link is invalid or has expired.');
+        setError(t('auth.rpExpired'));
         setChecking(false);
       });
-  }, [oobCode]);
+  }, [oobCode, t]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (!strength.valid) {
-      setError('Password must be at least 8 characters with uppercase, lowercase, and a number.');
+      setError(t('auth.pwRules'));
       return;
     }
     if (password !== confirmPassword) {
-      setError('Confirm password does not match.');
+      setError(t('auth.pwMismatch'));
       return;
     }
     setLoading(true);
     try {
       await completePasswordReset(oobCode, password);
       setSuccess(true);
-      showToast('Password updated', 'success', 'You can now sign in with your new password.');
+      showToast(t('auth.rpUpdatedToast'), 'success', t('auth.rpUpdatedToastDesc'));
       window.setTimeout(() => navigate('/login', { replace: true }), 1800);
     } catch (err: unknown) {
-      setError((err as Error).message || 'Could not reset password.');
+      setError((err as Error).message || t('auth.rpFailed'));
     } finally {
       setLoading(false);
     }
@@ -67,27 +69,27 @@ export default function ResetPasswordPage() {
   return (
     <AuthSplitShell
       backTo="/login"
-      backLabel="Sign In"
-      kicker="Security update"
-      headline="Choose a fresh, strong password."
-      caption="Mix uppercase, lowercase, and numbers with at least 8 characters."
+      backLabel={t('auth.signIn')}
+      kicker={t('auth.rpKicker')}
+      headline={t('auth.rpHeadline')}
+      caption={t('auth.rpCaption')}
     >
       <div className="space-y-6">
         <div>
           <h1 className="font-display text-3xl font-bold tracking-tight text-[#141413] dark:text-[#F5F4F0] mb-1.5">
-            New password
+            {t('auth.rpTitle')}
           </h1>
           <p className="text-sm text-[#575652] dark:text-[#B4B3AC]">
-            {email ? `Updating password for ${email}` : 'Set a strong new password for your account.'}
+            {email ? t('auth.rpUpdatingFor', { email }) : t('auth.rpSubtitle')}
           </p>
         </div>
 
         {checking ? (
-          <div className="py-8 text-center text-sm text-[#85847E]">Verifying reset link...</div>
+          <div className="py-8 text-center text-sm text-[#85847E]">{t('auth.rpChecking')}</div>
         ) : success ? (
           <div className="rounded-xl border border-[#16A34A]/30 bg-[#16A34A]/8 p-4 text-sm text-[#15803D] dark:text-emerald-300 flex items-center gap-3">
             <CheckCircle2 className="w-5 h-5 shrink-0" />
-            <span>Password updated! Redirecting to sign in...</span>
+            <span>{t('auth.rpSuccess')}</span>
           </div>
         ) : error && !email ? (
           <div className="space-y-4">
@@ -99,7 +101,7 @@ export default function ResetPasswordPage() {
               to="/forgot-password"
               className="block w-full text-center py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors"
             >
-              Request a new link
+              {t('auth.rpRequestNew')}
             </Link>
           </div>
         ) : (
@@ -113,7 +115,7 @@ export default function ResetPasswordPage() {
 
             <div>
               <label className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1.5">
-                New Password
+                {t('auth.rpNewPwLabel')}
               </label>
               <div className="relative">
                 <input
@@ -126,17 +128,22 @@ export default function ResetPasswordPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              {password && <p className="mt-1.5 text-xs text-[#85847E]">Strength: {strength.label}</p>}
+              {password && (
+                <p className="mt-1.5 text-xs text-[#85847E]">
+                  {t('auth.strengthLabel', { label: strength.label })}
+                </p>
+              )}
             </div>
 
             <div>
               <label className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1.5">
-                Confirm Password
+                {t('auth.confirmPassword')}
               </label>
               <input
                 type="password"
@@ -152,7 +159,7 @@ export default function ResetPasswordPage() {
               disabled={loading}
               className="w-full py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
             >
-              {loading ? 'Updating password...' : 'Update Password'}
+              {loading ? t('auth.rpUpdating') : t('auth.rpUpdateBtn')}
             </button>
           </form>
         )}

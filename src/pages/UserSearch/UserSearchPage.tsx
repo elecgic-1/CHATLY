@@ -3,11 +3,13 @@ import { ArrowLeft } from 'lucide-react';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { UserSearchPanel } from '../../components/chat/UserSearchModal';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { getOrCreateDirectConversation } from '../../services/conversations/conversationService';
 
 export default function UserSearchPage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
+  const { t } = useLanguage();
 
   if (!profile) return null;
 
@@ -20,7 +22,7 @@ export default function UserSearchPage() {
             className="inline-flex items-center gap-2 text-sm font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back to Messages
+            {t('common.backToMessages')}
           </Link>
           <ChatlyLogo size="sm" />
         </div>

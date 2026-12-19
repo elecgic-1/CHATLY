@@ -49,9 +49,19 @@ export const ALLOWED_FILE_TYPES = [
   'application/x-7z-compressed',
 ];
 
+function getActiveLocale(): 'vi' | 'en' {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem('chatly_language') === 'vi'
+      ? 'vi'
+      : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
 export interface PasswordStrength {
   score: 0 | 1 | 2 | 3 | 4;
-  label: 'Too weak' | 'Weak' | 'Fair' | 'Strong' | 'Very strong';
+  label: string;
   valid: boolean;
   requirements: {
     length: boolean;
@@ -74,33 +84,58 @@ export function evaluatePasswordStrength(password: string): PasswordStrength {
   const passedCount = Object.values(requirements).filter(Boolean).length;
   const score = Math.min(4, Math.max(0, passedCount - 1)) as 0 | 1 | 2 | 3 | 4;
   const valid = requirements.length && requirements.upper && requirements.lower && requirements.number;
+  const isVi = getActiveLocale() === 'vi';
 
-  const labels: Record<0 | 1 | 2 | 3 | 4, PasswordStrength['label']> = {
-    0: 'Too weak',
-    1: 'Weak',
-    2: 'Fair',
-    3: 'Strong',
-    4: 'Very strong',
-  };
+  const labels: Record<0 | 1 | 2 | 3 | 4, string> = isVi
+    ? {
+        0: 'Quá yếu',
+        1: 'Yếu',
+        2: 'Trung bình',
+        3: 'Mạnh',
+        4: 'Rất mạnh',
+      }
+    : {
+        0: 'Too weak',
+        1: 'Weak',
+        2: 'Fair',
+        3: 'Strong',
+        4: 'Very strong',
+      };
 
   return { score, label: labels[score], valid, requirements };
 }
 
 export function validateUsername(username: string): string | null {
+  const isVi = getActiveLocale() === 'vi';
   const trimmed = username.trim();
-  if (!trimmed) return 'Username is required.';
-  if (/\s/.test(trimmed)) return 'Username cannot contain spaces.';
-  if (trimmed.length < LIMITS.USERNAME_MIN) return `Username must be at least ${LIMITS.USERNAME_MIN} characters.`;
-  if (trimmed.length > LIMITS.USERNAME_MAX) return `Username cannot exceed ${LIMITS.USERNAME_MAX} characters.`;
-  if (!USERNAME_REGEX.test(trimmed)) return 'Username can only contain letters, numbers, and underscores.';
+  if (!trimmed) return isVi ? 'Vui lòng nhập tên người dùng.' : 'Username is required.';
+  if (/\s/.test(trimmed)) return isVi ? 'Tên người dùng không được chứa khoảng trắng.' : 'Username cannot contain spaces.';
+  if (trimmed.length < LIMITS.USERNAME_MIN) {
+    return isVi
+      ? `Tên người dùng phải có ít nhất ${LIMITS.USERNAME_MIN} ký tự.`
+      : `Username must be at least ${LIMITS.USERNAME_MIN} characters.`;
+  }
+  if (trimmed.length > LIMITS.USERNAME_MAX) {
+    return isVi
+      ? `Tên người dùng không được vượt quá ${LIMITS.USERNAME_MAX} ký tự.`
+      : `Username cannot exceed ${LIMITS.USERNAME_MAX} characters.`;
+  }
+  if (!USERNAME_REGEX.test(trimmed)) {
+    return isVi
+      ? 'Tên người dùng chỉ được chứa chữ cái, số và dấu gạch dưới.'
+      : 'Username can only contain letters, numbers, and underscores.';
+  }
   return null;
 }
 
 export function validateDisplayName(displayName: string): string | null {
+  const isVi = getActiveLocale() === 'vi';
   const trimmed = displayName.trim();
-  if (!trimmed) return 'Display name is required.';
+  if (!trimmed) return isVi ? 'Vui lòng nhập tên hiển thị.' : 'Display name is required.';
   if (trimmed.length > LIMITS.DISPLAY_NAME_MAX) {
-    return `Display name cannot exceed ${LIMITS.DISPLAY_NAME_MAX} characters.`;
+    return isVi
+      ? `Tên hiển thị không được vượt quá ${LIMITS.DISPLAY_NAME_MAX} ký tự.`
+      : `Display name cannot exceed ${LIMITS.DISPLAY_NAME_MAX} characters.`;
   }
   return null;
 }
@@ -114,44 +149,63 @@ export function formatFileSize(bytes: number): string {
 export function formatMessageTime(ts?: Timestamp | null): string {
   if (!ts || typeof ts.toDate !== 'function') return '';
   const date = ts.toDate();
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const locale = getActiveLocale() === 'vi' ? 'vi-VN' : 'en-US';
+  return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
 }
 
 export function formatConversationTime(ts?: Timestamp | null): string {
   if (!ts || typeof ts.toDate !== 'function') return '';
   const date = ts.toDate();
   const now = new Date();
+  const locale = getActiveLocale() === 'vi' ? 'vi-VN' : 'en-US';
   const diffMs = now.getTime() - date.getTime();
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
   if (diffDays === 0 && date.getDate() === now.getDate()) {
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   }
   if (diffDays < 7) {
-    return date.toLocaleDateString([], { weekday: 'short' });
+    return date.toLocaleDateString(locale, { weekday: 'short' });
   }
-  return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return date.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
 }
 
 export function formatDateDivider(ts?: Timestamp | null): string {
-  if (!ts || typeof ts.toDate !== 'function') return 'Today';
+  const isVi = getActiveLocale() === 'vi';
+  if (!ts || typeof ts.toDate !== 'function') return isVi ? 'Hôm nay' : 'Today';
   const date = ts.toDate();
   const now = new Date();
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
 
-  if (date.toDateString() === now.toDateString()) return 'Today';
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  if (date.toDateString() === now.toDateString()) return isVi ? 'Hôm nay' : 'Today';
+  if (date.toDateString() === yesterday.toDateString()) return isVi ? 'Hôm qua' : 'Yesterday';
+  return date.toLocaleDateString(isVi ? 'vi-VN' : 'en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
 export function formatLastSeen(ts?: Timestamp | null): string {
-  if (!ts || typeof ts.toDate !== 'function') return 'Offline';
+  const isVi = getActiveLocale() === 'vi';
+  if (!ts || typeof ts.toDate !== 'function') return isVi ? 'Ngoại tuyến' : 'Offline';
   const date = ts.toDate();
   const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
-  if (diffSec < 60) return 'Last seen just now';
-  if (diffSec < 3600) return `Last seen ${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `Last seen ${Math.floor(diffSec / 3600)}h ago`;
-  return `Last seen ${date.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+  if (diffSec < 60) return isVi ? 'Vừa truy cập' : 'Last seen just now';
+  if (diffSec < 3600) {
+    const mins = Math.floor(diffSec / 60);
+    return isVi ? `Truy cập ${mins} phút trước` : `Last seen ${mins}m ago`;
+  }
+  if (diffSec < 86400) {
+    const hrs = Math.floor(diffSec / 3600);
+    return isVi ? `Truy cập ${hrs} giờ trước` : `Last seen ${hrs}h ago`;
+  }
+  const formatted = date.toLocaleDateString(isVi ? 'vi-VN' : 'en-US', {
+    month: 'short',
+    day: 'numeric',
+  });
+  return isVi ? `Truy cập ${formatted}` : `Last seen ${formatted}`;
 }
 
 export function getInitials(name?: string): string {

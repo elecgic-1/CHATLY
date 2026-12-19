@@ -5,6 +5,7 @@ import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
 import { GoogleButton } from '../../components/auth/GoogleButton';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import {
   EMAIL_REGEX,
   evaluatePasswordStrength,
@@ -22,6 +23,7 @@ export default function RegisterPage() {
   const navigate = useNavigate();
   const { setPendingRegistration } = useAuth();
   const { showToast } = useToast();
+  const { t } = useLanguage();
 
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -63,14 +65,18 @@ export default function RegisterPage() {
       try {
         const available = await isUsernameAvailable(trimmed);
         setUsernameStatus(available ? 'available' : 'taken');
-        setUsernameMsg(available ? `@${trimmed} is available` : 'This username is already taken.');
+        setUsernameMsg(
+          available
+            ? t('auth.usernameAvail', { username: trimmed })
+            : t('auth.usernameTaken')
+        );
       } catch {
         setUsernameStatus('idle');
       }
     }, 350);
 
     return () => window.clearTimeout(timer);
-  }, [username]);
+  }, [username, t]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,7 +90,7 @@ export default function RegisterPage() {
     }
 
     if (!EMAIL_REGEX.test(email.trim())) {
-      setFormError('Please enter a valid email address.');
+      setFormError(t('auth.invalidEmail'));
       return;
     }
 
@@ -95,12 +101,12 @@ export default function RegisterPage() {
     }
 
     if (!strength.valid) {
-      setFormError('Password must be at least 8 characters with uppercase, lowercase, and a number.');
+      setFormError(t('auth.pwRules'));
       return;
     }
 
     if (password !== confirmPassword) {
-      setFormError('Confirm password does not match.');
+      setFormError(t('auth.pwMismatch'));
       return;
     }
 
@@ -109,8 +115,8 @@ export default function RegisterPage() {
       const available = await isUsernameAvailable(username);
       if (!available) {
         setUsernameStatus('taken');
-        setUsernameMsg('This username is already taken.');
-        setFormError('Please choose a different username.');
+        setUsernameMsg(t('auth.usernameTaken'));
+        setFormError(t('auth.chooseDiffUser'));
         setSubmitting(false);
         return;
       }
@@ -131,19 +137,17 @@ export default function RegisterPage() {
       });
 
       showToast(
-        'Verification code sent',
+        t('auth.codeSentTitle'),
         'success',
-        `Check ${res.maskedEmail} for your 6-digit code.`
+        t('auth.codeSentDesc', { email: res.maskedEmail })
       );
       navigate('/verify-email');
     } catch (err: unknown) {
       const customErr = err as Error & { errorCode?: string };
       if (customErr.errorCode === 'EMAIL_PROVIDER_NOT_CONFIGURED') {
-        setProviderNotice(
-          'Email OTP delivery requires GMAIL_RELAY_URL (or RESEND_API_KEY / SENDGRID_API_KEY) in AI Studio Secrets. You can also sign up immediately using Continue with Google above.'
-        );
+        setProviderNotice(t('auth.emailProviderDesc'));
       } else {
-        setFormError(customErr.message || 'Unable to register right now.');
+        setFormError(customErr.message || t('auth.unableRegister'));
       }
     } finally {
       setSubmitting(false);
@@ -158,11 +162,11 @@ export default function RegisterPage() {
       if (needsProfileCompletion) {
         navigate('/complete-profile');
       } else {
-        showToast('Welcome back to CHATLY!', 'success');
+        showToast(t('auth.welcomeToast'), 'success');
         navigate('/chat');
       }
     } catch (err: unknown) {
-      setFormError((err as Error).message || 'Google sign-in failed.');
+      setFormError((err as Error).message || t('auth.googleFailed'));
     } finally {
       setGoogleLoading(false);
     }
@@ -173,17 +177,17 @@ export default function RegisterPage() {
 
   return (
     <AuthSplitShell
-      kicker="Get started"
-      headline="Your space for fast, personal conversation."
-      caption="Reserve your unique @username, protect your email, and connect via voice, video, and real-time threads."
+      kicker={t('auth.regKicker')}
+      headline={t('auth.regHeadline')}
+      caption={t('auth.regCaption')}
     >
       <div className="space-y-5">
         <div>
           <h1 className="font-display text-3xl font-bold tracking-tight text-[#141413] dark:text-[#F5F4F0] mb-1.5">
-            Create account
+            {t('auth.createAccount')}
           </h1>
           <p className="text-sm text-[#575652] dark:text-[#B4B3AC]">
-            Join chatly and start connecting right away.
+            {t('auth.regDesc')}
           </p>
         </div>
 
@@ -196,7 +200,7 @@ export default function RegisterPage() {
 
         {providerNotice && (
           <div className="rounded-xl border border-[#D97706]/35 bg-[#D97706]/10 p-3.5 text-xs text-[#92400E] dark:text-amber-200 leading-relaxed">
-            <p className="font-semibold mb-1">Email Provider Configuration Required</p>
+            <p className="font-semibold mb-1">{t('auth.emailProviderTitle')}</p>
             <p>{providerNotice}</p>
           </div>
         )}
@@ -205,7 +209,9 @@ export default function RegisterPage() {
           onClick={handleGoogle}
           loading={googleLoading}
           loadingLabel={
-            isDesktopExternalAuthAvailable() ? 'Continue in your browser...' : 'Connecting...'
+            isDesktopExternalAuthAvailable()
+              ? t('auth.connectingBrowser')
+              : t('auth.connecting')
           }
         />
 
@@ -215,7 +221,7 @@ export default function RegisterPage() {
           </div>
           <div className="relative flex justify-center text-xs">
             <span className="bg-[#F7F7F5] dark:bg-[#111110] px-3 text-[#85847E] dark:text-[#7F7E77]">
-              or register with email
+              {t('auth.orEmail')}
             </span>
           </div>
         </div>
@@ -223,7 +229,7 @@ export default function RegisterPage() {
         <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
           <div>
             <label htmlFor="reg-displayName" className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1">
-              Display Name
+              {t('auth.displayName')}
             </label>
             <input
               id="reg-displayName"
@@ -239,7 +245,7 @@ export default function RegisterPage() {
 
           <div>
             <label htmlFor="reg-email" className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1">
-              Email
+              {t('auth.email')}
             </label>
             <input
               id="reg-email"
@@ -254,7 +260,7 @@ export default function RegisterPage() {
 
           <div>
             <label htmlFor="reg-username" className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1">
-              Username
+              {t('auth.username')}
             </label>
             <div className="relative">
               <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#85847E] text-sm">@</span>
@@ -287,7 +293,7 @@ export default function RegisterPage() {
 
           <div>
             <label htmlFor="reg-password" className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1">
-              Password
+              {t('auth.password')}
             </label>
             <div className="relative">
               <input
@@ -296,13 +302,13 @@ export default function RegisterPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
+                placeholder={t('auth.pwMinPlaceholder')}
                 className={`${inputClass} pr-10`}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -327,8 +333,8 @@ export default function RegisterPage() {
                   ))}
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-[#85847E]">
-                  <span>Strength: {strength.label}</span>
-                  <span>8+ chars, upper, lower, number</span>
+                  <span>{t('auth.strengthLabel', { label: strength.label })}</span>
+                  <span>{t('auth.pwHint')}</span>
                 </div>
               </div>
             )}
@@ -336,7 +342,7 @@ export default function RegisterPage() {
 
           <div>
             <label htmlFor="reg-confirm" className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1">
-              Confirm Password
+              {t('auth.confirmPassword')}
             </label>
             <div className="relative">
               <input
@@ -345,20 +351,20 @@ export default function RegisterPage() {
                 required
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter your password"
+                placeholder={t('auth.reenterPwPlaceholder')}
                 className={`${inputClass} pr-10`}
               />
               <button
                 type="button"
                 onClick={() => setShowConfirm((prev) => !prev)}
-                aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+                aria-label={showConfirm ? t('auth.hidePassword') : t('auth.showPassword')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
               >
                 {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
             {confirmPassword.length > 0 && !passwordsMatch && (
-              <p className="mt-1 text-xs text-[#DC2626]">Passwords do not match.</p>
+              <p className="mt-1 text-xs text-[#DC2626]">{t('auth.pwsDontMatch')}</p>
             )}
           </div>
 
@@ -367,14 +373,14 @@ export default function RegisterPage() {
             disabled={submitting}
             className="w-full py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
           >
-            {submitting ? 'Sending verification code...' : 'Continue'}
+            {submitting ? t('auth.sendingCode') : t('auth.continue')}
           </button>
         </form>
 
         <p className="text-center text-sm text-[#575652] dark:text-[#B4B3AC]">
-          Already have an account?{' '}
+          {t('auth.haveAccount')}{' '}
           <Link to="/login" className="font-semibold text-[#141413] dark:text-[#F5F4F0] underline underline-offset-4 hover:text-[#2563EB]">
-            Sign In
+            {t('auth.signInLink')}
           </Link>
         </p>
       </div>

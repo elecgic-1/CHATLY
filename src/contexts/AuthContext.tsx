@@ -18,6 +18,8 @@ import {
 import { subscribeIncomingCalls } from '../services/calls/webrtcService';
 import {
   getBannedRecord,
+  subscribeOwnBan,
+  subscribeOwnKick,
   verifyIsAdminUid,
 } from '../services/admin/adminService';
 import type {
@@ -149,11 +151,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     registerCurrentDeviceSession(uid).catch(() => {});
 
     const currentSessionId = getCurrentSessionId();
+    const sessionKey = `chatly_session_started_at_${uid}`;
+    let sessionStartedAt = Date.now();
+    try {
+      const stored = Number(sessionStorage.getItem(sessionKey));
+      if (Number.isFinite(stored) && stored > 0) {
+        sessionStartedAt = stored;
+      } else {
+        sessionStorage.setItem(sessionKey, String(sessionStartedAt));
+      }
+    } catch {
+      // ignore storage failures
+    }
+
+    const forceKickSignOut = (reason?: string) => {
+      try {
+        sessionStorage.removeItem(sessionKey);
+      } catch {
+        // ignore
+      }
+      const isVi = (() => {
+        try {
+          return localStorage.getItem('chatly_language') === 'vi';
+        } catch {
+          return false;
+        }
+      })();
+      showToastRef.current(
+        isVi ? 'Bạn đã bị quản trị viên đăng xuất' : 'Signed out by administrator',
+        'error',
+        reason || (isVi ? 'Vui lòng đăng nhập lại để tiếp tục.' : 'Please sign in again to continue.')
+      );
+      signOut(auth).catch(() => {});
+    };
+
     const unsubSessions = subscribeDeviceSessions(uid, (sessions) => {
       const mine = sessions.find((s) => s.sessionId === currentSessionId);
       if (mine?.revoked) {
-        signOut(auth).catch(() => {});
+        forceKickSignOut();
       }
+    });
+
+    const unsubKick = subscribeOwnKick(uid, (record) => {
+      const kickedMs = record?.kickedAt?.toMillis?.() || 0;
+      if (kickedMs > sessionStartedAt) {
+        forceKickSignOut(record?.reason);
+      }
+    });
+
+    const unsubBan = subscribeOwnBan(uid, (record) => {
+      setBanRecord(record);
     });
 
     const unsubBlocked = subscribeBlockedUsers(uid, setBlockedUsers);
@@ -187,6 +234,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       unsubProfile();
       unsubSessions();
+      unsubKick();
+      unsubBan();
       unsubBlocked();
       unsubSystemAlerts();
       unsubCalls();

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X, Forward } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
+import { useLanguage } from '../../contexts/LanguageContext';
 import type { ChatMessage, Conversation, UserPublicProfile } from '../../types/chatly';
 
 interface ForwardModalProps {
@@ -20,6 +21,7 @@ export function ForwardModal({
   onForward,
   onClose,
 }: ForwardModalProps) {
+  const { t } = useLanguage();
   const [sendingId, setSendingId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,9 +36,9 @@ export function ForwardModal({
   if (!message) return null;
 
   const getTitle = (conv: Conversation) => {
-    if (conv.type === 'group') return conv.groupName || 'Group Chat';
+    if (conv.type === 'group') return conv.groupName || t('chat.groupChat');
     const otherUid = conv.participants.find((id) => id !== currentUid);
-    return (otherUid && profilesMap[otherUid]?.displayName) || 'Conversation';
+    return (otherUid && profilesMap[otherUid]?.displayName) || t('modal.conversationFallback');
   };
 
   const getAvatar = (conv: Conversation) => {
@@ -60,13 +62,13 @@ export function ForwardModal({
           <div className="flex items-center gap-2">
             <Forward className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
             <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
-              Forward Message
+              {t('modal.forwardTitle')}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t('common.close')}
             className="p-1.5 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -106,7 +108,7 @@ export function ForwardModal({
                   }}
                   className="px-3 py-1.5 rounded-lg bg-[#2563EB] dark:bg-[#3B82F6] hover:opacity-90 text-white text-xs font-medium shrink-0 disabled:opacity-60 cursor-pointer"
                 >
-                  {sendingId === conv.id ? 'Sending...' : 'Send'}
+                  {sendingId === conv.id ? t('modal.sending') : t('modal.send')}
                 </button>
               </div>
             );

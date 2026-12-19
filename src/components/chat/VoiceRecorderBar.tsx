@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Trash2, Send, Mic, Loader2 } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 interface VoiceRecorderBarProps {
   onSendVoice: (file: File, durationSec: number) => Promise<void>;
@@ -8,6 +9,7 @@ interface VoiceRecorderBarProps {
 }
 
 export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecorderBarProps) {
+  const { t } = useLanguage();
   const [elapsedSec, setElapsedSec] = useState(0);
   const [bars, setBars] = useState<number[]>(() => Array(24).fill(18));
   const [sending, setSending] = useState(false);
@@ -25,7 +27,7 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
 
     const startRecording = async () => {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-        onError('Voice recording is not supported in this browser.');
+        onError(t('voice.notSupported'));
         onCancel();
         return;
       }
@@ -78,7 +80,7 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
             try {
               await onSendVoice(file, duration);
             } catch (err: unknown) {
-              onError((err as Error)?.message || 'Failed to send voice note.');
+              onError((err as Error)?.message || t('voice.sendFailed'));
             } finally {
               onCancel();
             }
@@ -116,8 +118,7 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
         }
       } catch (err: unknown) {
         onError(
-          (err as Error)?.message ||
-            'Microphone permission denied. Please allow access to record voice notes.'
+          (err as Error)?.message || t('voice.micPermDenied')
         );
         onCancel();
       }
@@ -174,8 +175,8 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
         type="button"
         onClick={handleCancel}
         disabled={sending}
-        title="Discard voice message"
-        aria-label="Discard voice message"
+        title={t('voice.discard')}
+        aria-label={t('voice.discard')}
         className="p-2 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer shrink-0"
       >
         <Trash2 className="w-4 h-4" />
@@ -207,12 +208,12 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
         {sending ? (
           <>
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            Sending
+            {t('voice.sendingBtn')}
           </>
         ) : (
           <>
             <Send className="w-3.5 h-3.5" />
-            Send Voice
+            {t('voice.sendVoice')}
           </>
         )}
       </button>

@@ -37,8 +37,8 @@ export const requestEmailOtp = onCall(async (request) => {
   const gmailRelayUrl = process.env.GMAIL_RELAY_URL?.trim();
   const gmailRelaySecret = process.env.GMAIL_RELAY_SECRET?.trim();
   const resendKey = process.env.RESEND_API_KEY;
-  const html = `<p>Hi ${displayName}, your CHATLY verification code is <strong>${otpCode}</strong>. It expires in 15 minutes.</p>`;
-  const subject = `${otpCode} is your CHATLY verification code`;
+  const html = `<p>Hi ${displayName}, your Chatly verification code is <strong>${otpCode}</strong>. It expires in 15 minutes.</p>`;
+  const subject = `${otpCode} is your Chatly verification code`;
 
   if (gmailRelayUrl) {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -64,7 +64,7 @@ export const requestEmailOtp = onCall(async (request) => {
       method: 'POST',
       headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        from: process.env.EMAIL_FROM || 'CHATLY <onboarding@resend.dev>',
+        from: process.env.EMAIL_FROM || 'Chatly <onboarding@resend.dev>',
         to: [email],
         subject,
         html,

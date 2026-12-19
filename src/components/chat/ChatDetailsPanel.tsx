@@ -47,6 +47,7 @@ import type {
   UserPublicProfile,
 } from '../../types/chatly';
 import { useToast } from '../../contexts/ToastContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 interface ChatDetailsPanelProps {
   conversation: Conversation;
@@ -78,6 +79,7 @@ export function ChatDetailsPanel({
   onClose,
 }: ChatDetailsPanelProps) {
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const groupAvatarInputRef = useRef<HTMLInputElement | null>(null);
 
   const [editingGroupName, setEditingGroupName] = useState(false);
@@ -132,11 +134,11 @@ export function ChatDetailsPanel({
     e.target.value = '';
     if (!file) return;
     if (file.type && !ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      showToast('Invalid image', 'error', 'Group photo must be JPG, PNG, WEBP, or GIF.');
+      showToast(t('det.invalidImage'), 'error', t('det.invalidImageDesc'));
       return;
     }
     if (file.size > LIMITS.MAX_IMAGE_BYTES) {
-      showToast('File too large', 'error', 'Group photo must be 10 MB or smaller.');
+      showToast(t('det.fileTooLarge'), 'error', t('det.fileTooLargeDesc'));
       return;
     }
     setPendingGroupAvatarFile(file);
@@ -148,9 +150,9 @@ export function ChatDetailsPanel({
       const url = await uploadGroupAvatar(conversation.id, croppedFile, outputSize);
       await updateGroupDetails({ conversationId: conversation.id, groupAvatar: url });
       setPendingGroupAvatarFile(null);
-      showToast('Group photo updated', 'success', `Saved at ${outputSize} × ${outputSize} px.`);
+      showToast(t('details.groupPhotoUpdated'), 'success', t('det.savedAtSize', { size: outputSize }));
     } catch (err: unknown) {
-      showToast('Upload failed', 'error', (err as Error).message);
+      showToast(t('chat.uploadFailed'), 'error', (err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -164,9 +166,9 @@ export function ChatDetailsPanel({
         groupName: groupNameDraft.trim(),
       });
       setEditingGroupName(false);
-      showToast('Group name updated', 'success');
+      showToast(t('details.groupRenamed'), 'success');
     } catch (err: unknown) {
-      showToast('Update failed', 'error', (err as Error).message);
+      showToast(t('det.updateFailed'), 'error', (err as Error).message);
     }
   };
 
@@ -184,9 +186,9 @@ export function ChatDetailsPanel({
         nicknames: nextNicks,
       });
       setEditingNickUid(null);
-      showToast(clean ? 'Nickname updated' : 'Nickname cleared', 'success');
+      showToast(clean ? t('details.nicknameUpdated') : t('det.nicknameCleared'), 'success');
     } catch (err: unknown) {
-      showToast('Failed to update nickname', 'error', (err as Error).message);
+      showToast(t('det.nicknameFailed'), 'error', (err as Error).message);
     }
   };
 
@@ -203,9 +205,9 @@ export function ChatDetailsPanel({
   const handleToggleMute = async () => {
     try {
       await toggleMuteConversation(conversation.id, currentUser.uid, !isMuted);
-      showToast(!isMuted ? 'Notifications muted' : 'Notifications unmuted', 'info');
+      showToast(!isMuted ? t('details.mutedToast') : t('details.unmutedToast'), 'info');
     } catch (err: unknown) {
-      showToast('Failed to update mute preference', 'error', (err as Error).message);
+      showToast(t('det.muteFailed'), 'error', (err as Error).message);
     }
   };
 
@@ -214,13 +216,13 @@ export function ChatDetailsPanel({
     try {
       if (isBlocked) {
         await unblockUser(currentUser.uid, partner.uid);
-        showToast(`Unblocked ${partner.displayName}`, 'info');
+        showToast(t('det.unblockedUser', { name: partner.displayName }), 'info');
       } else {
         await blockUser(currentUser.uid, partner);
-        showToast(`Blocked ${partner.displayName}`, 'info');
+        showToast(t('det.blockedUser', { name: partner.displayName }), 'info');
       }
     } catch (err: unknown) {
-      showToast('Action failed', 'error', (err as Error).message);
+      showToast(t('det.actionFailed'), 'error', (err as Error).message);
     }
   };
 
@@ -229,10 +231,10 @@ export function ChatDetailsPanel({
     try {
       await deleteConversation(conversation.id);
       setConfirmDeleteOpen(false);
-      showToast('Conversation deleted', 'info');
+      showToast(t('det.convDeleted'), 'info');
       onDeleted();
     } catch (err: unknown) {
-      showToast('Could not delete conversation', 'error', (err as Error).message);
+      showToast(t('det.deleteConvFailed'), 'error', (err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -243,29 +245,29 @@ export function ChatDetailsPanel({
     try {
       await leaveGroup(conversation.id, currentUser.uid);
       setConfirmLeaveOpen(false);
-      showToast('Left group conversation', 'info');
+      showToast(t('det.leftGroup'), 'info');
       onDeleted();
     } catch (err: unknown) {
-      showToast('Could not leave group', 'error', (err as Error).message);
+      showToast(t('det.leaveGroupFailed'), 'error', (err as Error).message);
     } finally {
       setBusy(false);
     }
   };
 
   const displayTitle = isGroup
-    ? conversation.groupName || 'Group Chat'
-    : (partner && conversation.nicknames?.[partner.uid]) || partner?.displayName || 'User';
+    ? conversation.groupName || t('chat.groupChat')
+    : (partner && conversation.nicknames?.[partner.uid]) || partner?.displayName || t('privacy.userFallback');
 
   return (
     <aside className="w-full lg:w-[308px] xl:w-[324px] shrink-0 h-full bg-[#FFFFFF] dark:bg-[#141413] flex flex-col overflow-y-auto pb-[env(safe-area-inset-bottom)]">
       <div className="px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:py-3 border-b border-[#EFEFEC] dark:border-[#232320] flex items-center justify-between shrink-0">
         <h2 className="font-display text-sm font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
-          Inspector
+          {t('det.inspector')}
         </h2>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close details panel"
+          aria-label={t('det.closePanel')}
           className="p-1.5 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
         >
           <X className="w-4 h-4" />
@@ -294,7 +296,7 @@ export function ChatDetailsPanel({
                 type="button"
                 disabled={busy}
                 onClick={() => groupAvatarInputRef.current?.click()}
-                title="Change group photo"
+                title={t('details.changePhoto')}
                 className="absolute bottom-0 right-0 p-1.5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6] text-white hover:opacity-90 ring-2 ring-[#FFFFFF] dark:ring-[#181816] cursor-pointer"
               >
                 <Camera className="w-3.5 h-3.5" />
@@ -327,7 +329,7 @@ export function ChatDetailsPanel({
 
         <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5 font-mono">
           {isGroup
-            ? `${conversation.participants.length} members`
+            ? t('chat.membersCount', { count: conversation.participants.length })
             : partner?.username
               ? `@${partner.username}`
               : ''}
@@ -348,7 +350,7 @@ export function ChatDetailsPanel({
             }}
             className="mt-2 text-xs font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer"
           >
-            Edit group name
+            {t('det.editGroupName')}
           </button>
         )}
       </div>
@@ -365,7 +367,7 @@ export function ChatDetailsPanel({
           ) : (
             <Bell className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92]" />
           )}
-          <span>{isMuted ? 'Unmute' : 'Mute'}</span>
+          <span>{isMuted ? t('details.unmute') : t('details.mute')}</span>
         </button>
         <button
           type="button"
@@ -373,7 +375,7 @@ export function ChatDetailsPanel({
           className="flex flex-col items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-[#F4F4F1] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-medium text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap"
         >
           <Search className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92]" />
-          <span>Search chat</span>
+          <span>{t('det.searchChat')}</span>
         </button>
       </div>
 
@@ -382,24 +384,24 @@ export function ChatDetailsPanel({
         <div>
           <div className="flex items-center gap-1.5 text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-2.5">
             <Palette className="w-3.5 h-3.5" />
-            <span>Chat Theme</span>
+            <span>{t('details.theme')}</span>
           </div>
           <div className="flex items-center gap-2">
-            {Object.values(CHAT_THEMES).map((t) => {
-              const selected = activeThemeId === t.id;
+            {Object.values(CHAT_THEMES).map((themeItem) => {
+              const selected = activeThemeId === themeItem.id;
               return (
                 <button
-                  key={t.id}
+                  key={themeItem.id}
                   type="button"
-                  title={t.name}
-                  aria-label={`Set theme ${t.name}`}
+                  title={themeItem.name}
+                  aria-label={t('det.setTheme', { name: themeItem.name })}
                   onClick={() =>
                     updateConversationCustomization({
                       conversationId: conversation.id,
-                      themeId: t.id,
-                    }).catch((e) => showToast('Could not update theme', 'error', e.message))
+                      themeId: themeItem.id,
+                    }).catch((e) => showToast(t('det.themeFailed'), 'error', e.message))
                   }
-                  style={{ backgroundColor: t.swatch }}
+                  style={{ backgroundColor: themeItem.swatch }}
                   className={`w-7 h-7 rounded-full flex items-center justify-center text-white transition-transform cursor-pointer ${
                     selected
                       ? 'ring-2 ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#181816] ring-[#141413] dark:ring-[#F5F4F0] scale-105'
@@ -415,7 +417,7 @@ export function ChatDetailsPanel({
 
         <div>
           <p className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-2">
-            Quick Reaction
+            {t('det.quickReaction')}
           </p>
           <div className="flex items-center gap-1">
             {QUICK_EMOJI_CHOICES.map((emoji) => (
@@ -426,7 +428,7 @@ export function ChatDetailsPanel({
                   updateConversationCustomization({
                     conversationId: conversation.id,
                     quickEmoji: emoji,
-                  }).catch((e) => showToast('Error', 'error', e.message))
+                  }).catch((e) => showToast(t('common.error'), 'error', e.message))
                 }
                 className={`w-8 h-8 rounded-lg flex items-center justify-center text-base transition-colors cursor-pointer ${
                   activeQuickEmoji === emoji
@@ -443,7 +445,7 @@ export function ChatDetailsPanel({
         {/* Nicknames */}
         <div>
           <p className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-2">
-            Nicknames
+            {t('details.nicknames')}
           </p>
           <div className="space-y-1.5">
             {conversation.participants.map((uid) => {
@@ -464,7 +466,7 @@ export function ChatDetailsPanel({
                           if (e.key === 'Enter') handleSaveNickname(uid);
                           if (e.key === 'Escape') setEditingNickUid(null);
                         }}
-                        placeholder={p?.displayName || 'Nickname'}
+                        placeholder={p?.displayName || t('details.nicknames')}
                         className="flex-1 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-2.5 py-1 text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
                       />
                       <button
@@ -479,8 +481,8 @@ export function ChatDetailsPanel({
                     <>
                       <div className="min-w-0">
                         <p className="font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
-                          {currentNick || p?.displayName || 'Member'}
-                          {uid === currentUser.uid ? ' (You)' : ''}
+                          {currentNick || p?.displayName || t('cw.member')}
+                          {uid === currentUser.uid ? t('cw.youParen') : ''}
                         </p>
                         {currentNick && (
                           <p className="text-[11px] text-[#9A9A92] truncate">{p?.displayName}</p>
@@ -492,7 +494,7 @@ export function ChatDetailsPanel({
                           setEditingNickUid(uid);
                           setNickDraft(currentNick);
                         }}
-                        title="Edit nickname"
+                        title={t('det.editNickname')}
                         className="p-1.5 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer shrink-0"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
@@ -511,7 +513,7 @@ export function ChatDetailsPanel({
         <div className="p-4 border-b border-[#E4E4E0] dark:border-[#282825] space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
-              Members ({conversation.participants.length})
+              {t('details.members')} ({conversation.participants.length})
             </h4>
             {isAdmin && (
               <button
@@ -524,7 +526,7 @@ export function ChatDetailsPanel({
                 className="inline-flex items-center gap-1 text-xs font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer"
               >
                 <UserPlus className="w-3.5 h-3.5" />
-                Add
+                {t('det.add')}
               </button>
             )}
           </div>
@@ -535,7 +537,7 @@ export function ChatDetailsPanel({
                 type="text"
                 value={memberSearch}
                 onChange={(e) => handleSearchAddMembers(e.target.value)}
-                placeholder="Search username..."
+                placeholder={t('det.searchUsername')}
                 className="w-full rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] px-2.5 py-1.5 text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
               />
               <div className="max-h-36 overflow-y-auto space-y-1">
@@ -549,22 +551,22 @@ export function ChatDetailsPanel({
                         actorUid: currentUser.uid,
                         actorName: currentUser.displayName,
                         targetUid: u.uid,
-                        groupName: conversation.groupName || 'Group Chat',
+                        groupName: conversation.groupName || t('chat.groupChat'),
                       });
                       setShowAddMember(false);
-                      showToast(`Added ${u.displayName}`, 'success');
+                      showToast(t('det.addedUser', { name: u.displayName }), 'success');
                     }}
                     className="w-full flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-left text-xs cursor-pointer"
                   >
                     <span className="truncate font-medium text-[#141413] dark:text-[#F5F4F0]">
                       {u.displayName} (@{u.username})
                     </span>
-                    <span className="text-[#2563EB] dark:text-[#60A5FA] font-semibold">Add</span>
+                    <span className="text-[#2563EB] dark:text-[#60A5FA] font-semibold">{t('det.add')}</span>
                   </button>
                 ))}
                 {searchResults.length === 0 && (
                   <p className="text-[11px] text-[#9A9A92] text-center py-2">
-                    No users available.
+                    {t('det.noUsersAvailable')}
                   </p>
                 )}
               </div>
@@ -581,11 +583,11 @@ export function ChatDetailsPanel({
                     <Avatar src={p?.avatar} name={p?.displayName || uid} size="xs" />
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
-                        {p?.displayName || 'Member'}
-                        {uid === currentUser.uid ? ' (You)' : ''}
+                        {p?.displayName || t('cw.member')}
+                        {uid === currentUser.uid ? t('cw.youParen') : ''}
                       </p>
                       <p className="text-[11px] text-[#9A9A92] truncate">
-                        {memberIsAdmin ? 'Admin' : 'Member'}
+                        {memberIsAdmin ? t('cw.adminRole') : t('cw.member')}
                       </p>
                     </div>
                   </div>
@@ -596,12 +598,12 @@ export function ChatDetailsPanel({
                         onClick={() =>
                           setGroupAdminRole(conversation.id, uid, !memberIsAdmin).then(() =>
                             showToast(
-                              memberIsAdmin ? 'Removed admin role' : 'Promoted to admin',
+                              memberIsAdmin ? t('det.removedAdmin') : t('det.promotedAdmin'),
                               'info'
                             )
                           )
                         }
-                        title={memberIsAdmin ? 'Demote admin' : 'Make admin'}
+                        title={memberIsAdmin ? t('det.demoteAdmin') : t('det.makeAdmin')}
                         className="p-1 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
                       >
                         <Shield className="w-3.5 h-3.5" />
@@ -610,10 +612,10 @@ export function ChatDetailsPanel({
                         type="button"
                         onClick={() =>
                           removeGroupMember(conversation.id, uid).then(() =>
-                            showToast('Member removed', 'info')
+                            showToast(t('det.memberRemoved'), 'info')
                           )
                         }
-                        title="Remove member"
+                        title={t('det.removeMember')}
                         className="p-1 rounded-lg text-[#9A9A92] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
                       >
                         <UserMinus className="w-3.5 h-3.5" />
@@ -630,20 +632,26 @@ export function ChatDetailsPanel({
       {/* Shared Media / Files / Links */}
       <div className="p-4 border-b border-[#E4E4E0] dark:border-[#282825]">
         <div className="flex items-center gap-4 border-b border-[#E4E4E0] dark:border-[#282825] mb-3">
-          {(['media', 'files', 'links'] as const).map((t) => {
-            const active = sharedTab === t;
+          {(['media', 'files', 'links'] as const).map((tabKey) => {
+            const active = sharedTab === tabKey;
+            const tabLabel =
+              tabKey === 'media'
+                ? t('details.media')
+                : tabKey === 'files'
+                  ? t('details.files')
+                  : t('det.links');
             return (
               <button
-                key={t}
+                key={tabKey}
                 type="button"
-                onClick={() => setSharedTab(t)}
-                className={`relative pb-2 text-xs font-medium capitalize transition-colors cursor-pointer ${
+                onClick={() => setSharedTab(tabKey)}
+                className={`relative pb-2 text-xs font-medium transition-colors cursor-pointer ${
                   active
                     ? 'text-[#141413] dark:text-[#F5F4F0]'
                     : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
                 }`}
               >
-                {t}
+                {tabLabel}
                 {active && (
                   <span className="absolute inset-x-0 bottom-[-1px] h-[2px] rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
                 )}
@@ -654,7 +662,7 @@ export function ChatDetailsPanel({
 
         {sharedTab === 'media' &&
           (sharedMedia.length === 0 ? (
-            <p className="text-xs text-[#9A9A92]">No shared photos or videos yet.</p>
+            <p className="text-xs text-[#9A9A92]">{t('det.noMedia')}</p>
           ) : (
             <div className="grid grid-cols-3 gap-1.5">
               {sharedMedia.slice(0, 9).map((item, idx) => (
@@ -693,7 +701,7 @@ export function ChatDetailsPanel({
 
         {sharedTab === 'files' &&
           (sharedFiles.length === 0 ? (
-            <p className="text-xs text-[#9A9A92]">No shared documents yet.</p>
+            <p className="text-xs text-[#9A9A92]">{t('det.noFiles')}</p>
           ) : (
             <div className="space-y-2">
               {sharedFiles.slice(0, 8).map((file, idx) => (
@@ -705,9 +713,9 @@ export function ChatDetailsPanel({
                   variant="panel"
                   onMissing={() =>
                     showToast(
-                      'Tệp không khả dụng',
+                      t('chat.mediaUnavailable'),
                       'error',
-                      'Tệp cũ này không còn trên máy chủ. Hãy gửi lại để lưu vĩnh viễn.'
+                      t('cw.oldFileMissing')
                     )
                   }
                 />
@@ -717,7 +725,7 @@ export function ChatDetailsPanel({
 
         {sharedTab === 'links' &&
           (sharedLinks.length === 0 ? (
-            <p className="text-xs text-[#9A9A92]">No shared links yet.</p>
+            <p className="text-xs text-[#9A9A92]">{t('det.noLinks')}</p>
           ) : (
             <div className="space-y-2">
               {sharedLinks.slice(0, 10).map((url) => (
@@ -745,7 +753,7 @@ export function ChatDetailsPanel({
             className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors cursor-pointer"
           >
             <Ban className="w-4 h-4" />
-            {isBlocked ? 'Unblock User' : 'Block User'}
+            {isBlocked ? t('details.unblockUser') : t('details.blockUser')}
           </button>
         )}
 
@@ -756,7 +764,7 @@ export function ChatDetailsPanel({
             className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
-            Leave Group
+            {t('details.leaveGroup')}
           </button>
         )}
 
@@ -767,16 +775,16 @@ export function ChatDetailsPanel({
             className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
           >
             <Trash2 className="w-4 h-4" />
-            Delete Conversation
+            {t('details.deleteChat')}
           </button>
         )}
       </div>
 
       <ConfirmModal
         open={confirmDeleteOpen}
-        title="Delete Conversation"
-        description="This permanently removes the conversation thread. Are you sure you want to continue?"
-        confirmLabel="Delete"
+        title={t('details.deleteTitle')}
+        description={t('det.deleteConfirmDesc')}
+        confirmLabel={t('common.delete')}
         danger
         loading={busy}
         onConfirm={handleDelete}
@@ -785,9 +793,9 @@ export function ChatDetailsPanel({
 
       <ConfirmModal
         open={confirmLeaveOpen}
-        title="Leave Group"
-        description="You will stop receiving messages from this group unless an admin adds you back."
-        confirmLabel="Leave Group"
+        title={t('details.leaveTitle')}
+        description={t('det.leaveConfirmDesc')}
+        confirmLabel={t('details.leaveGroup')}
         danger
         loading={busy}
         onConfirm={handleLeaveGroup}
@@ -796,7 +804,7 @@ export function ChatDetailsPanel({
 
       <AvatarCropModal
         file={pendingGroupAvatarFile}
-        title="Crop & Resize Group Photo"
+        title={t('details.saveAvatarTitle')}
         onCancel={() => setPendingGroupAvatarFile(null)}
         onPickAnother={() => groupAvatarInputRef.current?.click()}
         onConfirm={handleConfirmGroupAvatar}

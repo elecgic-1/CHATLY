@@ -32,6 +32,7 @@ import { LIMITS } from '../../utils/validation';
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   theme: 'system',
+  language: 'en',
   messageNotifications: true,
   groupNotifications: true,
   soundEnabled: true,

@@ -13,7 +13,9 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   static getDerivedStateFromError(error: Error): State {
-    let message = error.message || 'An unexpected error occurred.';
+    const isVi =
+      typeof window !== 'undefined' && window.localStorage.getItem('chatly_language') === 'vi';
+    let message = error.message || (isVi ? 'Đã xảy ra lỗi không mong muốn.' : 'An unexpected error occurred.');
     try {
       const parsed = JSON.parse(message);
       if (parsed?.error) {
@@ -27,6 +29,8 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
   render() {
     if (this.state.hasError) {
+      const isVi =
+        typeof window !== 'undefined' && window.localStorage.getItem('chatly_language') === 'vi';
       return (
         <div className="min-h-dvh flex items-center justify-center bg-[#F7F7F5] dark:bg-[#111110] px-6">
           <div className="max-w-md w-full rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-8 text-center shadow-sm">
@@ -34,7 +38,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
               <AlertTriangle className="w-6 h-6" />
             </div>
             <h1 className="font-display text-xl font-semibold text-[#141413] dark:text-[#F5F4F0] mb-2">
-              Something went wrong
+              {isVi ? 'Đã xảy ra lỗi' : 'Something went wrong'}
             </h1>
             <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] mb-6 break-words">
               {this.state.message}
@@ -45,7 +49,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className="w-4 h-4" />
-              Reload Application
+              {isVi ? 'Tải lại ứng dụng' : 'Reload Application'}
             </button>
           </div>
         </div>

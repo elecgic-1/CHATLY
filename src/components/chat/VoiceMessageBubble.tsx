@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Play, Pause, Loader2, VolumeX } from 'lucide-react';
 import { useStoredMediaUrl } from '../../services/storage/firestoreFileStore';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 interface VoiceMessageBubbleProps {
   url: string;
@@ -18,6 +19,7 @@ function formatAudioSeconds(sec: number): string {
 }
 
 export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBubbleProps) {
+  const { language } = useLanguage();
   const { resolvedUrl, loading, missing } = useStoredMediaUrl(url);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -105,7 +107,11 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
         }`}
       >
         <VolumeX className="w-4 h-4 shrink-0" />
-        <span>Tin nhắn thoại không còn khả dụng</span>
+        <span>
+          {language === 'vi'
+            ? 'Tin nhắn thoại không còn khả dụng'
+            : 'Voice message no longer available'}
+        </span>
       </div>
     );
   }
@@ -116,7 +122,15 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
         type="button"
         onClick={togglePlay}
         disabled={loading}
-        aria-label={playing ? 'Pause voice message' : 'Play voice message'}
+        aria-label={
+          playing
+            ? language === 'vi'
+              ? 'Tạm dừng tin nhắn thoại'
+              : 'Pause voice message'
+            : language === 'vi'
+              ? 'Phát tin nhắn thoại'
+              : 'Play voice message'
+        }
         className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer disabled:opacity-60 ${
           isMine
             ? 'bg-white text-[#141413] hover:bg-white/90'
@@ -141,7 +155,11 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
                 key={idx}
                 type="button"
                 onClick={() => handleScrub(idx)}
-                aria-label={`Seek voice message ${Math.round(((idx + 1) / WAVEFORM_WEIGHTS.length) * 100)}%`}
+                aria-label={
+                  language === 'vi'
+                    ? `Tua tin nhắn thoại ${Math.round(((idx + 1) / WAVEFORM_WEIGHTS.length) * 100)}%`
+                    : `Seek voice message ${Math.round(((idx + 1) / WAVEFORM_WEIGHTS.length) * 100)}%`
+                }
                 style={{ height: `${weight}%` }}
                 className={`flex-1 min-w-[3px] rounded-full transition-colors cursor-pointer ${
                   isMine

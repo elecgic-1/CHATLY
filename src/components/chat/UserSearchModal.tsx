@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Search, MessageSquare, X, Loader2, UserSearch, AlertCircle } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { isStatusNoteActive, searchUsers } from '../../services/users/userService';
+import { useLanguage } from '../../contexts/LanguageContext';
 import type { UserPublicProfile } from '../../types/chatly';
 
 interface UserSearchPanelProps {
@@ -19,6 +20,7 @@ export function UserSearchPanel({
   onClose,
   embedded = false,
 }: UserSearchPanelProps) {
+  const { t } = useLanguage();
   const [queryText, setQueryText] = useState(initialQuery);
   const [results, setResults] = useState<UserPublicProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,15 +53,14 @@ export function UserSearchPanel({
       } catch (err: unknown) {
         if (!cancelled) {
           setResults([]);
-          const rawMsg = (err as Error)?.message || 'Unable to load people right now.';
+          const rawMsg = (err as Error)?.message || t('modal.dirError');
           let displayMsg = rawMsg;
           if (rawMsg.startsWith('{')) {
             try {
               const parsed = JSON.parse(rawMsg) as { error?: string };
-              displayMsg =
-                parsed.error || 'Could not search directory. Please refresh and try again.';
+              displayMsg = parsed.error || t('modal.dirError');
             } catch {
-              displayMsg = 'Could not search directory. Please refresh and try again.';
+              displayMsg = t('modal.dirError');
             }
           }
           setSearchError(displayMsg);
@@ -92,14 +93,14 @@ export function UserSearchPanel({
         <div className="flex items-center gap-2.5">
           <UserSearch className="w-5 h-5 text-[#2563EB] dark:text-[#60A5FA]" />
           <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
-            Find People
+            {t('modal.findPeople')}
           </h2>
         </div>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close user search"
+            aria-label={t('modal.closeUserSearch')}
             className="p-1.5 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -115,14 +116,14 @@ export function UserSearchPanel({
             autoFocus
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
-            placeholder="Type a few letters of a name or @username..."
+            placeholder={t('modal.searchPlaceholder')}
             className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-10 pr-9 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
           />
           {queryText && (
             <button
               type="button"
               onClick={() => setQueryText('')}
-              aria-label="Clear search"
+              aria-label={t('modal.clearSearch')}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -131,8 +132,8 @@ export function UserSearchPanel({
         </div>
         <p className="mt-2 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
           {trimmedQuery
-            ? `Showing matching people (${results.length})`
-            : 'Type a few letters to filter, or pick someone from the list below.'}
+            ? t('modal.showingMatching', { count: results.length })
+            : t('modal.searchHint')}
         </p>
       </div>
 
@@ -140,7 +141,7 @@ export function UserSearchPanel({
         {loading ? (
           <div className="py-10 flex items-center justify-center gap-2 text-sm text-[#6E6E68] dark:text-[#9A9A92]">
             <Loader2 className="w-4 h-4 animate-spin" />
-            Searching directory...
+            {t('modal.searchingDir')}
           </div>
         ) : searchError ? (
           <div className="m-2 flex items-start gap-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-3.5 text-sm text-rose-700 dark:text-rose-300">
@@ -150,8 +151,8 @@ export function UserSearchPanel({
         ) : results.length === 0 ? (
           <div className="py-10 px-4 text-center text-sm text-[#6E6E68] dark:text-[#9A9A92]">
             {trimmedQuery
-              ? `No users found matching "${trimmedQuery}".`
-              : 'No other users have completed their Chatly profile yet.'}
+              ? t('modal.noMatchingUsers', { query: trimmedQuery })
+              : t('modal.noOtherUsers')}
           </div>
         ) : (
           results.map((user) => {
@@ -187,7 +188,7 @@ export function UserSearchPanel({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] dark:bg-[#3B82F6] hover:opacity-90 text-white text-xs font-medium transition-opacity shrink-0 disabled:opacity-60 cursor-pointer"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
-                  {startingUid === user.uid ? 'Opening...' : 'Message'}
+                  {startingUid === user.uid ? t('modal.opening') : t('modal.messageBtn')}
                 </button>
               </div>
             );

@@ -20,6 +20,7 @@ import {
 } from '../../services/calls/webrtcService';
 import type { CallSession, CallType } from '../../types/chatly';
 import { useToast } from '../../contexts/ToastContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { playChimeSound } from '../../utils/validation';
 
 interface OutgoingCallTarget {
@@ -64,6 +65,7 @@ export function CallModal({
   onClose,
 }: CallModalProps) {
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const [activeCallId, setActiveCallId] = useState<string | null>(incomingCall?.id || null);
   const [callState, setCallState] = useState<CallSession | null>(incomingCall);
   const [acceptedLocally, setAcceptedLocally] = useState(false);
@@ -91,7 +93,7 @@ export function CallModal({
 
   const activeCallType: CallType = outgoingTarget?.callType || incomingCall?.callType || 'voice';
   const partnerName =
-    outgoingTarget?.calleeName || incomingCall?.callerName || 'CHATLY User';
+    outgoingTarget?.calleeName || incomingCall?.callerName || t('chat.chatlyUser');
   const partnerAvatar = outgoingTarget?.calleeAvatar || incomingCall?.callerAvatar;
 
   const isIncomingRinging =
@@ -184,7 +186,7 @@ export function CallModal({
 
   const acquireMediaStream = async (callType: CallType): Promise<MediaStream | null> => {
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-      throw new Error('Camera and microphone require HTTPS or localhost in your browser.');
+      throw new Error(t('call.httpsRequired'));
     }
 
     if (callType === 'video') {
@@ -193,9 +195,7 @@ export function CallModal({
       } catch (err) {
         const name = (err as { name?: string })?.name || '';
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-          throw new Error(
-            'Camera/microphone permission was denied. Please allow access in your browser.'
-          );
+          throw new Error(t('call.permDenied'));
         }
         if (HARDWARE_FALLBACK_ERRORS.has(name)) {
           try {
@@ -206,16 +206,16 @@ export function CallModal({
             setCameraOff(true);
             const camReason =
               name === 'NotReadableError' || name === 'TrackStartError'
-                ? 'Camera is currently in use by another app. Close it and click the camera button to retry.'
+                ? t('call.camBusy')
                 : name === 'NotFoundError' || name === 'DevicesNotFoundError'
-                  ? 'No webcam was detected. Continuing with microphone only.'
-                  : 'Continuing with microphone only because no camera could be accessed.';
-            showToast('Camera unavailable', 'info', camReason);
+                  ? t('call.noWebcam')
+                  : t('call.camFallback');
+            showToast(t('call.camUnavailable'), 'info', camReason);
             return audioOnly;
           } catch (audioErr) {
             const audioErrName = (audioErr as { name?: string })?.name || '';
             if (audioErrName === 'NotAllowedError' || audioErrName === 'PermissionDeniedError') {
-              throw new Error('Microphone permission was denied. Please allow access.');
+              throw new Error(t('call.micPermDenied'));
             }
             try {
               const videoOnly = await navigator.mediaDevices.getUserMedia({
@@ -223,16 +223,12 @@ export function CallModal({
                 video: true,
               });
               setMuted(true);
-              showToast('Microphone unavailable', 'info', 'Continuing with camera only.');
+              showToast(t('call.micUnavailable'), 'info', t('call.camOnly'));
               return videoOnly;
             } catch {
               setMuted(true);
               setCameraOff(true);
-              showToast(
-                'Listen-only mode',
-                'info',
-                'No microphone or camera detected — you can still hear/watch the call.'
-              );
+              showToast(t('call.listenOnlyTitle'), 'info', t('call.listenOnlyBoth'));
               return null;
             }
           }
@@ -246,17 +242,11 @@ export function CallModal({
     } catch (err) {
       const name = (err as { name?: string })?.name || '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        throw new Error(
-          'Microphone permission was denied. Please allow microphone access in your browser.'
-        );
+        throw new Error(t('call.micPermDenied'));
       }
       if (HARDWARE_FALLBACK_ERRORS.has(name)) {
         setMuted(true);
-        showToast(
-          'Listen-only mode',
-          'info',
-          'No microphone detected — you can still listen to the call.'
-        );
+        showToast(t('call.listenOnlyTitle'), 'info', t('call.listenOnlyMic'));
         return null;
       }
       throw err;
@@ -310,11 +300,7 @@ export function CallModal({
         setCallPhase('reconnecting');
       } else if (state === 'failed') {
         setCallPhase('failed');
-        showToast(
-          'Call connection failed',
-          'error',
-          'Peer-to-peer connection could not be established across this network.'
-        );
+        showToast(t('call.connFailedTitle'), 'error', t('call.connFailedDesc'));
       }
     };
 
@@ -383,9 +369,9 @@ export function CallModal({
       } catch (err: unknown) {
         if (!effectCancelled && (err as Error)?.message !== 'Call cancelled.') {
           showToast(
-            'Could not start call',
+            t('call.startFailed'),
             'error',
-            (err as Error).message || 'Please allow microphone/camera permissions.'
+            (err as Error).message || t('call.allowPerms')
           );
         }
         if (!effectCancelled) {
@@ -407,9 +393,11 @@ export function CallModal({
     const timer = window.setTimeout(async () => {
       if (closedRef.current) return;
       await updateCallStatus(activeCallId, 'missed');
-      const label = outgoingTarget.callType === 'video' ? 'video call' : 'voice call';
-      postCallLogOnce(outgoingTarget.conversationId, `Missed ${label}`);
-      showToast('No answer', 'info', `${outgoingTarget.calleeName} did not answer.`);
+      postCallLogOnce(
+        outgoingTarget.conversationId,
+        outgoingTarget.callType === 'video' ? t('call.missedVideoLog') : t('call.missedVoiceLog')
+      );
+      showToast(t('call.noAnswer'), 'info', t('call.didNotAnswer', { name: outgoingTarget.calleeName }));
       safeClose();
     }, 45_000);
     return () => window.clearTimeout(timer);
@@ -523,9 +511,9 @@ export function CallModal({
     } catch (err: unknown) {
       if ((err as Error)?.message !== 'Call cancelled.') {
         showToast(
-          'Call error',
+          t('call.errorTitle'),
           'error',
-          (err as Error).message || 'Unable to access microphone/camera.'
+          (err as Error).message || t('call.unableAccess')
         );
       }
       await updateCallStatus(incomingCall.id, 'ended');
@@ -540,7 +528,7 @@ export function CallModal({
       await updateCallStatus(incomingCall.id, 'rejected');
       postCallLogOnce(
         incomingCall.conversationId,
-        `Declined ${incomingCall.callType === 'video' ? 'video' : 'voice'} call`
+        incomingCall.callType === 'video' ? t('call.declinedVideoLog') : t('call.declinedVoiceLog')
       );
     }
     safeClose();
@@ -552,13 +540,15 @@ export function CallModal({
     if (id) {
       await updateCallStatus(id, 'ended');
     }
-    const label = activeCallType === 'video' ? 'Video call' : 'Voice call';
+    const label = activeCallType === 'video' ? t('call.videoCallLabel') : t('call.voiceCallLabel');
     const summary =
       durationRef.current > 0
         ? `${label} · ${formatDuration(durationRef.current)}`
         : callState?.status === 'accepted' || acceptedLocally
-          ? `${label} ended`
-          : `Missed ${label.toLowerCase()}`;
+          ? t('call.callEndedLog', { label })
+          : activeCallType === 'video'
+            ? t('call.missedVideoLog')
+            : t('call.missedVoiceLog');
     postCallLogOnce(convId, summary);
     safeClose();
   };
@@ -566,12 +556,12 @@ export function CallModal({
   const toggleMute = () => {
     const stream = localStreamRef.current;
     if (!stream || stream.getAudioTracks().length === 0) {
-      showToast('No microphone detected', 'info', 'Your device has no active microphone track.');
+      showToast(t('call.noMicTitle'), 'info', t('call.noMicDesc'));
       return;
     }
     const nextMuted = !muted;
-    stream.getAudioTracks().forEach((t) => {
-      t.enabled = !nextMuted;
+    stream.getAudioTracks().forEach((tr) => {
+      tr.enabled = !nextMuted;
     });
     setMuted(nextMuted);
   };
@@ -582,14 +572,14 @@ export function CallModal({
 
     if (videoTracks.length === 0) {
       if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-        showToast('Camera unavailable', 'error', 'Camera access is not supported in this window.');
+        showToast(t('call.camUnavailable'), 'error', t('call.camUnsupported'));
         return;
       }
       try {
         const camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
         const newTrack = camStream.getVideoTracks()[0];
         if (!newTrack) {
-          showToast('No camera detected', 'info', 'Your device did not return a video track.');
+          showToast(t('call.noCameraTitle'), 'info', t('call.camNoTrack'));
           return;
         }
         const targetStream = stream || new MediaStream();
@@ -618,31 +608,19 @@ export function CallModal({
       } catch (err: unknown) {
         const name = (err as { name?: string })?.name || '';
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-          showToast(
-            'Camera permission blocked',
-            'error',
-            'Allow Camera access in Windows Settings → Privacy & security → Camera.'
-          );
+          showToast(t('call.camBlockedTitle'), 'error', t('call.camBlockedWin'));
         } else if (name === 'NotReadableError' || name === 'TrackStartError') {
-          showToast(
-            'Camera in use',
-            'error',
-            'Close other apps using the webcam (Zoom, Discord, Camera, browser) and try again.'
-          );
+          showToast(t('call.camInUseTitle'), 'error', t('call.camInUseWin'));
         } else {
-          showToast(
-            'No camera detected',
-            'info',
-            'Check that your webcam is plugged in and enabled in Windows Device Manager.'
-          );
+          showToast(t('call.noCameraTitle'), 'info', t('call.camCheckWin'));
         }
       }
       return;
     }
 
     const nextOff = !cameraOff;
-    videoTracks.forEach((t) => {
-      t.enabled = !nextOff;
+    videoTracks.forEach((tr) => {
+      tr.enabled = !nextOff;
     });
     setCameraOff(nextOff);
   };
@@ -659,9 +637,9 @@ export function CallModal({
       if (sender && newTrack) {
         await sender.replaceTrack(newTrack);
       }
-      localStreamRef.current?.getVideoTracks().forEach((t) => {
-        t.stop();
-        localStreamRef.current?.removeTrack(t);
+      localStreamRef.current?.getVideoTracks().forEach((tr) => {
+        tr.stop();
+        localStreamRef.current?.removeTrack(tr);
       });
       if (localStreamRef.current && newTrack) {
         localStreamRef.current.addTrack(newTrack);
@@ -669,24 +647,26 @@ export function CallModal({
       setFacingMode(nextFacing);
       syncMediaElements();
     } catch {
-      showToast('Camera switch unavailable', 'info', 'Only one camera was detected.');
+      showToast(t('call.switchUnavailable'), 'info', t('call.onlyOneCam'));
     }
   };
 
   const formattedTimer = formatDuration(durationSec);
   const statusSubtitle = isIncomingRinging
-    ? `Incoming ${activeCallType} call...`
+    ? activeCallType === 'video'
+      ? t('call.incomingVideo')
+      : t('call.incomingVoice')
     : callPhase === 'connected'
       ? formattedTimer
       : callPhase === 'reconnecting'
-        ? 'Reconnecting...'
+        ? t('call.reconnecting')
         : callPhase === 'failed'
-          ? 'Connection failed'
+          ? t('call.connectionFailed')
           : callState?.status === 'accepted' || acceptedLocally || callPhase === 'connecting'
-            ? 'Connecting...'
+            ? t('call.connecting')
             : outgoingTarget
-              ? 'Ringing...'
-              : 'Connecting...';
+              ? t('call.ringing')
+              : t('call.connecting');
 
   return (
     <div
@@ -742,7 +722,7 @@ export function CallModal({
               className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F5A524] hover:bg-[#E09215] text-[#111110] text-xs font-semibold cursor-pointer"
             >
               <Volume2 className="w-4 h-4" />
-              Enable Audio
+              {t('call.enableAudio')}
             </button>
           )}
 
@@ -755,7 +735,7 @@ export function CallModal({
                 className="flex items-center gap-2 px-6 py-3 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-60"
               >
                 <PhoneOff className="w-4 h-4" />
-                Decline
+                {t('call.decline')}
               </button>
               <button
                 type="button"
@@ -764,7 +744,7 @@ export function CallModal({
                 className="flex items-center gap-2 px-6 py-3 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-60"
               >
                 <Phone className="w-4 h-4" />
-                {accepting ? 'Connecting...' : 'Accept'}
+                {accepting ? t('call.connecting') : t('call.accept')}
               </button>
             </>
           ) : (
@@ -772,7 +752,7 @@ export function CallModal({
               <button
                 type="button"
                 onClick={toggleMute}
-                aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+                aria-label={muted ? t('call.unmute') : t('call.mute')}
                 className={`p-3.5 rounded-full transition-colors cursor-pointer ${
                   muted ? 'bg-[#DC2626]/20 text-[#F87171]' : 'bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0]'
                 }`}
@@ -785,7 +765,7 @@ export function CallModal({
                   <button
                     type="button"
                     onClick={toggleCamera}
-                    aria-label={cameraOff ? 'Turn camera on' : 'Turn camera off'}
+                    aria-label={cameraOff ? t('call.cameraOn') : t('call.cameraOff')}
                     className={`p-3.5 rounded-full transition-colors cursor-pointer ${
                       cameraOff
                         ? 'bg-[#DC2626]/20 text-[#F87171]'
@@ -797,7 +777,7 @@ export function CallModal({
                   <button
                     type="button"
                     onClick={switchCamera}
-                    aria-label="Switch camera"
+                    aria-label={t('call.switchCamera')}
                     className="p-3.5 rounded-full bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0] transition-colors cursor-pointer"
                   >
                     <RefreshCw className="w-5 h-5" />
@@ -808,11 +788,11 @@ export function CallModal({
               <button
                 type="button"
                 onClick={handleEnd}
-                aria-label="End call"
+                aria-label={t('call.hangUp')}
                 className="flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-medium transition-colors cursor-pointer"
               >
                 <PhoneOff className="w-5 h-5" />
-                End Call
+                {t('call.hangUp')}
               </button>
             </>
           )}

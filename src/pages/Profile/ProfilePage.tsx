@@ -15,6 +15,7 @@ import { AvatarCropModal, type AvatarOutputSize } from '../../components/common/
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { uploadUserAvatar } from '../../services/storage/storageService';
 import {
   isStatusNoteActive,
@@ -35,6 +36,7 @@ import {
 export default function ProfilePage() {
   const { firebaseUser, profile, privateInfo } = useAuth();
   const { showToast } = useToast();
+  const { language, t } = useLanguage();
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   const [displayName, setDisplayName] = useState(profile?.displayName || '');
@@ -75,11 +77,11 @@ export default function ProfilePage() {
     e.target.value = '';
     if (!file) return;
     if (file.type && !ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      showToast('Invalid image', 'error', 'Avatar must be JPG, PNG, WEBP, or GIF.');
+      showToast(t('profile.invalidImage'), 'error', t('profile.invalidImageDesc'));
       return;
     }
     if (file.size > LIMITS.MAX_IMAGE_BYTES) {
-      showToast('File too large', 'error', 'Avatar image must be 10 MB or smaller.');
+      showToast(t('profile.fileTooLarge'), 'error', t('profile.fileTooLargeDesc'));
       return;
     }
     setPendingAvatarFile(file);
@@ -95,9 +97,13 @@ export default function ProfilePage() {
         avatar: url,
       });
       setPendingAvatarFile(null);
-      showToast('Avatar updated', 'success', `Saved at ${outputSize} × ${outputSize} px.`);
+      showToast(
+        t('profile.avatarUpdated'),
+        'success',
+        t('det.savedAtSize', { size: outputSize })
+      );
     } catch (err: unknown) {
-      showToast('Upload failed', 'error', (err as Error).message);
+      showToast(t('chat.uploadFailed'), 'error', (err as Error).message);
     } finally {
       setUploadingAvatar(false);
     }
@@ -122,7 +128,7 @@ export default function ProfilePage() {
       if (username.trim().toLowerCase() !== profile.usernameLowercase) {
         const available = await isUsernameAvailable(username);
         if (!available) {
-          setError('That username is already taken.');
+          setError(t('auth.usernameTaken'));
           setSavingProfile(false);
           return;
         }
@@ -135,9 +141,9 @@ export default function ProfilePage() {
         username: username.trim(),
         bio: bio.trim(),
       });
-      showToast('Profile saved', 'success');
+      showToast(t('profile.saved'), 'success');
     } catch (err: unknown) {
-      setError((err as Error).message || 'Could not update profile.');
+      setError((err as Error).message || t('profile.updateFailed'));
     } finally {
       setSavingProfile(false);
     }
@@ -148,9 +154,12 @@ export default function ProfilePage() {
     setSavingNote(true);
     try {
       await updateStatusNote(profile.uid, statusNote.trim());
-      showToast(statusNote.trim() ? '24h Status Note updated' : 'Status Note cleared', 'success');
+      showToast(
+        statusNote.trim() ? t('profile.noteUpdated') : t('profile.noteCleared'),
+        'success'
+      );
     } catch (err: unknown) {
-      showToast('Could not save note', 'error', (err as Error).message);
+      showToast(t('profile.noteSaveFailed'), 'error', (err as Error).message);
     } finally {
       setSavingNote(false);
     }
@@ -160,11 +169,11 @@ export default function ProfilePage() {
     e.preventDefault();
     setError('');
     if (!strength.valid) {
-      setError('New password must be at least 8 characters with uppercase, lowercase, and a number.');
+      setError(t('auth.pwRules'));
       return;
     }
     if (newPassword !== confirmNewPassword) {
-      setError('New passwords do not match.');
+      setError(t('auth.pwsDontMatch'));
       return;
     }
 
@@ -174,9 +183,9 @@ export default function ProfilePage() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmNewPassword('');
-      showToast('Password changed', 'success');
+      showToast(t('profile.pwChanged'), 'success');
     } catch (err: unknown) {
-      setError((err as Error).message || 'Could not change password. Check your current password.');
+      setError((err as Error).message || t('profile.pwChangeFailed'));
     } finally {
       setSavingPassword(false);
     }
@@ -191,7 +200,7 @@ export default function ProfilePage() {
             className="inline-flex items-center gap-2 text-sm font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back to Messages
+            {t('common.backToMessages')}
           </Link>
           <ChatlyLogo size="sm" />
         </div>
@@ -220,7 +229,7 @@ export default function ProfilePage() {
               type="button"
               disabled={uploadingAvatar}
               onClick={() => avatarInputRef.current?.click()}
-              title="Change avatar"
+              title={t('profile.changePhoto')}
               className="absolute bottom-0 right-0 p-2 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-md transition-colors cursor-pointer"
             >
               {uploadingAvatar ? (
@@ -247,18 +256,20 @@ export default function ProfilePage() {
             <div className="mt-4 flex flex-wrap items-center justify-center sm:justify-start gap-x-5 gap-y-2 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                {profile.isOnline ? 'Online' : formatLastSeen(profile.lastSeen)}
+                {profile.isOnline ? t('common.online') : formatLastSeen(profile.lastSeen)}
               </span>
               {privateInfo?.email && (
                 <span className="inline-flex items-center gap-1.5">
                   <Mail className="w-3.5 h-3.5 text-[#9A9A92]" />
-                  {privateInfo.email} (Private)
+                  {privateInfo.email} ({t('profile.privateLabel')})
                 </span>
               )}
               {profile.createdAt?.toDate && (
                 <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
                   <Calendar className="w-3.5 h-3.5 text-[#9A9A92]" />
-                  Joined {profile.createdAt.toDate().toLocaleDateString()}
+                  {t('profile.joined', {
+                    date: profile.createdAt.toDate().toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-US'),
+                  })}
                 </span>
               )}
             </div>
@@ -278,7 +289,7 @@ export default function ProfilePage() {
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
               <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                24-Hour Status Note
+                {t('profile.noteTitle')}
               </h2>
             </div>
             <span className="font-mono text-xs text-[#9A9A92] tabular-nums">
@@ -286,7 +297,7 @@ export default function ProfilePage() {
             </span>
           </div>
           <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mb-4">
-            Share a short note above your avatar in the Chatly Active strip. It disappears automatically after 24 hours.
+            {t('profile.noteDesc')}
           </p>
           <form onSubmit={handleNoteSave} className="flex flex-col sm:flex-row gap-3">
             <input
@@ -294,7 +305,7 @@ export default function ProfilePage() {
               maxLength={60}
               value={statusNote}
               onChange={(e) => setStatusNote(e.target.value)}
-              placeholder="Listening to lo-fi · Deep work mode..."
+              placeholder={t('profile.notePlaceholder')}
               className="flex-1 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
             />
             <div className="flex items-center gap-2">
@@ -307,14 +318,14 @@ export default function ProfilePage() {
                     setSavingNote(true);
                     try {
                       await updateStatusNote(profile.uid, '');
-                      showToast('Status note cleared', 'info');
+                      showToast(t('profile.noteCleared'), 'info');
                     } finally {
                       setSavingNote(false);
                     }
                   }}
                   className="px-4 py-2.5 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-sm font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 >
-                  Clear
+                  {t('profile.clear')}
                 </button>
               )}
               <button
@@ -322,7 +333,7 @@ export default function ProfilePage() {
                 disabled={savingNote}
                 className="px-5 py-2.5 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] text-[#F5F4F0] dark:text-[#141413] text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
               >
-                {savingNote ? 'Saving...' : 'Share Note'}
+                {savingNote ? t('common.saving') : t('profile.shareNote')}
               </button>
             </div>
           </form>
@@ -331,13 +342,13 @@ export default function ProfilePage() {
         {/* Edit Profile Form */}
         <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 sm:p-8">
           <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0] mb-5">
-            Profile Information
+            {t('profile.infoTitle')}
           </h2>
           <form onSubmit={handleProfileSave} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
-                  Display Name
+                  {t('profile.displayName')}
                 </label>
                 <input
                   type="text"
@@ -351,7 +362,7 @@ export default function ProfilePage() {
 
               <div>
                 <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
-                  Username
+                  {t('profile.username')}
                 </label>
                 <div className="relative">
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9A9A92] font-mono text-sm">
@@ -371,7 +382,7 @@ export default function ProfilePage() {
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">Bio</label>
+                <label className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">{t('profile.bio')}</label>
                 <span className="font-mono text-xs text-[#9A9A92] tabular-nums">
                   {bio.length}/{LIMITS.BIO_MAX}
                 </span>
@@ -381,7 +392,7 @@ export default function ProfilePage() {
                 maxLength={LIMITS.BIO_MAX}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                placeholder="Tell people a bit about yourself..."
+                placeholder={t('profile.bioPlaceholder')}
                 className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
               />
             </div>
@@ -392,7 +403,7 @@ export default function ProfilePage() {
                 disabled={savingProfile}
                 className="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
               >
-                {savingProfile ? 'Saving...' : 'Save Changes'}
+                {savingProfile ? t('common.saving') : t('profile.saveChanges')}
               </button>
             </div>
           </form>
@@ -402,12 +413,12 @@ export default function ProfilePage() {
         {isPasswordProvider && (
           <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 sm:p-8">
             <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0] mb-5">
-              Change Password
+              {t('profile.changePassword')}
             </h2>
             <form onSubmit={handlePasswordChange} className="space-y-4 max-w-md">
               <div>
                 <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
-                  Current Password
+                  {t('profile.currentPassword')}
                 </label>
                 <input
                   type="password"
@@ -419,7 +430,7 @@ export default function ProfilePage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
-                  New Password
+                  {t('profile.newPassword')}
                 </label>
                 <input
                   type="password"
@@ -430,13 +441,13 @@ export default function ProfilePage() {
                 />
                 {newPassword && (
                   <p className="mt-1 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                    Strength: {strength.label}
+                    {t('auth.strengthLabel', { label: strength.label })}
                   </p>
                 )}
               </div>
               <div>
                 <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
-                  Confirm New Password
+                  {t('profile.confirmNewPassword')}
                 </label>
                 <input
                   type="password"
@@ -451,7 +462,7 @@ export default function ProfilePage() {
                 disabled={savingPassword}
                 className="px-5 py-2.5 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] text-[#F5F4F0] dark:text-[#141413] text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
               >
-                {savingPassword ? 'Updating...' : 'Update Password'}
+                {savingPassword ? t('profile.updating') : t('profile.updatePassword')}
               </button>
             </form>
           </section>
@@ -460,7 +471,7 @@ export default function ProfilePage() {
 
       <AvatarCropModal
         file={pendingAvatarFile}
-        title="Crop & Resize Avatar"
+        title={t('details.cropAvatar')}
         onCancel={() => setPendingAvatarFile(null)}
         onPickAnother={() => avatarInputRef.current?.click()}
         onConfirm={handleConfirmCroppedAvatar}

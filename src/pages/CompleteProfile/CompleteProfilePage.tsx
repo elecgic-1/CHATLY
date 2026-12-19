@@ -5,6 +5,7 @@ import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
 import { Avatar } from '../../components/common/Avatar';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { isUsernameAvailable } from '../../services/users/userService';
 import {
   evaluatePasswordStrength,
@@ -17,6 +18,7 @@ export default function CompleteProfilePage() {
   const navigate = useNavigate();
   const { firebaseUser, profile, needsProfileCompletion } = useAuth();
   const { showToast } = useToast();
+  const { t } = useLanguage();
 
   const [displayName, setDisplayName] = useState(firebaseUser?.displayName || '');
   const [username, setUsername] = useState('');
@@ -68,13 +70,17 @@ export default function CompleteProfilePage() {
       try {
         const available = await isUsernameAvailable(trimmed);
         setUsernameStatus(available ? 'available' : 'taken');
-        setUsernameMsg(available ? `@${trimmed} is available` : 'This username is already taken.');
+        setUsernameMsg(
+          available
+            ? t('auth.usernameAvail', { username: trimmed })
+            : t('auth.usernameTaken')
+        );
       } catch {
         setUsernameStatus('idle');
       }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [username]);
+  }, [username, t]);
 
   if (!firebaseUser) return null;
 
@@ -95,12 +101,12 @@ export default function CompleteProfilePage() {
     }
 
     if (!strength.valid) {
-      setError('Password must be at least 8 characters with uppercase, lowercase, and a number.');
+      setError(t('auth.pwRules'));
       return;
     }
 
     if (password !== confirmPassword) {
-      setError('Confirm password does not match.');
+      setError(t('auth.pwMismatch'));
       return;
     }
 
@@ -109,8 +115,8 @@ export default function CompleteProfilePage() {
       const available = await isUsernameAvailable(username);
       if (!available) {
         setUsernameStatus('taken');
-        setUsernameMsg('This username is already taken.');
-        setError('Please choose a different username.');
+        setUsernameMsg(t('auth.usernameTaken'));
+        setError(t('auth.chooseDiffUser'));
         setSaving(false);
         return;
       }
@@ -121,10 +127,10 @@ export default function CompleteProfilePage() {
         password,
       });
 
-      showToast('Welcome to CHATLY!', 'success', 'Your profile and password setup is complete.');
+      showToast(t('auth.welcomeNewToast'), 'success', t('auth.cpDoneDesc'));
       navigate('/chat', { replace: true });
     } catch (err: unknown) {
-      setError((err as Error).message || 'Could not complete profile setup.');
+      setError((err as Error).message || t('auth.cpFailed'));
     } finally {
       setSaving(false);
     }
@@ -135,9 +141,9 @@ export default function CompleteProfilePage() {
 
   return (
     <AuthSplitShell
-      kicker="Almost there"
-      headline="Set your handle and password."
-      caption="Choose how friends find you on chatly and add a password so you can sign in with your username anytime."
+      kicker={t('auth.cpKicker')}
+      headline={t('auth.cpHeadline')}
+      caption={t('auth.cpCaption')}
     >
       <div className="space-y-5">
         <div className="flex items-center justify-between gap-4">
@@ -149,7 +155,7 @@ export default function CompleteProfilePage() {
             />
             <div className="min-w-0">
               <h1 className="font-display text-2xl font-bold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
-                Complete profile
+                {t('auth.cpTitle')}
               </h1>
               <p className="text-xs text-[#85847E] truncate">{firebaseUser.email}</p>
             </div>
@@ -159,7 +165,7 @@ export default function CompleteProfilePage() {
             onClick={() => logoutCurrentUser()}
             className="text-xs font-medium text-[#575652] dark:text-[#B4B3AC] hover:text-[#2563EB] shrink-0 cursor-pointer"
           >
-            Switch account
+            {t('auth.cpSwitchAccount')}
           </button>
         </div>
 
@@ -173,7 +179,7 @@ export default function CompleteProfilePage() {
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div>
             <label htmlFor="cp-displayName" className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1">
-              Display Name
+              {t('auth.displayName')}
             </label>
             <input
               id="cp-displayName"
@@ -189,7 +195,7 @@ export default function CompleteProfilePage() {
 
           <div>
             <label htmlFor="cp-username" className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1">
-              Username
+              {t('auth.username')}
             </label>
             <div className="relative">
               <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#85847E] text-sm">@</span>
@@ -200,7 +206,7 @@ export default function CompleteProfilePage() {
                 maxLength={24}
                 value={username}
                 onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
-                placeholder="your_username"
+                placeholder={t('auth.usernamePlaceholder')}
                 className={`${inputClass} pl-8 pr-9`}
               />
               {usernameStatus === 'checking' && (
@@ -222,7 +228,7 @@ export default function CompleteProfilePage() {
 
           <div>
             <label htmlFor="cp-password" className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1">
-              Password
+              {t('auth.password')}
             </label>
             <div className="relative">
               <input
@@ -232,13 +238,13 @@ export default function CompleteProfilePage() {
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
+                placeholder={t('auth.pwMinPlaceholder')}
                 className={`${inputClass} pr-10`}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -263,8 +269,8 @@ export default function CompleteProfilePage() {
                   ))}
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-[#85847E]">
-                  <span>Strength: {strength.label}</span>
-                  <span>8+ chars, upper, lower, number</span>
+                  <span>{t('auth.strengthLabel', { label: strength.label })}</span>
+                  <span>{t('auth.pwHint')}</span>
                 </div>
               </div>
             )}
@@ -272,7 +278,7 @@ export default function CompleteProfilePage() {
 
           <div>
             <label htmlFor="cp-confirm" className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1">
-              Confirm Password
+              {t('auth.confirmPassword')}
             </label>
             <div className="relative">
               <input
@@ -282,20 +288,20 @@ export default function CompleteProfilePage() {
                 autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter your password"
+                placeholder={t('auth.reenterPwPlaceholder')}
                 className={`${inputClass} pr-10`}
               />
               <button
                 type="button"
                 onClick={() => setShowConfirm((prev) => !prev)}
-                aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+                aria-label={showConfirm ? t('auth.hidePassword') : t('auth.showPassword')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
               >
                 {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
             {confirmPassword.length > 0 && !passwordsMatch && (
-              <p className="mt-1 text-xs text-[#DC2626]">Passwords do not match.</p>
+              <p className="mt-1 text-xs text-[#DC2626]">{t('auth.pwsDontMatch')}</p>
             )}
           </div>
 
@@ -304,7 +310,7 @@ export default function CompleteProfilePage() {
             disabled={saving || usernameStatus === 'taken' || usernameStatus === 'invalid'}
             className="w-full py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
           >
-            {saving ? 'Saving profile...' : 'Finish Setup'}
+            {saving ? t('auth.cpSaving') : t('auth.cpFinishBtn')}
           </button>
         </form>
       </div>

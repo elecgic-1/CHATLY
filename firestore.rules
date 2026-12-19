@@ -297,6 +297,19 @@ service cloud.firestore {
         && (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp);
     }
 
+    function isValidKickedUser(data, uid) {
+      return data.keys().hasAll(['uid', 'kickedBy', 'kickedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'reason', 'kickedBy', 'kickedAt'])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && isValidId(data.kickedBy)
+        && data.kickedBy == request.auth.uid
+        && data.kickedAt is timestamp
+        && (!('username' in data) || (data.username is string && data.username.size() <= 24))
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 60))
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 300));
+    }
+
     function isValidAdminConfig(data) {
       return data.keys().hasAll([
           'maintenanceMode', 'maintenanceMessage', 'minDesktopVersion',
@@ -304,12 +317,16 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'maintenanceMode', 'maintenanceMessage', 'minDesktopVersion',
-          'desktopDownloadUrl', 'updatedBy', 'updatedAt'
+          'desktopDownloadUrl', 'latestDesktopVersion', 'updateTitle',
+          'updateNotes', 'updatedBy', 'updatedAt'
         ])
         && data.maintenanceMode is bool
         && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300
         && data.minDesktopVersion is string && data.minDesktopVersion.size() <= 32
         && data.desktopDownloadUrl is string && data.desktopDownloadUrl.size() <= 500
+        && (!('latestDesktopVersion' in data) || (data.latestDesktopVersion is string && data.latestDesktopVersion.size() <= 32))
+        && (!('updateTitle' in data) || (data.updateTitle is string && data.updateTitle.size() <= 120))
+        && (!('updateNotes' in data) || (data.updateNotes is string && data.updateNotes.size() <= 1000))
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid
         && data.updatedAt is timestamp;
@@ -363,7 +380,7 @@ service cloud.firestore {
       allow delete: if false;
 
       match /private/info {
-        allow get: if isOwner(uid) && isValidId(uid);
+        allow get: if (isOwner(uid) || isAdmin()) && isValidId(uid);
         allow list: if false;
         allow create: if isOwner(uid)
           && isValidId(uid)
@@ -392,21 +409,28 @@ service cloud.firestore {
       }
 
       match /sessions/{sessionId} {
-        allow get: if isOwner(uid) && isValidId(uid) && isValidId(sessionId);
-        allow list: if isOwner(uid);
+        allow get: if (isOwner(uid) || isAdmin()) && isValidId(uid) && isValidId(sessionId);
+        allow list: if isOwner(uid) || isAdmin();
         allow create: if isOwner(uid)
           && isValidId(uid) && isValidId(sessionId)
           && isValidDeviceSession(incoming())
           && incoming().sessionId == sessionId
           && incoming().createdAt == request.time
           && incoming().lastActiveAt == request.time;
-        allow update: if isOwner(uid)
-          && isValidId(uid) && isValidId(sessionId)
-          && isValidDeviceSession(incoming())
-          && incoming().createdAt == existing().createdAt
-          && incoming().uid == existing().uid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'lastActiveAt', 'deviceLabel']);
-        allow delete: if isOwner(uid) && isValidId(uid) && isValidId(sessionId);
+        allow update: if (
+            isOwner(uid)
+            && isValidId(uid) && isValidId(sessionId)
+            && isValidDeviceSession(incoming())
+            && incoming().createdAt == existing().createdAt
+            && incoming().uid == existing().uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'lastActiveAt', 'deviceLabel'])
+          ) || (
+            isAdmin()
+            && isValidId(uid) && isValidId(sessionId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['revoked'])
+            && incoming().revoked is bool
+          );
+        allow delete: if (isOwner(uid) || isAdmin()) && isValidId(uid) && isValidId(sessionId);
       }
     }
 
@@ -479,8 +503,8 @@ service cloud.firestore {
         );
 
       match /members/{uid} {
-        allow get: if isValidId(conversationId) && isValidId(uid) && isConversationParticipant(conversationId);
-        allow list: if isConversationParticipant(conversationId);
+        allow get: if isValidId(conversationId) && isValidId(uid) && (isConversationParticipant(conversationId) || isAdmin());
+        allow list: if isConversationParticipant(conversationId) || isAdmin();
         allow create: if isSignedIn()
           && isValidId(conversationId) && isValidId(uid)
           && isValidConversationMember(incoming(), uid)
@@ -513,8 +537,8 @@ service cloud.firestore {
       }
 
       match /messages/{messageId} {
-        allow get: if isValidId(conversationId) && isValidId(messageId) && isConversationParticipant(conversationId);
-        allow list: if isConversationParticipant(conversationId);
+        allow get: if isValidId(conversationId) && isValidId(messageId) && (isConversationParticipant(conversationId) || isAdmin());
+        allow list: if isConversationParticipant(conversationId) || isAdmin();
         allow create: if isSignedIn()
           && isValidId(conversationId) && isValidId(messageId)
           && isValidMessage(incoming(), conversationId)
@@ -673,6 +697,16 @@ service cloud.firestore {
         && isValidId(uid)
         && isValidBannedUser(incoming(), uid)
         && incoming().bannedAt == request.time;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /kickedUsers/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(uid)
+        && isValidKickedUser(incoming(), uid)
+        && incoming().kickedAt == request.time;
       allow delete: if isAdmin() && isValidId(uid);
     }
 

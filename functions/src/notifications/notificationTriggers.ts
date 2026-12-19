@@ -31,7 +31,7 @@ export const onNewMessageDispatchPush = onDocumentCreated(
       await getMessaging().sendEachForMulticast({
         tokens,
         notification: {
-          title: msg.senderName || 'New CHATLY Message',
+          title: msg.senderName || 'New Chatly Message',
           body: msg.type === 'text' ? String(msg.content).slice(0, 120) : `Sent a ${msg.type}`,
         },
         data: { conversationId },

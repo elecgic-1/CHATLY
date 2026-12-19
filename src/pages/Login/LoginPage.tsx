@@ -4,6 +4,7 @@ import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
 import { GoogleButton } from '../../components/auth/GoogleButton';
 import { useToast } from '../../contexts/ToastContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import {
   isDesktopExternalAuthAvailable,
   loginWithUsernameAndPassword,
@@ -13,6 +14,7 @@ import {
 export default function LoginPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const { t } = useLanguage();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -26,7 +28,7 @@ export default function LoginPage() {
     e.preventDefault();
     setError('');
     if (!username.trim() || !password) {
-      setError('Invalid username or password.');
+      setError(t('auth.invalidCreds'));
       return;
     }
 
@@ -37,10 +39,10 @@ export default function LoginPage() {
         password,
         rememberMe,
       });
-      showToast('Welcome back to CHATLY!', 'success');
+      showToast(t('auth.welcomeToast'), 'success');
       navigate('/chat', { replace: true });
     } catch (err: unknown) {
-      setError((err as Error).message || 'Invalid username or password.');
+      setError((err as Error).message || t('auth.invalidCreds'));
     } finally {
       setLoading(false);
     }
@@ -54,11 +56,11 @@ export default function LoginPage() {
       if (needsProfileCompletion) {
         navigate('/complete-profile');
       } else {
-        showToast('Welcome back to CHATLY!', 'success');
+        showToast(t('auth.welcomeToast'), 'success');
         navigate('/chat', { replace: true });
       }
     } catch (err: unknown) {
-      setError((err as Error).message || 'Google sign-in failed.');
+      setError((err as Error).message || t('auth.googleFailed'));
     } finally {
       setGoogleLoading(false);
     }
@@ -66,17 +68,17 @@ export default function LoginPage() {
 
   return (
     <AuthSplitShell
-      kicker="Welcome back"
-      headline="Pick up every conversation right where you left off."
-      caption="Direct messages, group spaces, voice notes, polls, and HD calls synced across your devices."
+      kicker={t('auth.loginKicker')}
+      headline={t('auth.loginHeadline')}
+      caption={t('auth.loginCaption')}
     >
       <div className="space-y-6">
         <div>
           <h1 className="font-display text-3xl font-bold tracking-tight text-[#141413] dark:text-[#F5F4F0] mb-1.5">
-            Sign in
+            {t('auth.signIn')}
           </h1>
           <p className="text-sm text-[#575652] dark:text-[#B4B3AC]">
-            Enter your username and password to continue.
+            {t('auth.loginDesc')}
           </p>
         </div>
 
@@ -91,7 +93,9 @@ export default function LoginPage() {
           onClick={handleGoogle}
           loading={googleLoading}
           loadingLabel={
-            isDesktopExternalAuthAvailable() ? 'Continue in your browser...' : 'Connecting...'
+            isDesktopExternalAuthAvailable()
+              ? t('auth.connectingBrowser')
+              : t('auth.connecting')
           }
         />
 
@@ -101,7 +105,7 @@ export default function LoginPage() {
           </div>
           <div className="relative flex justify-center text-xs">
             <span className="bg-[#F7F7F5] dark:bg-[#111110] px-3 text-[#85847E] dark:text-[#7F7E77]">
-              or with username
+              {t('auth.orUsername')}
             </span>
           </div>
         </div>
@@ -112,7 +116,7 @@ export default function LoginPage() {
               htmlFor="login-username"
               className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1.5"
             >
-              Username
+              {t('auth.username')}
             </label>
             <div className="relative">
               <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#85847E] text-sm">
@@ -125,7 +129,7 @@ export default function LoginPage() {
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
-                placeholder="your_username"
+                placeholder={t('auth.usernamePlaceholder')}
                 className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] pl-8 pr-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#85847E] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
               />
             </div>
@@ -136,7 +140,7 @@ export default function LoginPage() {
               htmlFor="login-password"
               className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1.5"
             >
-              Password
+              {t('auth.password')}
             </label>
             <div className="relative">
               <input
@@ -146,13 +150,13 @@ export default function LoginPage() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
+                placeholder={t('auth.passwordPlaceholder')}
                 className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#85847E] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -168,13 +172,13 @@ export default function LoginPage() {
                 onChange={(e) => setRememberMe(e.target.checked)}
                 className="rounded border-[#D2D1CB] accent-[#2563EB]"
               />
-              Remember me
+              {t('auth.rememberMe')}
             </label>
             <Link
               to="/forgot-password"
               className="font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline"
             >
-              Forgot password?
+              {t('auth.forgotPassword')}
             </Link>
           </div>
 
@@ -183,14 +187,14 @@ export default function LoginPage() {
             disabled={loading}
             className="w-full py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
           >
-            {loading ? 'Signing in...' : 'Sign In'}
+            {loading ? t('auth.signingIn') : t('auth.signIn')}
           </button>
         </form>
 
         <p className="text-center text-sm text-[#575652] dark:text-[#B4B3AC]">
-          Don&apos;t have an account?{' '}
+          {t('auth.noAccount')}{' '}
           <Link to="/register" className="font-semibold text-[#141413] dark:text-[#F5F4F0] underline underline-offset-4 hover:text-[#2563EB]">
-            Create one
+            {t('auth.signUpLink')}
           </Link>
         </p>
       </div>

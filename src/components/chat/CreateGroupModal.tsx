@@ -4,6 +4,7 @@ import { Avatar } from '../common/Avatar';
 import { isStatusNoteActive, searchUsers } from '../../services/users/userService';
 import { createGroupConversation } from '../../services/conversations/conversationService';
 import type { UserPublicProfile } from '../../types/chatly';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { useToast } from '../../contexts/ToastContext';
 
 interface CreateGroupModalProps {
@@ -21,6 +22,7 @@ export function CreateGroupModal({
   onCreated,
   onClose,
 }: CreateGroupModalProps) {
+  const { t } = useLanguage();
   const { showToast } = useToast();
   const [groupName, setGroupName] = useState('');
   const [queryText, setQueryText] = useState('');
@@ -69,11 +71,11 @@ export function CreateGroupModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!groupName.trim()) {
-      showToast('Please enter a group name.', 'error');
+      showToast(t('modal.enterGroupName'), 'error');
       return;
     }
     if (selectedUids.length < 1) {
-      showToast('Select at least 1 member to start a group.', 'error');
+      showToast(t('modal.selectOneMember'), 'error');
       return;
     }
 
@@ -85,12 +87,16 @@ export function CreateGroupModal({
         groupName: groupName.trim(),
         memberUids: selectedUids,
       });
-      showToast('Group created', 'success', `"${groupName.trim()}" is ready.`);
+      showToast(
+        t('chat.groupCreated', { name: groupName.trim() }),
+        'success',
+        t('modal.groupReady', { name: groupName.trim() })
+      );
       setGroupName('');
       setSelectedUids([]);
       onCreated(conversationId);
     } catch (err: unknown) {
-      showToast('Failed to create group', 'error', (err as Error).message);
+      showToast(t('modal.createGroupFailed'), 'error', (err as Error).message);
     } finally {
       setCreating(false);
     }
@@ -111,13 +117,13 @@ export function CreateGroupModal({
           <div className="flex items-center gap-2.5">
             <Users className="w-5 h-5 text-[#2563EB] dark:text-[#60A5FA]" />
             <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
-              Create Group Chat
+              {t('modal.createGroup')}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t('common.close')}
             className="p-1.5 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -127,7 +133,7 @@ export function CreateGroupModal({
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
             <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
-              Group Name
+              {t('modal.groupName')}
             </label>
             <input
               type="text"
@@ -135,7 +141,7 @@ export function CreateGroupModal({
               maxLength={80}
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
-              placeholder="Product Design Team"
+              placeholder={t('modal.groupNamePlaceholder')}
               className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
             />
           </div>
@@ -143,10 +149,10 @@ export function CreateGroupModal({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
-                Add Members
+                {t('modal.addMembers')}
               </label>
               <span className="text-xs font-mono text-[#6E6E68] dark:text-[#9A9A92] tabular-nums">
-                {selectedUids.length} selected
+                {t('modal.selectedCount', { count: selectedUids.length })}
               </span>
             </div>
             <div className="relative mb-2">
@@ -155,7 +161,7 @@ export function CreateGroupModal({
                 type="text"
                 value={queryText}
                 onChange={(e) => setQueryText(e.target.value)}
-                placeholder="Search users to add..."
+                placeholder={t('modal.searchUsersAdd')}
                 className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-9 pr-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
               />
             </div>
@@ -164,10 +170,12 @@ export function CreateGroupModal({
               {loadingUsers ? (
                 <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Loading users...
+                  {t('modal.loadingUsers')}
                 </div>
               ) : directory.length === 0 ? (
-                <div className="py-8 text-center text-xs text-[#9A9A92]">No users found.</div>
+                <div className="py-8 text-center text-xs text-[#9A9A92]">
+                  {t('modal.noUsersFound')}
+                </div>
               ) : (
                 directory.map((user) => {
                   const selected = selectedUids.includes(user.uid);
@@ -216,14 +224,14 @@ export function CreateGroupModal({
               onClick={onClose}
               className="px-4 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-sm font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={creating || !groupName.trim() || selectedUids.length === 0}
               className="px-5 py-2 rounded-xl bg-[#2563EB] dark:bg-[#3B82F6] hover:opacity-90 text-white text-sm font-medium transition-opacity disabled:opacity-50 cursor-pointer"
             >
-              {creating ? 'Creating...' : 'Create Group'}
+              {creating ? t('modal.creating') : t('modal.createGroupBtn')}
             </button>
           </div>
         </form>

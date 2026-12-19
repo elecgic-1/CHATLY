@@ -66,6 +66,7 @@ import type {
   UserPublicProfile,
 } from '../../types/chatly';
 import { useToast } from '../../contexts/ToastContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 interface PendingUpload {
   id: string;
@@ -169,6 +170,7 @@ export function ChatWindow({
   onUnblockPartner,
 }: ChatWindowProps) {
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<MessageReplyPreview | null>(null);
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
@@ -202,20 +204,20 @@ export function ChatWindow({
     const nick = conversation.nicknames?.[uid];
     if (nick) return nick;
     if (uid === currentUser.uid) return currentUser.displayName;
-    return profilesMap[uid]?.displayName || fallback || 'Member';
+    return profilesMap[uid]?.displayName || fallback || t('cw.member');
   };
 
   const title = isGroup
-    ? conversation.groupName || 'Group Chat'
-    : getDisplayName(partner?.uid || '', partner?.displayName || 'CHATLY User');
+    ? conversation.groupName || t('chat.groupChat')
+    : getDisplayName(partner?.uid || '', partner?.displayName || t('chat.chatlyUser'));
 
   const partnerOnline = Boolean(
     !isGroup && partner && partner.privacyOnlineStatus !== 'nobody' && partner.isOnline
   );
   const partnerSubtitle = isGroup
-    ? `${conversation.participants.length} members`
+    ? t('chat.membersCount', { count: conversation.participants.length })
     : partnerOnline
-      ? 'Active now'
+      ? t('chat.activeNow')
       : partner?.privacyLastSeen === 'nobody'
         ? `@${partner?.username || 'user'}`
         : `${formatLastSeen(partner?.lastSeen)} · @${partner?.username || 'user'}`;
@@ -303,7 +305,7 @@ export function ChatWindow({
         setHighlightedMessageId((prev) => (prev === messageId ? null : prev));
       }, 1800);
     } else {
-      showToast('Message not loaded yet', 'info', 'Load older messages to jump further back.');
+      showToast(t('cw.notLoadedYet'), 'info', t('cw.loadOlderHint'));
     }
   };
 
@@ -391,11 +393,11 @@ export function ChatWindow({
             setPendingUploads((prev) =>
               prev.map((item) => (item.id === id ? { ...item, error: err.message } : item))
             );
-            showToast('Upload failed', 'error', err.message);
+            showToast(t('chat.uploadFailed'), 'error', err.message);
           });
       } catch (err: unknown) {
         if (previewUrl) URL.revokeObjectURL(previewUrl);
-        showToast('Invalid file', 'error', (err as Error).message);
+        showToast(t('cw.invalidFile'), 'error', (err as Error).message);
       }
     });
   };
@@ -442,7 +444,7 @@ export function ChatWindow({
         conversationTitle: isGroup ? conversation.groupName : undefined,
       });
     } catch (err: unknown) {
-      showToast('Failed to send', 'error', (err as Error).message);
+      showToast(t('cw.failedToSend'), 'error', (err as Error).message);
     }
   };
 
@@ -456,7 +458,7 @@ export function ChatWindow({
         setEditingMsg(null);
         setDraft('');
       } catch (err: unknown) {
-        showToast('Could not edit message', 'error', (err as Error).message);
+        showToast(t('cw.couldNotEdit'), 'error', (err as Error).message);
       } finally {
         setSending(false);
       }
@@ -465,7 +467,7 @@ export function ChatWindow({
 
     const stillUploading = pendingUploads.some((u) => !u.attachment && !u.error);
     if (stillUploading) {
-      showToast('Please wait for file uploads to finish.', 'info');
+      showToast(t('cw.waitUploads'), 'info');
       return;
     }
 
@@ -476,7 +478,7 @@ export function ChatWindow({
     if (!draft.trim() && readyAttachments.length === 0) {
       const failedUpload = pendingUploads.find((u) => u.error);
       if (failedUpload) {
-        showToast('Upload failed', 'error', failedUpload.error);
+        showToast(t('chat.uploadFailed'), 'error', failedUpload.error);
       }
       return;
     }
@@ -503,7 +505,7 @@ export function ChatWindow({
       });
     } catch (err: unknown) {
       setDraft(textToSend);
-      showToast('Failed to send message', 'error', (err as Error).message);
+      showToast(t('chat.sendFailed'), 'error', (err as Error).message);
     }
   };
 
@@ -564,10 +566,10 @@ export function ChatWindow({
         <div className="absolute inset-4 z-40 rounded-3xl border-2 border-dashed border-[#2563EB] dark:border-[#60A5FA] bg-[#F7F7F5]/90 dark:bg-[#111110]/90 backdrop-blur-xs flex flex-col items-center justify-center pointer-events-none">
           <ImageIcon className="w-10 h-10 text-[#2563EB] dark:text-[#60A5FA] mb-2" />
           <p className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
-            Drop files to share
+            {t('cw.dropTitle')}
           </p>
           <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-1">
-            Photos, videos, or documents up to 12 MB
+            {t('cw.dropDesc')}
           </p>
         </div>
       )}
@@ -578,7 +580,7 @@ export function ChatWindow({
           <button
             type="button"
             onClick={onBackMobile}
-            aria-label="Back to conversations"
+            aria-label={t('cw.backToConvs')}
             className="lg:hidden p-1.5 -ml-0.5 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] shrink-0"
           >
             <ChevronLeft className="w-5 h-5" />
@@ -608,8 +610,8 @@ export function ChatWindow({
               <button
                 type="button"
                 onClick={() => onStartCall('voice')}
-                title="Voice Call"
-                aria-label="Voice Call"
+                title={t('chat.voiceCall')}
+                aria-label={t('chat.voiceCall')}
                 className="p-1.5 sm:p-2 rounded-lg text-[#141413] dark:text-[#F5F4F0] hover:bg-[#FFFFFF] dark:hover:bg-[#232320] transition-colors cursor-pointer"
               >
                 <Phone className="w-4 h-4" />
@@ -617,8 +619,8 @@ export function ChatWindow({
               <button
                 type="button"
                 onClick={() => onStartCall('video')}
-                title="Video Call"
-                aria-label="Video Call"
+                title={t('chat.videoCall')}
+                aria-label={t('chat.videoCall')}
                 className="p-1.5 sm:p-2 rounded-lg text-[#141413] dark:text-[#F5F4F0] hover:bg-[#FFFFFF] dark:hover:bg-[#232320] transition-colors cursor-pointer"
               >
                 <Video className="w-4 h-4" />
@@ -629,8 +631,8 @@ export function ChatWindow({
           <button
             type="button"
             onClick={onToggleSearchBar}
-            title="Search in Conversation"
-            aria-label="Search in Conversation"
+            title={t('chat.searchInChat')}
+            aria-label={t('chat.searchInChat')}
             className={`p-1.5 sm:p-2 rounded-lg transition-colors cursor-pointer ${
               showSearchBar
                 ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#2563EB] dark:text-[#60A5FA] shadow-xs'
@@ -642,8 +644,8 @@ export function ChatWindow({
           <button
             type="button"
             onClick={onToggleDetails}
-            title="Conversation Inspector"
-            aria-label="Conversation Details"
+            title={t('chat.details')}
+            aria-label={t('chat.details')}
             className={`p-1.5 sm:p-2 rounded-lg transition-colors cursor-pointer ${
               detailsOpen
                 ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#2563EB] dark:text-[#60A5FA] shadow-xs'
@@ -670,21 +672,21 @@ export function ChatWindow({
                 scrollToMessage(searchMatches[searchMatchIdx].id);
               }
             }}
-            placeholder="Search messages or filenames..."
+            placeholder={t('cw.searchPlaceholder')}
             className="flex-1 bg-transparent text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none"
           />
           {searchTerm && (
             <div className="flex items-center gap-1 shrink-0">
               <span className="text-xs font-mono text-[#6E6E68] dark:text-[#9A9A92] tabular-nums mr-1">
                 {searchMatches.length === 0
-                  ? '0 matches'
+                  ? t('cw.zeroMatches')
                   : `${searchMatchIdx + 1} / ${searchMatches.length}`}
               </span>
               <button
                 type="button"
                 disabled={searchMatches.length === 0}
                 onClick={() => handleStepMatch(-1)}
-                aria-label="Previous match"
+                aria-label={t('cw.prevMatch')}
                 className="p-1 rounded-lg hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[#6E6E68] dark:text-[#9A9A92] disabled:opacity-40 cursor-pointer"
               >
                 <ChevronUp className="w-4 h-4" />
@@ -693,7 +695,7 @@ export function ChatWindow({
                 type="button"
                 disabled={searchMatches.length === 0}
                 onClick={() => handleStepMatch(1)}
-                aria-label="Next match"
+                aria-label={t('cw.nextMatch')}
                 className="p-1 rounded-lg hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[#6E6E68] dark:text-[#9A9A92] disabled:opacity-40 cursor-pointer"
               >
                 <ChevronDown className="w-4 h-4" />
@@ -706,7 +708,7 @@ export function ChatWindow({
               setSearchTerm('');
               onToggleSearchBar();
             }}
-            aria-label="Close search"
+            aria-label={t('cw.closeSearch')}
             className="p-1 text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -724,13 +726,13 @@ export function ChatWindow({
           >
             <Pin className={`w-3.5 h-3.5 shrink-0 ${theme.accentText}`} />
             <p className="text-xs text-[#141413] dark:text-[#E5E4DE] truncate">
-              <span className="font-semibold">Pinned:</span> {conversation.pinnedMessageText}
+              <span className="font-semibold">{t('chat.pinned')}:</span> {conversation.pinnedMessageText}
             </p>
           </button>
           <button
             type="button"
             onClick={() => unpinConversationMessage(conversation.id)}
-            aria-label="Unpin message"
+            aria-label={t('cw.unpinMessage')}
             className="text-xs text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
@@ -754,7 +756,7 @@ export function ChatWindow({
               disabled={loadingOlder}
               className="px-4 py-1.5 rounded-full border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
             >
-              {loadingOlder ? 'Loading earlier messages...' : 'Load older messages'}
+              {loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder')}
             </button>
           </div>
         )}
@@ -782,7 +784,7 @@ export function ChatWindow({
               {title}
             </h3>
             <p className="mt-1 text-sm text-[#6E6E68] dark:text-[#9A9A92] max-w-xs">
-              Send a message, voice note, poll, or photo to start the conversation.
+              {t('cw.emptyPrompt')}
             </p>
           </div>
         ) : (
@@ -914,7 +916,7 @@ export function ChatWindow({
                             onClick={() =>
                               setReactingMessageId(reactingMessageId === msg.id ? null : msg.id)
                             }
-                            title="React"
+                            title={t('chat.react')}
                             className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Smile className="w-3.5 h-3.5" />
@@ -926,11 +928,11 @@ export function ChatWindow({
                                 messageId: msg.id,
                                 senderId: msg.senderId,
                                 senderName: senderLabel,
-                                content: msg.content || '[Attachment]',
+                                content: msg.content || `[${t('cw.attachment')}]`,
                                 type: msg.type,
                               })
                             }
-                            title="Reply"
+                            title={t('chat.reply')}
                             className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Reply className="w-3.5 h-3.5" />
@@ -942,7 +944,7 @@ export function ChatWindow({
                                 setEditingMsg(msg);
                                 setDraft(msg.content);
                               }}
-                              title="Edit"
+                              title={t('chat.edit')}
                               className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
@@ -952,10 +954,10 @@ export function ChatWindow({
                             type="button"
                             onClick={() =>
                               unsendMessage(conversation.id, msg.id, isLatestMessage).catch((e) =>
-                                showToast('Error', 'error', e.message)
+                                showToast(t('common.error'), 'error', e.message)
                               )
                             }
-                            title="Unsend"
+                            title={t('cw.unsend')}
                             className="p-1 text-[#6E6E68] hover:text-rose-600 cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
@@ -963,7 +965,7 @@ export function ChatWindow({
                           <button
                             type="button"
                             onClick={() => onForwardMessage(msg)}
-                            title="Forward"
+                            title={t('chat.forward')}
                             className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Forward className="w-3.5 h-3.5" />
@@ -974,10 +976,10 @@ export function ChatWindow({
                               pinConversationMessage(
                                 conversation.id,
                                 msg.id,
-                                msg.content || 'Attachment'
+                                msg.content || t('cw.attachment')
                               )
                             }
-                            title="Pin"
+                            title={t('chat.pin')}
                             className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Pin className="w-3.5 h-3.5" />
@@ -1011,7 +1013,7 @@ export function ChatWindow({
                               hasOnlyVisualMedia ? 'px-3.5 pt-2 pb-1' : 'mb-1'
                             } ${isMine ? 'text-white/80' : 'text-[#9A9A92]'}`}
                           >
-                            <Forward className="w-3 h-3" /> Forwarded
+                            <Forward className="w-3 h-3" /> {t('cw.forwarded')}
                           </p>
                         )}
 
@@ -1107,9 +1109,9 @@ export function ChatWindow({
                                   variant={isMine ? 'mine' : 'other'}
                                   onMissing={() =>
                                     showToast(
-                                      'Tệp không khả dụng',
+                                      t('chat.mediaUnavailable'),
                                       'error',
-                                      'Tệp cũ này không còn trên máy chủ. Hãy gửi lại để lưu vĩnh viễn.'
+                                      t('cw.oldFileMissing')
                                     )
                                   }
                                 />
@@ -1135,7 +1137,7 @@ export function ChatWindow({
                             onClick={() =>
                               setReactingMessageId(reactingMessageId === msg.id ? null : msg.id)
                             }
-                            title="React"
+                            title={t('chat.react')}
                             className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Smile className="w-3.5 h-3.5" />
@@ -1147,11 +1149,11 @@ export function ChatWindow({
                                 messageId: msg.id,
                                 senderId: msg.senderId,
                                 senderName: senderLabel,
-                                content: msg.content || '[Attachment]',
+                                content: msg.content || `[${t('cw.attachment')}]`,
                                 type: msg.type,
                               })
                             }
-                            title="Reply"
+                            title={t('chat.reply')}
                             className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Reply className="w-3.5 h-3.5" />
@@ -1161,9 +1163,9 @@ export function ChatWindow({
                               type="button"
                               onClick={() => {
                                 navigator.clipboard.writeText(msg.content);
-                                showToast('Copied to clipboard', 'info');
+                                showToast(t('chat.msgCopied'), 'info');
                               }}
-                              title="Copy"
+                              title={t('chat.copy')}
                               className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                             >
                               <Copy className="w-3.5 h-3.5" />
@@ -1172,7 +1174,7 @@ export function ChatWindow({
                           <button
                             type="button"
                             onClick={() => onForwardMessage(msg)}
-                            title="Forward"
+                            title={t('chat.forward')}
                             className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Forward className="w-3.5 h-3.5" />
@@ -1183,10 +1185,10 @@ export function ChatWindow({
                               pinConversationMessage(
                                 conversation.id,
                                 msg.id,
-                                msg.content || 'Attachment'
+                                msg.content || t('cw.attachment')
                               )
                             }
-                            title="Pin"
+                            title={t('chat.pin')}
                             className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Pin className="w-3.5 h-3.5" />
@@ -1196,7 +1198,7 @@ export function ChatWindow({
                             onClick={() =>
                               deleteMessageForMe(conversation.id, msg.id, currentUser.uid)
                             }
-                            title="Delete for me"
+                            title={t('cw.deleteForMe')}
                             className="p-1 text-[#6E6E68] hover:text-rose-600 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1240,7 +1242,7 @@ export function ChatWindow({
                         {reactionEntries.map(([emoji, users]) => {
                           const iReacted = users.includes(currentUser.uid);
                           const reactorNames = users
-                            .map((u) => (u === currentUser.uid ? 'You' : getDisplayName(u)))
+                            .map((u) => (u === currentUser.uid ? t('cw.you') : getDisplayName(u)))
                             .join(', ');
                           return (
                             <button
@@ -1273,17 +1275,17 @@ export function ChatWindow({
                     {/* Timestamp + Delivery + Seen mini avatars */}
                     <div className="flex items-center gap-1.5 mt-1 px-1 text-[11px] font-mono text-[#9A9A92] tabular-nums">
                       <span>{formatMessageTime(msg.createdAt)}</span>
-                      {msg.editedAt && !msg.unsent && <span className="font-sans">· Edited</span>}
+                      {msg.editedAt && !msg.unsent && <span className="font-sans">· {t('chat.edited')}</span>}
                       {isMine && !msg.unsent && (
                         <span
                           title={
                             msg.pending
-                              ? 'Sending'
+                              ? t('cw.sending')
                               : readByOthers.length > 0
-                                ? 'Seen'
+                                ? t('chat.seen')
                                 : deliveredToOthers.length > 0
-                                  ? 'Delivered'
-                                  : 'Sent'
+                                  ? t('chat.delivered')
+                                  : t('chat.sent')
                           }
                           className="inline-flex items-center"
                         >
@@ -1301,7 +1303,9 @@ export function ChatWindow({
                       {seenHereUids.length > 0 && (
                         <span
                           className="inline-flex items-center -space-x-1 ml-1"
-                          title={`Seen by ${seenHereUids.map((id) => getDisplayName(id)).join(', ')}`}
+                          title={t('cw.seenBy', {
+                            names: seenHereUids.map((id) => getDisplayName(id)).join(', '),
+                          })}
                         >
                           {seenHereUids.slice(0, 4).map((uid) => {
                             const p = profilesMap[uid];
@@ -1337,8 +1341,9 @@ export function ChatWindow({
               <span className="w-1.5 h-1.5 rounded-full bg-[#9A9A92] animate-bounce" />
             </div>
             <span>
-              {typingUsers.map((t) => getDisplayName(t.uid, t.displayName)).join(', ')}{' '}
-              {typingUsers.length === 1 ? 'is' : 'are'} typing...
+              {t(typingUsers.length === 1 ? 'cw.typingIs' : 'cw.typingAre', {
+                names: typingUsers.map((tUser) => getDisplayName(tUser.uid, tUser.displayName)).join(', '),
+              })}
             </span>
           </div>
         )}
@@ -1355,7 +1360,7 @@ export function ChatWindow({
             isNearBottomRef.current = true;
             messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
           }}
-          aria-label="Scroll to latest messages"
+          aria-label={t('cw.scrollLatest')}
           className="absolute bottom-24 right-3 sm:bottom-28 sm:right-6 z-30 p-2.5 rounded-full border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] shadow-lg hover:scale-105 transition-transform cursor-pointer"
         >
           <ArrowDown className="w-4 h-4" />
@@ -1367,20 +1372,20 @@ export function ChatWindow({
         <div className="max-w-[820px] mx-auto rounded-2xl border border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] p-2 sm:p-3 shadow-[0_8px_24px_rgba(20,20,19,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)]">
         {isBlocked ? (
           <div className="flex items-center justify-between gap-4 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] px-4 py-3 text-xs text-[#6E6E68] dark:text-[#D5D4CE]">
-            <span>You have blocked this user. Unblock them to resume messaging.</span>
+            <span>{t('chat.blockedBanner')}</span>
             <button
               type="button"
               onClick={onUnblockPartner}
               className="font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline shrink-0 cursor-pointer"
             >
-              Unblock
+              {t('chat.unblock')}
             </button>
           </div>
         ) : isRecordingVoice ? (
           <VoiceRecorderBar
             onSendVoice={handleSendVoiceNote}
             onCancel={() => setIsRecordingVoice(false)}
-            onError={(msg) => showToast('Voice note error', 'error', msg)}
+            onError={(msg) => showToast(t('cw.voiceError'), 'error', msg)}
           />
         ) : (
           <div className="space-y-2.5 relative">
@@ -1389,7 +1394,9 @@ export function ChatWindow({
               <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#F7F7F5] dark:bg-[#0C0C0B] border border-[#E4E4E0] dark:border-[#282825] text-xs">
                 <div className="min-w-0">
                   <p className={`font-semibold ${theme.accentText}`}>
-                    {editingMsg ? 'Editing message' : `Replying to ${replyTo?.senderName}`}
+                    {editingMsg
+                      ? t('chat.editing')
+                      : t('chat.replyingTo', { name: replyTo?.senderName || '' })}
                   </p>
                   <p className="text-[#6E6E68] dark:text-[#9A9A92] truncate">
                     {editingMsg ? editingMsg.content : replyTo?.content}
@@ -1446,7 +1453,7 @@ export function ChatWindow({
                     <button
                       type="button"
                       onClick={() => cancelUpload(item)}
-                      aria-label="Cancel upload"
+                      aria-label={t('cw.cancelUpload')}
                       className="absolute right-1.5 top-1.5 p-1 text-[#9A9A92] hover:text-rose-600 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -1501,7 +1508,7 @@ export function ChatWindow({
                   className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
                 >
                   <ImageIcon className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
-                  <span>Photo</span>
+                  <span>{t('cw.photoLabel')}</span>
                 </button>
                 <button
                   type="button"
@@ -1512,7 +1519,7 @@ export function ChatWindow({
                   className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
                 >
                   <Paperclip className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
-                  <span>File</span>
+                  <span>{t('cw.fileLabel')}</span>
                 </button>
                 <button
                   type="button"
@@ -1523,7 +1530,7 @@ export function ChatWindow({
                   className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
                 >
                   <BarChart3 className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
-                  <span>Poll</span>
+                  <span>{t('cw.pollLabel')}</span>
                 </button>
                 <button
                   type="button"
@@ -1534,7 +1541,7 @@ export function ChatWindow({
                   className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
                 >
                   <Mic className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
-                  <span>Voice</span>
+                  <span>{t('cw.voiceLabel')}</span>
                 </button>
               </div>
             )}
@@ -1548,8 +1555,8 @@ export function ChatWindow({
                     setShowEmojiPicker(false);
                     setShowMobileActions((prev) => !prev);
                   }}
-                  title="More actions"
-                  aria-label="More actions"
+                  title={t('cw.moreActions')}
+                  aria-label={t('cw.moreActions')}
                   className={`sm:hidden w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
                     showMobileActions
                       ? 'bg-[#2563EB]/12 text-[#2563EB] dark:bg-[#60A5FA]/15 dark:text-[#60A5FA] rotate-45'
@@ -1565,8 +1572,8 @@ export function ChatWindow({
                     setShowMobileActions(false);
                     setShowEmojiPicker((prev) => !prev);
                   }}
-                  title="Emoji"
-                  aria-label="Insert emoji"
+                  title={t('chat.emoji')}
+                  aria-label={t('chat.emoji')}
                   className="w-9 h-9 sm:w-auto sm:h-auto sm:p-2 rounded-xl flex items-center justify-center text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <Smile className="w-5 h-5" />
@@ -1574,8 +1581,8 @@ export function ChatWindow({
                 <button
                   type="button"
                   onClick={() => imageInputRef.current?.click()}
-                  title="Upload Photo or Video"
-                  aria-label="Upload Photo or Video"
+                  title={t('cw.uploadMedia')}
+                  aria-label={t('cw.uploadMedia')}
                   className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <ImageIcon className="w-5 h-5" />
@@ -1583,8 +1590,8 @@ export function ChatWindow({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  title="Attach Document"
-                  aria-label="Attach Document"
+                  title={t('cw.attachDoc')}
+                  aria-label={t('cw.attachDoc')}
                   className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <Paperclip className="w-5 h-5" />
@@ -1592,8 +1599,8 @@ export function ChatWindow({
                 <button
                   type="button"
                   onClick={onOpenPollModal}
-                  title="Create Live Poll"
-                  aria-label="Create Live Poll"
+                  title={t('chat.createPoll')}
+                  aria-label={t('chat.createPoll')}
                   className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <BarChart3 className="w-5 h-5" />
@@ -1601,8 +1608,8 @@ export function ChatWindow({
                 <button
                   type="button"
                   onClick={() => setIsRecordingVoice(true)}
-                  title="Record Voice Note"
-                  aria-label="Record Voice Note"
+                  title={t('chat.recordVoice')}
+                  aria-label={t('chat.recordVoice')}
                   className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#2563EB] dark:hover:text-[#60A5FA] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <Mic className="w-5 h-5" />
@@ -1616,7 +1623,7 @@ export function ChatWindow({
                 onChange={(e) => handleDraftChange(e.target.value)}
                 onKeyDown={handleComposerKeyDown}
                 onPaste={handleComposerPaste}
-                placeholder="Write a message..."
+                placeholder={t('chat.typePlaceholder')}
                 className="flex-1 min-w-0 max-h-32 min-h-[40px] resize-none overflow-hidden rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 sm:px-4 py-2 text-sm leading-6 text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] placeholder:whitespace-nowrap focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA] transition-colors"
               />
 
@@ -1625,7 +1632,7 @@ export function ChatWindow({
                   type="button"
                   onClick={handleSend}
                   disabled={sending}
-                  aria-label="Send message"
+                  aria-label={t('chat.send')}
                   className={`w-10 h-10 rounded-xl flex items-center justify-center text-white transition-transform active:scale-95 disabled:opacity-60 shrink-0 cursor-pointer ${theme.bubbleBg}`}
                 >
                   {sending ? (
@@ -1638,8 +1645,8 @@ export function ChatWindow({
                 <button
                   type="button"
                   onClick={handleQuickEmoji}
-                  title={`Send ${quickEmoji}`}
-                  aria-label={`Send ${quickEmoji}`}
+                  title={t('cw.sendEmoji', { emoji: quickEmoji })}
+                  aria-label={t('cw.sendEmoji', { emoji: quickEmoji })}
                   className="w-10 h-10 rounded-xl hover:bg-[#EFEFEC] dark:hover:bg-[#232320] flex items-center justify-center text-xl transition-transform active:scale-90 shrink-0 cursor-pointer"
                 >
                   {quickEmoji}

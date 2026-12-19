@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CHATLY</title>
+    <title>Chatly</title>
     <style>
       :root {
         color-scheme: light dark;
@@ -93,16 +93,27 @@
         <circle cx="19.2" cy="19.5" r="1.45" fill="#141413" />
         <circle cx="22.6" cy="19.5" r="1.45" fill="#2563EB" />
       </svg>
-      <h1>Chưa kết nối được máy chủ</h1>
-      <p>
-        Nếu máy chủ đang thức dậy (mất khoảng 20–40 giây), hãy kiểm tra mạng rồi bấm thử lại.
+      <h1 id="title">Unable to connect to server</h1>
+      <p id="desc">
+        If the server is waking up (takes about 20–40 seconds), check your connection and try again.
       </p>
       <div class="actions">
-        <button id="retry">Thử kết nối lại</button>
+        <button id="retry">Try again</button>
       </div>
     </main>
 
     <script>
+      const params = new URLSearchParams(window.location.search);
+      const isVi = params.get('lang') === 'vi';
+      if (isVi) {
+        document.documentElement.lang = 'vi';
+        document.getElementById('title').textContent = 'Chưa kết nối được máy chủ';
+        document.getElementById('desc').textContent =
+          'Nếu máy chủ đang thức dậy (mất khoảng 20–40 giây), hãy kiểm tra mạng rồi bấm thử lại.';
+        document.getElementById('retry').textContent = 'Thử kết nối lại';
+      } else {
+        document.documentElement.lang = 'en';
+      }
       document.getElementById('retry').addEventListener('click', () => {
         window.chatlyDesktop?.retryConnection();
       });

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BarChart3, Check } from 'lucide-react';
 import type { MessagePoll, UserPublicProfile } from '../../types/chatly';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 interface PollBubbleProps {
   poll: MessagePoll;
@@ -11,6 +12,7 @@ interface PollBubbleProps {
 }
 
 export function PollBubble({ poll, currentUid, profilesMap, isMine, onVote }: PollBubbleProps) {
+  const { t } = useLanguage();
   const [votingOptionId, setVotingOptionId] = useState<string | null>(null);
 
   const uniqueVoters = new Set<string>();
@@ -38,8 +40,9 @@ export function PollBubble({ poll, currentUid, profilesMap, isMine, onVote }: Po
         <div>
           <p className="text-sm font-semibold leading-snug">{poll.question}</p>
           <p className={`text-[11px] mt-0.5 ${isMine ? 'text-white/75' : 'text-[#6E6E68] dark:text-[#9A9A92]'}`}>
-            {poll.allowMultiple ? 'Multiple choice' : 'Single choice'} ·{' '}
-            <span className="tabular-nums font-mono">{totalVoters}</span> {totalVoters === 1 ? 'vote' : 'votes'}
+            {poll.allowMultiple ? t('poll.multiChoice') : t('poll.singleChoice')} ·{' '}
+            <span className="tabular-nums font-mono">{totalVoters}</span>{' '}
+            {totalVoters === 1 ? t('poll.voteWord') : t('poll.votesWord')}
           </p>
         </div>
       </div>
@@ -50,7 +53,7 @@ export function PollBubble({ poll, currentUid, profilesMap, isMine, onVote }: Po
           const votedByMe = votes.includes(currentUid);
           const pct = totalVoters > 0 ? Math.round((votes.length / totalVoters) * 100) : 0;
           const voterNames = votes
-            .map((uid) => (uid === currentUid ? 'You' : profilesMap[uid]?.displayName || 'Member'))
+            .map((uid) => (uid === currentUid ? t('cw.you') : profilesMap[uid]?.displayName || t('cw.member')))
             .join(', ');
 
           return (
@@ -59,7 +62,7 @@ export function PollBubble({ poll, currentUid, profilesMap, isMine, onVote }: Po
               type="button"
               disabled={Boolean(votingOptionId)}
               onClick={() => handleVote(opt.id)}
-              title={voterNames || 'Click to vote'}
+              title={voterNames || t('poll.clickToVote')}
               className={`relative w-full text-left rounded-xl overflow-hidden border px-3 py-2 transition-colors cursor-pointer ${
                 isMine
                   ? votedByMe

@@ -11,6 +11,8 @@ export interface ChatlyDesktopBridge {
   isDesktop?: boolean;
   platform?: string;
   getAppUrl?: () => Promise<string>;
+  getAppVersion?: () => Promise<string>;
+  openExternal?: (url: string) => Promise<boolean>;
   retryConnection?: () => Promise<void>;
   reload?: () => Promise<void>;
   focusWindow?: () => void;
@@ -22,6 +24,9 @@ export interface ChatlyDesktopBridge {
   resetZoom?: () => Promise<number>;
   getAutoStart?: () => Promise<boolean>;
   setAutoStart?: (enabled: boolean) => Promise<boolean>;
+  getLanguage?: () => Promise<'en' | 'vi'>;
+  setLanguage?: (lang: 'en' | 'vi') => Promise<'en' | 'vi'>;
+  onLanguageChanged?: (callback: (lang: 'en' | 'vi') => void) => () => void;
   startGoogleAuth?: () => Promise<{ started: boolean }>;
   cancelGoogleAuth?: () => Promise<boolean>;
   onGoogleAuthResult?: (callback: (payload: ChatlyGoogleAuthResult) => void) => () => void;

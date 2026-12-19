@@ -12,6 +12,7 @@ import { ChatlyLogo } from '../common/ChatlyLogo';
 import { Avatar } from '../common/Avatar';
 import { formatConversationTime } from '../../utils/validation';
 import { isStatusNoteActive } from '../../services/users/userService';
+import { useLanguage } from '../../contexts/LanguageContext';
 import type { Conversation, UserPublicProfile } from '../../types/chatly';
 
 export type SidebarTab = 'all' | 'unread' | 'groups';
@@ -45,13 +46,14 @@ export function ChatSidebar({
   onOpenStatusNote,
   onStartDirectWithUser,
 }: ChatSidebarProps) {
+  const { t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [tab, setTab] = useState<SidebarTab>('all');
 
   const getConversationMeta = (conv: Conversation) => {
     if (conv.type === 'group') {
       return {
-        title: conv.groupName || 'Group Chat',
+        title: conv.groupName || t('chat.groupChat'),
         avatar: conv.groupAvatar,
         isOnline: false,
         showPresence: false,
@@ -62,7 +64,7 @@ export function ChatSidebar({
     const nickname = partnerUid ? conv.nicknames?.[partnerUid] : undefined;
     const isOnline = Boolean(partner && partner.privacyOnlineStatus !== 'nobody' && partner.isOnline);
     return {
-      title: nickname || partner?.displayName || 'Chatly User',
+      title: nickname || partner?.displayName || t('chat.chatlyUser'),
       avatar: partner?.avatar,
       isOnline,
       showPresence: true,
@@ -114,8 +116,8 @@ export function ChatSidebar({
           <button
             type="button"
             onClick={onToggleCollapse}
-            title="Expand inbox"
-            aria-label="Expand inbox"
+            title={t('sidebar.expand')}
+            aria-label={t('sidebar.expand')}
             className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
           >
             <PanelLeftOpen className="w-4 h-4" />
@@ -123,8 +125,8 @@ export function ChatSidebar({
           <button
             type="button"
             onClick={() => onOpenNewMessage()}
-            title="New Message"
-            aria-label="New Message"
+            title={t('modal.newMessage')}
+            aria-label={t('modal.newMessage')}
             className="p-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white transition-colors cursor-pointer"
           >
             <SquarePen className="w-4 h-4" />
@@ -179,7 +181,7 @@ export function ChatSidebar({
               <ChatlyLogo size="sm" />
             </Link>
             <h1 className="hidden lg:flex items-baseline gap-2 font-display text-lg font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
-              Inbox
+              {t('nav.inbox')}
               <span className="font-mono text-[11px] font-normal text-[#9A9A92] tabular-nums">
                 {conversations.length}
               </span>
@@ -188,7 +190,7 @@ export function ChatSidebar({
           <Link
             to="/profile"
             title={currentUser.displayName}
-            aria-label="Open profile"
+            aria-label={t('sidebar.openProfile')}
             className="lg:hidden shrink-0 rounded-full"
           >
             <Avatar
@@ -202,8 +204,8 @@ export function ChatSidebar({
           <button
             type="button"
             onClick={onToggleCollapse}
-            title="Collapse inbox"
-            aria-label="Collapse inbox"
+            title={t('sidebar.collapse')}
+            aria-label={t('sidebar.collapse')}
             className="hidden lg:inline-flex p-1.5 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
           >
             <PanelLeftClose className="w-4 h-4" />
@@ -217,7 +219,7 @@ export function ChatSidebar({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter threads..."
+            placeholder={t('sidebar.filterPlaceholder')}
             className="w-full rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] pl-8.5 pr-3 py-2 text-xs text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/35 transition-shadow"
           />
         </div>
@@ -226,18 +228,24 @@ export function ChatSidebar({
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B]">
           {(['all', 'unread', 'groups'] as SidebarTab[]).map((item) => {
             const active = tab === item;
+            const label =
+              item === 'all'
+                ? t('sidebar.tabAll')
+                : item === 'unread'
+                  ? t('sidebar.tabUnread')
+                  : t('sidebar.tabGroups');
             return (
               <button
                 key={item}
                 type="button"
                 onClick={() => setTab(item)}
-                className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold capitalize transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
+                className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
                   active
                     ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] shadow-[0_1px_2px_rgba(20,20,19,0.06)]'
                     : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
                 }`}
               >
-                <span>{item}</span>
+                <span>{label}</span>
                 {item === 'unread' && totalUnreadThreads > 0 && (
                   <span className="font-mono text-[10px] text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
                     {totalUnreadThreads}
@@ -269,7 +277,7 @@ export function ChatSidebar({
               </span>
             </div>
             <span className="mt-1.5 text-[10px] font-medium text-[#6E6E68] dark:text-[#9A9A92] truncate w-full text-center">
-              {myHasActiveNote ? currentUser.statusNote : 'Note'}
+              {myHasActiveNote ? currentUser.statusNote : t('sidebar.note')}
             </span>
           </button>
 
@@ -284,7 +292,7 @@ export function ChatSidebar({
                 title={
                   hasNote
                     ? `${person.displayName}: "${person.statusNote}"`
-                    : `Chat with ${person.displayName}`
+                    : t('sidebar.chatWith', { name: person.displayName })
                 }
                 className="flex flex-col items-center w-[58px] shrink-0 group cursor-pointer"
               >
@@ -310,10 +318,10 @@ export function ChatSidebar({
         {filteredConversations.length === 0 ? (
           <div className="py-12 px-4 text-center">
             <p className="text-sm font-semibold font-display text-[#141413] dark:text-[#F5F4F0] mb-1">
-              {searchQuery ? 'No matching chats' : 'Inbox is quiet'}
+              {searchQuery ? t('sidebar.noMatching') : t('sidebar.inboxQuiet')}
             </p>
             <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mb-4 max-w-[210px] mx-auto leading-relaxed">
-              Find someone by @username or start a new group room below.
+              {t('sidebar.quietDesc')}
             </p>
             {searchQuery.trim() && (
               <button
@@ -321,7 +329,7 @@ export function ChatSidebar({
                 onClick={() => onOpenNewMessage(searchQuery.trim())}
                 className="px-4 py-2 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] text-[#F7F7F5] dark:text-[#111110] text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
-                Find &ldquo;{searchQuery.trim()}&rdquo;
+                {t('sidebar.findQuery', { query: searchQuery.trim() })}
               </button>
             )}
           </div>
@@ -388,8 +396,8 @@ export function ChatSidebar({
                           : 'text-[#6E6E68] dark:text-[#9A9A92]'
                       }`}
                     >
-                      {conv.lastMessageSenderId === currentUser.uid ? 'You: ' : ''}
-                      {conv.lastMessageText || 'Start a conversation'}
+                      {conv.lastMessageSenderId === currentUser.uid ? t('sidebar.youPrefix') : ''}
+                      {conv.lastMessageText || t('sidebar.startConversation')}
                     </p>
                     {unread > 0 && (
                       <span className="min-w-4.5 h-4.5 px-1.5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6] text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums shrink-0">
@@ -412,7 +420,7 @@ export function ChatSidebar({
           className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#2563EB] dark:hover:bg-[#3B82F6] text-white dark:text-[#141413] dark:hover:text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
         >
           <SquarePen className="w-3.5 h-3.5" />
-          New chat
+          {t('sidebar.newChat')}
         </button>
         <button
           type="button"
@@ -420,7 +428,7 @@ export function ChatSidebar({
           className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
         >
           <Users className="w-3.5 h-3.5" />
-          New group
+          {t('sidebar.newGroup')}
         </button>
       </div>
     </aside>

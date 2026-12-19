@@ -148,16 +148,16 @@ async function sendOtpEmail(toEmail: string, otpCode: string, displayName: strin
   const gmailRelaySecret = process.env.GMAIL_RELAY_SECRET?.trim();
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const sendgridKey = process.env.SENDGRID_API_KEY?.trim();
-  const fromAddress = process.env.EMAIL_FROM?.trim() || 'CHATLY <onboarding@resend.dev>';
+  const fromAddress = process.env.EMAIL_FROM?.trim() || 'Chatly <onboarding@resend.dev>';
 
-  const subject = `${otpCode} is your CHATLY verification code`;
-  const plainText = `Hi ${displayName}, your CHATLY verification code is ${otpCode}. This code expires in 15 minutes.`;
+  const subject = `${otpCode} is your Chatly verification code`;
+  const plainText = `Hi ${displayName}, your Chatly verification code is ${otpCode}. This code expires in 15 minutes.`;
   const htmlContent = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px 24px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
-      <div style="font-size: 22px; font-weight: 700; color: #2563EB; letter-spacing: -0.02em; margin-bottom: 16px;">CHATLY</div>
+      <div style="font-size: 22px; font-weight: 700; color: #2563EB; letter-spacing: -0.02em; margin-bottom: 16px;">Chatly</div>
       <h1 style="font-size: 20px; font-weight: 600; color: #0f172a; margin: 0 0 8px;">Verify your email address</h1>
       <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 24px;">
-        Hi ${displayName.replace(/[<>&"']/g, '')}, use the 6-digit verification code below to finish setting up your CHATLY account. This code expires in 15 minutes.
+        Hi ${displayName.replace(/[<>&"']/g, '')}, use the 6-digit verification code below to finish setting up your Chatly account. This code expires in 15 minutes.
       </p>
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; text-align: center; margin-bottom: 24px;">
         <span style="font-family: 'JetBrains Mono', monospace; font-size: 32px; font-weight: 700; letter-spacing: 0.28em; color: #0f172a;">${otpCode}</span>
@@ -247,7 +247,7 @@ async function sendOtpEmail(toEmail: string, otpCode: string, displayName: strin
       },
       body: JSON.stringify({
         personalizations: [{ to: [{ email: toEmail }] }],
-        from: { email: fromAddress.includes('<') ? fromAddress.match(/<(.+)>/)?.[1] || fromAddress : fromAddress, name: 'CHATLY' },
+        from: { email: fromAddress.includes('<') ? fromAddress.match(/<(.+)>/)?.[1] || fromAddress : fromAddress, name: 'Chatly' },
         subject,
         content: [{ type: 'text/html', value: htmlContent }],
       }),
@@ -797,7 +797,7 @@ async function startServer() {
 
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`CHATLY server running on http://0.0.0.0:${PORT}`);
+    console.log(`Chatly server running on http://0.0.0.0:${PORT}`);
   });
 }
 

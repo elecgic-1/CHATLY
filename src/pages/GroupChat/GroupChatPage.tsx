@@ -5,6 +5,7 @@ import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { Avatar } from '../../components/common/Avatar';
 import { CreateGroupModal } from '../../components/chat/CreateGroupModal';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { subscribeUserConversations } from '../../services/conversations/conversationService';
 import type { Conversation } from '../../types/chatly';
 import { formatConversationTime } from '../../utils/validation';
@@ -12,6 +13,7 @@ import { formatConversationTime } from '../../utils/validation';
 export default function GroupChatPage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
+  const { t } = useLanguage();
   const [groups, setGroups] = useState<Conversation[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -33,7 +35,7 @@ export default function GroupChatPage() {
             className="inline-flex items-center gap-2 text-sm font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back to Messages
+            {t('common.backToMessages')}
           </Link>
           <ChatlyLogo size="sm" />
         </div>
@@ -43,10 +45,10 @@ export default function GroupChatPage() {
         <div className="flex items-end justify-between gap-4 mb-6 pb-3 border-b border-[#E4E4E0] dark:border-[#282825]">
           <div>
             <h1 className="font-display text-3xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
-              Group Chats
+              {t('groups.title')}
             </h1>
             <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] mt-1">
-              Manage your group conversations and start new rooms.
+              {t('groups.subtitle')}
             </p>
           </div>
           <button
@@ -55,7 +57,7 @@ export default function GroupChatPage() {
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
-            Create Group
+            {t('groups.create')}
           </button>
         </div>
 
@@ -63,17 +65,17 @@ export default function GroupChatPage() {
           <div className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-12 text-center">
             <Users className="w-10 h-10 text-[#2563EB] dark:text-[#60A5FA] mx-auto mb-3" />
             <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0] mb-1">
-              No group chats yet
+              {t('groups.empty')}
             </h2>
             <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] mb-5">
-              Create a group room to collaborate with multiple friends or teammates.
+              {t('groups.emptyDesc')}
             </p>
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
               className="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
-              Start a Group
+              {t('groups.create')}
             </button>
           </div>
         ) : (
@@ -92,10 +94,10 @@ export default function GroupChatPage() {
                   />
                   <div className="min-w-0">
                     <h3 className="font-display font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
-                      {group.groupName || 'Group Chat'}
+                      {group.groupName || t('chat.groupChat')}
                     </h3>
                     <p className="font-mono text-xs text-[#6E6E68] dark:text-[#9A9A92] tabular-nums">
-                      {group.participants.length} members ·{' '}
+                      {t('chat.membersCount', { count: group.participants.length })} ·{' '}
                       {formatConversationTime(group.lastMessageAt || group.updatedAt)}
                     </p>
                     {group.lastMessageText && (
@@ -109,7 +111,7 @@ export default function GroupChatPage() {
                   type="button"
                   onClick={() => navigate(`/chat/${group.id}`)}
                   className="p-2.5 rounded-xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB] hover:text-white transition-colors shrink-0 cursor-pointer"
-                  aria-label={`Open ${group.groupName}`}
+                  aria-label={group.groupName || t('chat.groupChat')}
                 >
                   <MessageSquare className="w-4 h-4" />
                 </button>

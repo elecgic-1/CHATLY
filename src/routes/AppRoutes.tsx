@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { ChatlyLogo } from '../components/common/ChatlyLogo';
 import { logoutCurrentUser } from '../services/auth/authService';
 import { formatBanDurationRemaining, isBanActive } from '../services/admin/adminService';
@@ -39,13 +40,14 @@ function BannedGate({
   banRecord: BannedUserRecord;
   children: React.ReactNode;
 }) {
+  const { t } = useLanguage();
   const [, setTick] = useState(0);
   const isPerm = !banRecord.expiresAt || typeof banRecord.expiresAt.toDate !== 'function';
   const active = isBanActive(banRecord);
 
   useEffect(() => {
     if (isPerm || !active) return;
-    const timer = window.setInterval(() => setTick((t) => t + 1), 1000);
+    const timer = window.setInterval(() => setTick((tick) => tick + 1), 1000);
     return () => window.clearInterval(timer);
   }, [isPerm, active]);
 
@@ -58,18 +60,18 @@ function BannedGate({
         <ChatlyLogo size="md" className="mx-auto" />
         <div className="space-y-1.5">
           <h1 className="font-display text-xl font-semibold text-[#141413] dark:text-[#F5F4F0]">
-            Account banned
+            {t('ban.title')}
           </h1>
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-rose-500/12 text-rose-600 dark:text-rose-400 font-mono text-[11px] font-semibold tabular-nums">
             {isPerm ? 'PERM' : remaining}
           </span>
         </div>
         <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] leading-relaxed">
-          {banRecord.reason || 'Your account has been banned by an administrator.'}
+          {banRecord.reason || t('ban.defaultReason')}
         </p>
         {!isPerm && banRecord.expiresAt && (
           <p className="text-xs font-mono text-[#85847E]">
-            Until {banRecord.expiresAt.toDate().toLocaleString()}
+            {t('ban.until', { date: banRecord.expiresAt.toDate().toLocaleString() })}
           </p>
         )}
         <button
@@ -77,7 +79,7 @@ function BannedGate({
           onClick={() => logoutCurrentUser()}
           className="px-5 py-2.5 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] text-white dark:text-[#141413] text-sm font-semibold cursor-pointer"
         >
-          Sign out
+          {t('common.signOut')}
         </button>
       </div>
     </div>

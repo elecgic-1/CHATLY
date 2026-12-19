@@ -20,6 +20,7 @@ import {
 import { db } from '../../services/firebase/config';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCall } from '../../contexts/CallContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
@@ -79,6 +80,7 @@ export default function MainChatPage() {
   } = useAuth();
   const { startCall } = useCall();
   const { resolvedTheme, setTheme } = useTheme();
+  const { t, language } = useLanguage();
   const { showToast } = useToast();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -134,6 +136,8 @@ export default function MainChatPage() {
   profilesMapRef.current = profilesMap;
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
+  const tRef = useRef(t);
+  tRef.current = t;
   const soundEnabled = privateInfo?.settings?.soundEnabled !== false;
 
   const activeConversation = useMemo(
@@ -174,14 +178,14 @@ export default function MainChatPage() {
             playChimeSound('message');
           }
           if (privateInfo?.settings?.messageNotifications !== false && !isMuted) {
-            const preview = c.lastMessageText || 'You received a message';
+            const preview = c.lastMessageText || tRef.current('chat.receivedMsg');
             const senderId = c.lastMessageSenderId;
 
             const notifyWithSender = (senderProfile?: UserPublicProfile | null) => {
               const nickname = c.nicknames?.[senderId];
-              const senderName = nickname || senderProfile?.displayName || 'Someone';
+              const senderName = nickname || senderProfile?.displayName || tRef.current('chat.someone');
               const isGroup = c.type === 'group';
-              const groupName = c.groupName || 'Group Chat';
+              const groupName = c.groupName || tRef.current('chat.groupChat');
               const title = isGroup ? groupName : senderName;
               const body = isGroup ? `${senderName}: ${preview}` : preview;
               const avatarUrl = isGroup
@@ -280,13 +284,13 @@ export default function MainChatPage() {
   useEffect(() => {
     document.title =
       totalUnreadMessages > 0
-        ? `(${totalUnreadMessages}) CHATLY`
-        : 'CHATLY';
+        ? `(${totalUnreadMessages}) Chatly`
+        : 'Chatly';
     const desktop = (window as { chatlyDesktop?: { setUnreadCount?: (count: number) => void } })
       .chatlyDesktop;
     desktop?.setUnreadCount?.(totalUnreadMessages);
     return () => {
-      document.title = 'CHATLY';
+      document.title = 'Chatly';
     };
   }, [totalUnreadMessages]);
 
@@ -364,7 +368,9 @@ export default function MainChatPage() {
   const partner = partnerUid ? profilesMap[partnerUid] || null : null;
   const isBlocked = Boolean(partner && blockedUsers.some((b) => b.targetUid === partner.uid));
   const myActiveNote = isStatusNoteActive(profile);
-  const firstName = (profile.displayName || 'there').split(' ')[0];
+  const fullName =
+    profile.displayName?.trim() || profile.username || (language === 'vi' ? 'bạn' : 'there');
+  const firstName = fullName.split(/\s+/)[0];
 
   const activeContactsCount = Object.values(profilesMap).filter(
     (u) => u.uid !== profile.uid && u.privacyOnlineStatus !== 'nobody' && u.isOnline
@@ -396,7 +402,7 @@ export default function MainChatPage() {
       setShowNewMessageModal(false);
       navigate(`/chat/${convId}`);
     } catch (err: unknown) {
-      showToast('Could not open chat', 'error', (err as Error).message);
+      showToast(t('chat.couldNotOpen'), 'error', (err as Error).message);
     }
   };
 
@@ -428,7 +434,7 @@ export default function MainChatPage() {
   const getConvPreviewMeta = (conv: Conversation) => {
     if (conv.type === 'group') {
       return {
-        title: conv.groupName || 'Group Chat',
+        title: conv.groupName || t('chat.groupChat'),
         avatar: conv.groupAvatar,
         isGroup: true,
         isOnline: false,
@@ -437,7 +443,7 @@ export default function MainChatPage() {
     const uid = conv.participants.find((id) => id !== profile.uid);
     const p = uid ? profilesMap[uid] : undefined;
     return {
-      title: (uid && conv.nicknames?.[uid]) || p?.displayName || 'Chatly User',
+      title: (uid && conv.nicknames?.[uid]) || p?.displayName || t('chat.chatlyUser'),
       avatar: p?.avatar,
       isGroup: false,
       isOnline: Boolean(p && p.privacyOnlineStatus !== 'nobody' && p.isOnline),
@@ -450,19 +456,19 @@ export default function MainChatPage() {
       <header className="hidden lg:flex items-center justify-between gap-4 h-[52px] px-3 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] shadow-[0_1px_2px_rgba(20,20,19,0.03)] shrink-0">
         {/* Left: Brand + Primary Workspace Switcher */}
         <div className="flex items-center gap-4 min-w-0">
-          <Link to="/chat" className="pl-1 shrink-0" title="Chatly Home">
+          <Link to="/chat" className="pl-1 shrink-0" title={t('chat.home')}>
             <ChatlyLogo size="sm" />
           </Link>
 
           <div className="h-5 w-px bg-[#E4E4E0] dark:bg-[#282825]" />
 
-          <nav className="flex items-center gap-1" aria-label="Primary workspace navigation">
+          <nav className="flex items-center gap-1" aria-label={t('chat.primaryNav')}>
             <Link
               to="/chat"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <MessageSquare className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
-              Inbox
+              {t('nav.inbox')}
               {totalUnreadMessages > 0 && (
                 <span className="ml-0.5 font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-[#2563EB] text-white tabular-nums">
                   {totalUnreadMessages > 99 ? '99+' : totalUnreadMessages}
@@ -474,7 +480,7 @@ export default function MainChatPage() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#F7F7F5] dark:hover:bg-[#1E1E1B] text-xs font-medium transition-colors whitespace-nowrap shrink-0"
             >
               <Users className="w-3.5 h-3.5" />
-              Groups
+              {t('nav.groups')}
             </Link>
           </nav>
         </div>
@@ -490,7 +496,7 @@ export default function MainChatPage() {
         >
           <span className="inline-flex items-center gap-2 text-xs truncate">
             <Search className="w-3.5 h-3.5 shrink-0" />
-            Find people or start a chat...
+            {t('nav.findPlaceholder')}
           </span>
           <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded-md border border-[#E4E4E0] dark:border-[#2C2C28] bg-white dark:bg-[#181816] text-[#9A9A92] shrink-0">
             ⌘K
@@ -502,12 +508,12 @@ export default function MainChatPage() {
           <button
             type="button"
             onClick={() => setShowStatusNoteModal(true)}
-            title="Update your 24h note"
+            title={t('nav.updateNote')}
             className="hidden xl:inline-flex items-center gap-1.5 max-w-[160px] px-2.5 py-1.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:border-[#2563EB]/50 text-xs transition-colors cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA] shrink-0" />
             <span className="truncate text-[#141413] dark:text-[#E5E4DE]">
-              {myActiveNote ? profile.statusNote : 'Set status'}
+              {myActiveNote ? profile.statusNote : t('nav.setStatus')}
             </span>
           </button>
 
@@ -516,20 +522,20 @@ export default function MainChatPage() {
               href={downloadUrl}
               target="_blank"
               rel="noopener noreferrer"
-              title="Download Chatly Desktop"
-              aria-label="Download Chatly Desktop"
+              title={t('nav.downloadDesktop')}
+              aria-label={t('nav.downloadDesktop')}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:border-[#2563EB]/50 text-[#141413] dark:text-[#F5F4F0] hover:text-[#2563EB] dark:hover:text-[#60A5FA] text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">Download</span>
+              <span className="hidden xl:inline">{t('common.download')}</span>
             </a>
           )}
 
           <button
             type="button"
             onClick={toggleTheme}
-            title={resolvedTheme === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode'}
-            aria-label="Toggle theme"
+            title={resolvedTheme === 'dark' ? t('common.lightMode') : t('common.darkMode')}
+            aria-label={t('common.toggleTheme')}
             className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
           >
             {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -538,19 +544,19 @@ export default function MainChatPage() {
           {isAdmin && (
             <Link
               to="/admin"
-              title="Admin Panel"
-              aria-label="Admin Panel"
+              title={t('nav.adminPanel')}
+              aria-label={t('nav.adminPanel')}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/18 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
             >
               <Shield className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">Admin</span>
+              <span className="hidden xl:inline">{t('common.admin')}</span>
             </Link>
           )}
 
           <Link
             to="/settings"
-            title="Settings"
-            aria-label="Settings"
+            title={t('common.settings')}
+            aria-label={t('common.settings')}
             className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors"
           >
             <Settings className="w-4 h-4" />
@@ -562,8 +568,8 @@ export default function MainChatPage() {
               await logoutCurrentUser();
               navigate('/login', { replace: true });
             }}
-            title="Log out"
-            aria-label="Log out"
+            title={t('common.logOut')}
+            aria-label={t('common.logOut')}
             className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
@@ -620,7 +626,7 @@ export default function MainChatPage() {
 
           {/* Mobile bottom navigation */}
           <nav
-            aria-label="Mobile navigation"
+            aria-label={t('chat.mobileNav')}
             className="lg:hidden border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#141413] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1 shrink-0"
           >
             <Link
@@ -628,7 +634,7 @@ export default function MainChatPage() {
               className="flex flex-col items-center gap-0.5 py-0.5 text-[#2563EB] dark:text-[#60A5FA] text-[10.5px] font-medium whitespace-nowrap"
             >
               <MessageSquare className="w-5 h-5" />
-              <span>Inbox</span>
+              <span>{t('nav.inbox')}</span>
             </Link>
             <button
               type="button"
@@ -639,21 +645,21 @@ export default function MainChatPage() {
               className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10.5px] font-medium whitespace-nowrap cursor-pointer"
             >
               <UserSearch className="w-5 h-5" />
-              <span>People</span>
+              <span>{t('nav.people')}</span>
             </button>
             <Link
               to="/groups"
               className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10.5px] font-medium whitespace-nowrap"
             >
               <Users className="w-5 h-5" />
-              <span>Groups</span>
+              <span>{t('nav.groups')}</span>
             </Link>
             <Link
               to="/settings"
               className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10.5px] font-medium whitespace-nowrap"
             >
               <Settings className="w-5 h-5" />
-              <span>Settings</span>
+              <span>{t('common.settings')}</span>
             </Link>
           </nav>
         </div>
@@ -707,13 +713,13 @@ export default function MainChatPage() {
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-6 border-b border-[#E4E4E0] dark:border-[#242421]">
                   <div>
                     <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#2563EB] dark:text-[#60A5FA] mb-2">
-                      Workspace ready
+                      {t('chat.workspaceReady')}
                     </p>
                     <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
-                      Hey, {firstName}.
+                      {t('chat.greeting', { name: fullName })}
                     </h2>
                     <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] mt-1.5">
-                      Pick a conversation or start something new.
+                      {t('chat.pickOrStart')}
                     </p>
                   </div>
 
@@ -722,19 +728,25 @@ export default function MainChatPage() {
                       <p className="font-display text-2xl font-semibold text-[#141413] dark:text-[#F5F4F0] tabular-nums">
                         {totalUnreadMessages}
                       </p>
-                      <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">Unread</p>
+                      <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">
+                        {t('chat.unreadLabel')}
+                      </p>
                     </div>
                     <div>
                       <p className="font-display text-2xl font-semibold text-[#141413] dark:text-[#F5F4F0] tabular-nums">
                         {activeContactsCount}
                       </p>
-                      <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">Online</p>
+                      <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">
+                        {t('common.online')}
+                      </p>
                     </div>
                     <div>
                       <p className="font-display text-2xl font-semibold text-[#141413] dark:text-[#F5F4F0] tabular-nums">
                         {groupCount}
                       </p>
-                      <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">Groups</p>
+                      <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">
+                        {t('nav.groups')}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -756,8 +768,8 @@ export default function MainChatPage() {
                       <ArrowUpRight className="w-4 h-4 opacity-70 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                     </div>
                     <div className="mt-4">
-                      <p className="font-display text-sm font-semibold">New message</p>
-                      <p className="text-xs text-white/80 mt-0.5">Find by @username</p>
+                      <p className="font-display text-sm font-semibold">{t('chat.startMessage')}</p>
+                      <p className="text-xs text-white/80 mt-0.5">{t('chat.findByUsername')}</p>
                     </div>
                   </button>
 
@@ -774,10 +786,10 @@ export default function MainChatPage() {
                     </div>
                     <div className="mt-4">
                       <p className="font-display text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                        Create group
+                        {t('chat.createGroup')}
                       </p>
                       <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5">
-                        Rooms, polls &amp; media
+                        {t('chat.roomsPollsMedia')}
                       </p>
                     </div>
                   </button>
@@ -795,10 +807,10 @@ export default function MainChatPage() {
                     </div>
                     <div className="mt-4">
                       <p className="font-display text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                        24h status note
+                        {t('chat.statusNote24h')}
                       </p>
                       <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5 truncate">
-                        {myActiveNote ? profile.statusNote : 'Share what you are up to'}
+                        {myActiveNote ? profile.statusNote : t('chat.shareUpTo')}
                       </p>
                     </div>
                   </button>
@@ -808,7 +820,7 @@ export default function MainChatPage() {
                 {recentConversations.length > 0 && (
                   <div className="space-y-2.5">
                     <p className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
-                      Jump back in
+                      {t('chat.jumpBackIn')}
                     </p>
                     <div className="grid grid-cols-1 gap-2">
                       {recentConversations.map((conv) => {
@@ -835,7 +847,7 @@ export default function MainChatPage() {
                                   {meta.title}
                                 </p>
                                 <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] truncate">
-                                  {conv.lastMessageText || 'Open conversation'}
+                                  {conv.lastMessageText || t('chat.openConversation')}
                                 </p>
                               </div>
                             </div>
@@ -939,7 +951,7 @@ export default function MainChatPage() {
         currentNote={profile.statusNote || ''}
         onSave={async (note) => {
           await updateStatusNote(profile.uid, note);
-          showToast(note ? 'Status note shared for 24h' : 'Status note removed', 'success');
+          showToast(note ? t('chat.noteShared') : t('chat.noteRemoved'), 'success');
         }}
         onClose={() => setShowStatusNoteModal(false)}
       />
@@ -962,7 +974,7 @@ export default function MainChatPage() {
             poll: forwardingMessage.poll,
             forwarded: true,
           });
-          showToast('Message forwarded', 'success');
+          showToast(t('chat.msgForwarded'), 'success');
         }}
         onClose={() => setForwardingMessage(null)}
       />
@@ -986,10 +998,14 @@ export default function MainChatPage() {
                     lightboxMedia.title || 'media'
                   );
                   if (!ok) {
-                    showToast('Tệp không khả dụng', 'error', 'Không thể tải tệp này.');
+                    showToast(
+                      t('chat.mediaUnavailable'),
+                      'error',
+                      t('chat.mediaUnavailableDesc')
+                    );
                   }
                 }}
-                aria-label="Download media"
+                aria-label={t('chat.downloadMedia')}
                 className="p-2 rounded-xl bg-[#232320] text-[#F5F4F0] hover:bg-[#32322E] cursor-pointer"
               >
                 <Download className="w-4 h-4" />
@@ -997,7 +1013,7 @@ export default function MainChatPage() {
               <button
                 type="button"
                 onClick={() => setLightboxMedia(null)}
-                aria-label="Close preview"
+                aria-label={t('chat.closePreview')}
                 className="p-2 rounded-xl bg-[#232320] text-[#F5F4F0] hover:bg-[#32322E] cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1013,7 +1029,7 @@ export default function MainChatPage() {
             ) : (
               <StoredImage
                 url={lightboxMedia.url}
-                alt={lightboxMedia.title || 'Shared media'}
+                alt={lightboxMedia.title || t('details.sharedMedia')}
                 className="max-h-[82vh] max-w-full rounded-2xl object-contain shadow-2xl"
               />
             )}

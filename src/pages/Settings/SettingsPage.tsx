@@ -12,11 +12,14 @@ import {
   User,
   ChevronRight,
   Download,
+  Globe,
 } from 'lucide-react';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
+import { TRANSLATIONS } from '../../i18n/translations';
 import {
   DEFAULT_USER_SETTINGS,
   getCurrentSessionId,
@@ -27,13 +30,14 @@ import {
 import { requestPushNotificationsPermission } from '../../services/notifications/notificationService';
 import { logoutCurrentUser } from '../../services/auth/authService';
 import { fetchPublicDesktopDownloadUrl } from '../../services/admin/adminService';
-import type { DeviceSessionRecord, ThemeMode, UserSettings } from '../../types/chatly';
+import type { AppLanguage, DeviceSessionRecord, ThemeMode, UserSettings } from '../../types/chatly';
 import { formatConversationTime } from '../../utils/validation';
 
 export default function SettingsPage() {
   const navigate = useNavigate();
   const { profile, privateInfo, isAdmin, refreshPrivateInfo } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { language, setLanguage, t } = useLanguage();
   const { showToast } = useToast();
 
   const [settings, setSettings] = useState<UserSettings>(
@@ -78,7 +82,7 @@ export default function SettingsPage() {
       await updateUserSettings(profile.uid, next);
       await refreshPrivateInfo();
     } catch (err: unknown) {
-      showToast('Failed to save setting', 'error', (err as Error).message);
+      showToast(t('settings.saveFailed'), 'error', (err as Error).message);
     }
   };
 
@@ -87,15 +91,22 @@ export default function SettingsPage() {
     persistSettings({ ...settings, theme: mode });
   };
 
+  const handleLanguageSelect = (lang: AppLanguage) => {
+    if (lang === language && settings.language === lang) return;
+    setLanguage(lang);
+    persistSettings({ ...settings, language: lang });
+    showToast(TRANSLATIONS[lang]['settings.languageUpdated'], 'success');
+  };
+
   const handlePushToggle = async () => {
     if (!settings.pushNotifications) {
       const granted = await requestPushNotificationsPermission(profile.uid);
       if (!granted) {
-        showToast('Permission denied', 'error', 'Enable notifications in browser site settings.');
+        showToast(t('settings.pushDenied'), 'error', t('settings.pushDeniedDesc'));
         return;
       }
       persistSettings({ ...settings, pushNotifications: true });
-      showToast('Push notifications enabled', 'success');
+      showToast(t('settings.pushEnabled'), 'success');
     } else {
       persistSettings({ ...settings, pushNotifications: false });
     }
@@ -110,7 +121,7 @@ export default function SettingsPage() {
             className="inline-flex items-center gap-2 text-sm font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back to Messages
+            {t('common.backToMessages')}
           </Link>
           <ChatlyLogo size="sm" />
         </div>
@@ -119,10 +130,10 @@ export default function SettingsPage() {
       <main className="max-w-4xl mx-auto px-6 py-8 space-y-6">
         <div className="pb-2 border-b border-[#E4E4E0] dark:border-[#282825]">
           <h1 className="font-display text-3xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
-            Settings
+            {t('settings.title')}
           </h1>
           <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] mt-1">
-            Appearance, notifications, privacy, and active devices.
+            {t('settings.subtitle')}
           </p>
         </div>
 
@@ -138,7 +149,7 @@ export default function SettingsPage() {
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                  Account &amp; Profile
+                  {t('settings.accountTitle')}
                 </p>
                 <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] truncate">
                   {profile.displayName} · @{profile.username}
@@ -159,10 +170,10 @@ export default function SettingsPage() {
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                  Privacy Settings
+                  {t('settings.privacyTitle')}
                 </p>
                 <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                  Online status, last seen, read receipts, and blocked users
+                  {t('settings.privacyDesc')}
                 </p>
               </div>
             </div>
@@ -182,10 +193,10 @@ export default function SettingsPage() {
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                    Download Chatly Desktop
+                    {t('settings.downloadTitle')}
                   </p>
                   <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                    Get the desktop app installer
+                    {t('settings.downloadDesc')}
                   </p>
                 </div>
               </div>
@@ -204,10 +215,10 @@ export default function SettingsPage() {
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                    Admin Panel (@elecgic)
+                    {t('settings.adminTitle')}
                   </p>
                   <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                    Users, groups, storage cleanup, broadcast, and audit logs
+                    {t('settings.adminDesc')}
                   </p>
                 </div>
               </div>
@@ -216,17 +227,57 @@ export default function SettingsPage() {
           )}
         </section>
 
+        {/* Language */}
+        <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6">
+          <div className="flex items-center gap-2.5 mb-1">
+            <Globe className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
+            <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+              {t('lang.label')}
+            </h2>
+          </div>
+          <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mb-4">
+            {t('lang.desc')}
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            {(
+              [
+                { id: 'en', label: 'English', code: 'EN' },
+                { id: 'vi', label: 'Tiếng Việt', code: 'VI' },
+              ] as const
+            ).map((opt) => {
+              const active = language === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleLanguageSelect(opt.id)}
+                  className={`flex items-center justify-center gap-2.5 p-3.5 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[#2563EB] dark:border-[#60A5FA] bg-[#2563EB]/[0.08] text-[#2563EB] dark:text-[#60A5FA]'
+                      : 'border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                  }`}
+                >
+                  <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-md bg-black/5 dark:bg-white/10">
+                    {opt.code}
+                  </span>
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         {/* Appearance */}
         <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6">
           <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0] mb-4">
-            Appearance
+            {t('settings.appearance')}
           </h2>
           <div className="grid grid-cols-3 gap-3">
             {(
               [
-                { id: 'light', label: 'Light', icon: Sun },
-                { id: 'dark', label: 'Dark', icon: Moon },
-                { id: 'system', label: 'System', icon: Monitor },
+                { id: 'light', label: t('settings.themeLight'), icon: Sun },
+                { id: 'dark', label: t('settings.themeDark'), icon: Moon },
+                { id: 'system', label: t('settings.themeSystem'), icon: Monitor },
               ] as const
             ).map((opt) => {
               const Icon = opt.icon;
@@ -255,25 +306,25 @@ export default function SettingsPage() {
           <div className="flex items-center gap-2.5 pb-1">
             <Bell className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
             <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
-              Notifications
+              {t('settings.notifications')}
             </h2>
           </div>
 
           {[
             {
               key: 'messageNotifications' as const,
-              label: 'Message Notifications',
-              desc: 'Show alerts for incoming direct messages',
+              label: t('settings.msgNotif'),
+              desc: t('settings.msgNotifDesc'),
             },
             {
               key: 'groupNotifications' as const,
-              label: 'Group Notifications',
-              desc: 'Receive alerts for group chats and member additions',
+              label: t('settings.groupNotif'),
+              desc: t('settings.groupNotifDesc'),
             },
             {
               key: 'soundEnabled' as const,
-              label: 'Notification Sound',
-              desc: 'Play subtle Chatly chimes when messages or calls arrive',
+              label: t('settings.sound'),
+              desc: t('settings.soundDesc'),
             },
           ].map((row) => (
             <div key={row.key} className="flex items-center justify-between gap-4">
@@ -302,10 +353,10 @@ export default function SettingsPage() {
           <div className="flex items-center justify-between gap-4 pt-4 border-t border-[#E4E4E0] dark:border-[#282825]">
             <div>
               <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
-                Push Notifications
+                {t('settings.browserPush')}
               </p>
               <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                Receive browser push notifications while away
+                {t('settings.browserPushDesc')}
               </p>
             </div>
             <button
@@ -331,10 +382,10 @@ export default function SettingsPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                Security &amp; Active Sessions
+                {t('settings.activeDevices')}
               </h2>
               <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                Manage signed-in browsers and devices
+                {t('settings.activeDevicesDesc')}
               </p>
             </div>
             <button
@@ -344,14 +395,14 @@ export default function SettingsPage() {
                 setRevoking(true);
                 try {
                   await revokeAllOtherSessions(profile.uid);
-                  showToast('Other sessions revoked', 'success');
+                  showToast(t('settings.sessionsRevoked'), 'success');
                 } finally {
                   setRevoking(false);
                 }
               }}
               className="px-3.5 py-2 rounded-xl border border-rose-300/70 dark:border-rose-900/70 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
-              {revoking ? 'Revoking...' : 'Logout All Other Devices'}
+              {revoking ? t('settings.revoking') : t('settings.signOutOthers')}
             </button>
           </div>
 
@@ -368,12 +419,14 @@ export default function SettingsPage() {
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
                         {sess.deviceLabel}
-                        {isCurrent ? ' (This device)' : ''}
+                        {isCurrent ? ` (${t('settings.thisDevice')})` : ''}
                       </p>
                       <p className="font-mono text-[11px] text-[#6E6E68] dark:text-[#9A9A92] tabular-nums">
                         {sess.revoked
-                          ? 'Signed out'
-                          : `Active ${formatConversationTime(sess.lastActiveAt)}`}
+                          ? t('settings.signedOut')
+                          : t('settings.activeTime', {
+                              time: formatConversationTime(sess.lastActiveAt),
+                            })}
                       </p>
                     </div>
                   </div>
@@ -392,7 +445,7 @@ export default function SettingsPage() {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <LogOut className="w-4 h-4" />
-              Logout
+              {t('settings.logout')}
             </button>
           </div>
         </section>

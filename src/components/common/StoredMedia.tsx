@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ImageOff, Loader2, FileText, Download, VideoOff } from 'lucide-react';
 import { downloadStoredFile, useStoredMediaUrl } from '../../services/storage/firestoreFileStore';
 import { formatFileSize } from '../../utils/validation';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 interface StoredImageProps {
   url: string;
@@ -18,6 +19,7 @@ export function StoredImage({
   fallbackClassName = '',
   compact = false,
 }: StoredImageProps) {
+  const { language } = useLanguage();
   const { resolvedUrl, loading, missing } = useStoredMediaUrl(url);
   const [imgError, setImgError] = useState(false);
 
@@ -43,7 +45,7 @@ export function StoredImage({
         <ImageOff className={compact ? 'w-4 h-4 opacity-70' : 'w-5 h-5 opacity-70'} />
         {!compact && (
           <span className="text-[11px] font-medium text-center leading-snug">
-            Ảnh không còn khả dụng
+            {language === 'vi' ? 'Ảnh không còn khả dụng' : 'Image no longer available'}
           </span>
         )}
       </div>
@@ -76,6 +78,7 @@ export function StoredVideo({
   className = '',
   compact = false,
 }: StoredVideoProps) {
+  const { language } = useLanguage();
   const { resolvedUrl, loading, missing } = useStoredMediaUrl(url);
   const [vidError, setVidError] = useState(false);
 
@@ -101,7 +104,7 @@ export function StoredVideo({
         <VideoOff className={compact ? 'w-4 h-4 opacity-70' : 'w-5 h-5 opacity-70'} />
         {!compact && (
           <span className="text-[11px] font-medium text-center leading-snug">
-            Video không còn khả dụng
+            {language === 'vi' ? 'Video không còn khả dụng' : 'Video no longer available'}
           </span>
         )}
       </div>
@@ -134,6 +137,7 @@ export function StoredFileButton({
   variant = 'other',
   onMissing,
 }: StoredFileButtonProps) {
+  const { language } = useLanguage();
   const [downloading, setDownloading] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -176,7 +180,11 @@ export function StoredFileButton({
       <div className="min-w-0 flex-1">
         <p className="text-xs font-medium truncate">{name}</p>
         <p className="text-[11px] opacity-75 tabular-nums font-mono">
-          {failed ? 'Tệp không khả dụng' : formatFileSize(size)}
+          {failed
+            ? language === 'vi'
+              ? 'Tệp không khả dụng'
+              : 'File unavailable'
+            : formatFileSize(size)}
         </p>
       </div>
       {downloading ? (

@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { fetchPublicDesktopDownloadUrl } from '../../services/admin/adminService';
 import { CHAT_THEMES, getChatTheme } from '../../utils/validation';
@@ -29,61 +30,8 @@ type MockThreadId = 'design' | 'minh' | 'trip';
 
 const HERO_WAVE_BARS = [24, 52, 78, 44, 90, 62, 34, 82, 96, 58, 42, 72, 84, 48, 30, 60, 74, 38];
 
-const MOCK_THREADS: Record<
-  MockThreadId,
-  {
-    name: string;
-    initials: string;
-    color: string;
-    status: string;
-    preview: string;
-    time: string;
-    unread?: number;
-    incoming: string;
-    incomingMeta: string;
-    pollQuestion?: string;
-    pollOptions?: { id: string; label: string; baseVotes: number }[];
-  }
-> = {
-  design: {
-    name: 'Design & Launch',
-    initials: 'DL',
-    color: 'bg-[#141413] text-white dark:bg-[#2563EB]',
-    status: '4 members · active now',
-    preview: 'Dropped the new desktop icon!',
-    time: '14:13',
-    unread: 2,
-    incoming: 'Dropped the updated floating workspace and a quick voice summary below. Ready to ship?',
-    incomingMeta: 'Minh Lam · 14:12',
-    pollQuestion: 'Default desktop theme?',
-    pollOptions: [
-      { id: 'paper', label: 'Warm Paper Light', baseVotes: 5 },
-      { id: 'obsidian', label: 'Obsidian Dark', baseVotes: 7 },
-    ],
-  },
-  minh: {
-    name: 'Minh Lam',
-    initials: 'ML',
-    color: 'bg-[#335C67] text-white',
-    status: 'Active now · @minhlam',
-    preview: 'Call at 4pm works for me',
-    time: '13:48',
-    incoming: 'Audio quality on WebRTC is crystal clear today. Want to test screen share at 4pm?',
-    incomingMeta: 'Minh Lam · 13:48',
-  },
-  trip: {
-    name: 'Da Lat Trip',
-    initials: 'DT',
-    color: 'bg-[#7C5A3D] text-white',
-    status: '6 members · 2 online',
-    preview: 'Pinned the cabin address',
-    time: '11:05',
-    incoming: 'Pinned the homestay location in the thread header so nobody loses it.',
-    incomingMeta: 'An Nguyen · 11:04',
-  },
-};
-
 export default function LandingPage() {
+  const { language, setLanguage, t } = useLanguage();
   const { resolvedTheme, setTheme } = useTheme();
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [syncImgFailed, setSyncImgFailed] = useState(false);
@@ -93,6 +41,60 @@ export default function LandingPage() {
   const [playingVoice, setPlayingVoice] = useState(false);
   const [selectedVote, setSelectedVote] = useState<string>('obsidian');
   const [downloadUrl, setDownloadUrl] = useState('');
+
+  const mockThreads: Record<
+    MockThreadId,
+    {
+      name: string;
+      initials: string;
+      color: string;
+      status: string;
+      preview: string;
+      time: string;
+      unread?: number;
+      incoming: string;
+      incomingMeta: string;
+      pollQuestion?: string;
+      pollOptions?: { id: string; label: string; baseVotes: number }[];
+    }
+  > = {
+    design: {
+      name: 'Design & Launch',
+      initials: 'DL',
+      color: 'bg-[#141413] text-white dark:bg-[#2563EB]',
+      status: t('landing.mockDesignStatus'),
+      preview: t('landing.mockDesignPreview'),
+      time: '14:13',
+      unread: 2,
+      incoming: t('landing.mockDesignIncoming'),
+      incomingMeta: 'Minh Lam · 14:12',
+      pollQuestion: t('landing.mockDesignPollQ'),
+      pollOptions: [
+        { id: 'paper', label: t('landing.mockDesignOpt1'), baseVotes: 5 },
+        { id: 'obsidian', label: t('landing.mockDesignOpt2'), baseVotes: 7 },
+      ],
+    },
+    minh: {
+      name: 'Minh Lam',
+      initials: 'ML',
+      color: 'bg-[#335C67] text-white',
+      status: t('landing.mockMinhStatus'),
+      preview: t('landing.mockMinhPreview'),
+      time: '13:48',
+      incoming: t('landing.mockMinhIncoming'),
+      incomingMeta: 'Minh Lam · 13:48',
+    },
+    trip: {
+      name: 'Da Lat Trip',
+      initials: 'DT',
+      color: 'bg-[#7C5A3D] text-white',
+      status: t('landing.mockTripStatus'),
+      preview: t('landing.mockTripPreview'),
+      time: '11:05',
+      incoming: t('landing.mockTripIncoming'),
+      incomingMeta: 'An Nguyen · 11:04',
+    },
+  };
 
   const isDesktopApp =
     typeof window !== 'undefined' && Boolean(window.chatlyDesktop?.isDesktop);
@@ -109,7 +111,7 @@ export default function LandingPage() {
   }, [isDesktopApp]);
 
   const activePreviewTheme = getChatTheme(previewThemeId);
-  const activeThread = MOCK_THREADS[activeThreadId];
+  const activeThread = mockThreads[activeThreadId];
 
   useEffect(() => {
     if (!infoModal) return;
@@ -131,21 +133,29 @@ export default function LandingPage() {
 
           <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
             <a href="#showcase" className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap">
-              Workspace
+              {t('landing.workspace')}
             </a>
             <a href="#features" className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap">
-              Features
+              {t('landing.features')}
             </a>
             <a href="#privacy" className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap">
-              Privacy
+              {t('landing.privacy')}
             </a>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setLanguage(language === 'en' ? 'vi' : 'en')}
+              aria-label={t('lang.label')}
+              className="px-2 py-1.5 rounded-xl border border-[#D8D8D2] dark:border-[#2C2C28] text-[11px] font-mono font-semibold text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+            >
+              {language === 'en' ? 'VI' : 'EN'}
+            </button>
+            <button
+              type="button"
               onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-              aria-label="Toggle color theme"
+              aria-label={t('common.toggleTheme')}
               className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
             >
               {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -158,20 +168,20 @@ export default function LandingPage() {
                 className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#D8D8D2] dark:border-[#2C2C28] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
-                Download
+                {t('common.download')}
               </a>
             )}
             <Link
               to="/login"
               className="hidden sm:inline-flex px-3 py-1.5 rounded-xl text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors whitespace-nowrap"
             >
-              Sign in
+              {t('landing.signIn')}
             </Link>
             <Link
               to="/register"
               className="px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors whitespace-nowrap"
             >
-              Get started
+              {t('landing.getStarted')}
             </Link>
           </div>
         </header>
@@ -190,25 +200,24 @@ export default function LandingPage() {
               className="font-display font-bold tracking-[-0.035em] text-[#141413] dark:text-[#F5F4F0] leading-[1.03] mb-5"
               style={{ fontSize: 'clamp(1.95rem, 6.8vw, 4.75rem)', textWrap: 'balance' }}
             >
-              Messaging designed like a modern workspace.
+              {t('landing.heroTitle')}
             </h1>
             <p className="text-base sm:text-lg text-[#575652] dark:text-[#B4B3AC] max-w-xl mx-auto leading-relaxed mb-8">
-              Floating conversations, waveform voice notes, live polls, permanent cloud files, and
-              peer-to-peer HD calls — in your browser and on your desktop.
+              {t('landing.heroSubtitle')}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
               <Link
                 to="/register"
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#2563EB] dark:hover:bg-[#3B82F6] text-white dark:text-[#141413] dark:hover:text-white text-sm font-semibold transition-colors whitespace-nowrap"
               >
-                Create free account
+                {t('landing.createAccount')}
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
                 to="/login"
                 className="inline-flex items-center justify-center px-6 py-3 rounded-2xl border border-[#D8D8D2] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#141413] hover:bg-[#F7F7F5] dark:hover:bg-[#1E1E1B] text-[#141413] dark:text-[#F5F4F0] text-sm font-semibold transition-colors whitespace-nowrap"
               >
-                Open Chatly
+                {t('landing.openChatly')}
               </Link>
               {!isDesktopApp && downloadUrl && (
                 <a
@@ -218,7 +227,7 @@ export default function LandingPage() {
                   className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl border border-[#2563EB]/35 dark:border-[#60A5FA]/35 bg-[#2563EB]/8 hover:bg-[#2563EB]/14 text-[#2563EB] dark:text-[#60A5FA] text-sm font-semibold transition-colors whitespace-nowrap"
                 >
                   <Download className="w-4 h-4" />
-                  Download
+                  {t('common.download')}
                 </a>
               )}
             </div>
@@ -244,30 +253,30 @@ export default function LandingPage() {
                 <ChatlyLogo size="sm" />
                 <div className="hidden md:flex items-center gap-1 text-[11px] font-medium pl-2">
                   <span className="px-2.5 py-1 rounded-lg bg-[#F4F4F1] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0]">
-                    Inbox
+                    {t('nav.inbox')}
                   </span>
-                  <span className="px-2.5 py-1 text-[#6E6E68] dark:text-[#9A9A92]">Groups</span>
-                  <span className="px-2.5 py-1 text-[#6E6E68] dark:text-[#9A9A92]">Alerts</span>
+                  <span className="px-2.5 py-1 text-[#6E6E68] dark:text-[#9A9A92]">{t('nav.groups')}</span>
+                  <span className="px-2.5 py-1 text-[#6E6E68] dark:text-[#9A9A92]">{t('landing.navAlerts')}</span>
                 </div>
               </div>
 
               <div className="hidden sm:flex items-center justify-between gap-3 px-3 py-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] text-[11px] text-[#85847E] w-56">
                 <span className="inline-flex items-center gap-1.5">
-                  <Search className="w-3 h-3" /> Find people...
+                  <Search className="w-3 h-3" /> {t('landing.findPeopleShort')}
                 </span>
                 <kbd className="font-mono text-[10px]">⌘K</kbd>
               </div>
 
               <div className="flex items-center gap-1.5">
-                {Object.values(CHAT_THEMES).map((t) => {
-                  const selected = t.id === previewThemeId;
+                {Object.values(CHAT_THEMES).map((themeObj) => {
+                  const selected = themeObj.id === previewThemeId;
                   return (
                     <button
-                      key={t.id}
+                      key={themeObj.id}
                       type="button"
-                      title={`Theme: ${t.name}`}
-                      onClick={() => setPreviewThemeId(t.id)}
-                      style={{ backgroundColor: t.swatch }}
+                      title={t('det.setTheme', { name: themeObj.name })}
+                      onClick={() => setPreviewThemeId(themeObj.id)}
+                      style={{ backgroundColor: themeObj.swatch }}
                       className={`w-4 h-4 rounded-full flex items-center justify-center cursor-pointer transition-transform ${
                         selected ? 'scale-125 ring-2 ring-offset-1 ring-[#141413] dark:ring-white dark:ring-offset-[#141413]' : 'opacity-70 hover:opacity-100'
                       }`}
@@ -284,12 +293,12 @@ export default function LandingPage() {
               {/* Mock Inbox Card */}
               <div className="lg:col-span-4 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-3 flex flex-col gap-2">
                 <div className="flex items-center justify-between px-1 pb-1">
-                  <span className="font-display text-sm font-semibold">Inbox</span>
-                  <span className="font-mono text-[11px] text-[#9A9A92]">3 active</span>
+                  <span className="font-display text-sm font-semibold">{t('nav.inbox')}</span>
+                  <span className="font-mono text-[11px] text-[#9A9A92]">{t('landing.activeCount')}</span>
                 </div>
                 <div className="space-y-1">
-                  {(Object.keys(MOCK_THREADS) as MockThreadId[]).map((id) => {
-                    const t = MOCK_THREADS[id];
+                  {(Object.keys(mockThreads) as MockThreadId[]).map((id) => {
+                    const thread = mockThreads[id];
                     const selected = activeThreadId === id;
                     return (
                       <button
@@ -308,24 +317,24 @@ export default function LandingPage() {
                         <div
                           className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-display font-semibold shrink-0 ${
                             selected ? 'ml-1.5 ' : ''
-                          }${t.color}`}
+                          }${thread.color}`}
                         >
-                          {t.initials}
+                          {thread.initials}
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold truncate">{t.name}</span>
+                            <span className="text-xs font-semibold truncate">{thread.name}</span>
                             <span className="font-mono text-[10px] text-[#9A9A92] tabular-nums">
-                              {t.time}
+                              {thread.time}
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-2 mt-0.5">
                             <span className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92] truncate">
-                              {t.preview}
+                              {thread.preview}
                             </span>
-                            {t.unread && !selected && (
+                            {thread.unread && !selected && (
                               <span className="min-w-4 h-4 px-1 rounded-full bg-[#2563EB] text-white font-mono text-[9px] font-semibold flex items-center justify-center tabular-nums">
-                                {t.unread}
+                                {thread.unread}
                               </span>
                             )}
                           </div>
@@ -336,10 +345,10 @@ export default function LandingPage() {
                 </div>
                 <div className="mt-auto pt-3 border-t border-[#EFEFEC] dark:border-[#232320] grid grid-cols-2 gap-1.5">
                   <span className="py-1.5 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] text-white dark:text-[#141413] text-[11px] font-semibold text-center">
-                    New chat
+                    {t('sidebar.newChat')}
                   </span>
                   <span className="py-1.5 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-[11px] font-semibold text-center flex items-center justify-center gap-1">
-                    <Users className="w-3 h-3" /> Group
+                    <Users className="w-3 h-3" /> {t('landing.groupShort')}
                   </span>
                 </div>
               </div>
@@ -468,7 +477,7 @@ export default function LandingPage() {
                     <Sparkles className="w-4 h-4 text-[#9A9A92] shrink-0" />
                     <Mic className="w-4 h-4 text-[#9A9A92] shrink-0" />
                     <span className="flex-1 text-xs text-[#9A9A92] text-left truncate">
-                      Write a message or paste an image...
+                      {t('landing.mockComposer')}
                     </span>
                     <span
                       className={`p-1.5 rounded-xl text-white shrink-0 ${activePreviewTheme.bubbleBg}`}
@@ -490,7 +499,7 @@ export default function LandingPage() {
                 {!heroImgFailed ? (
                   <img
                     src="/src/assets/images/hero_chatly_editorial_1797639880974.jpg"
-                    alt="People collaborating effortlessly with Chatly"
+                    alt="Chatly"
                     referrerPolicy="no-referrer"
                     onError={() => setHeroImgFailed(true)}
                     className="w-full h-full object-cover"
@@ -503,15 +512,13 @@ export default function LandingPage() {
               </div>
               <div className="lg:col-span-6 space-y-4">
                 <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#2563EB] dark:text-[#60A5FA]">
-                  Built for real rhythm
+                  {t('landing.feat1Kicker')}
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.025em] leading-tight">
-                  One calm stage for threads, voice, and live decisions.
+                  {t('landing.feat1Title')}
                 </h2>
                 <p className="text-sm sm:text-base text-[#575652] dark:text-[#B4B3AC] leading-relaxed">
-                  Keep your inbox clear with floating panes, collapsible thread inspectors, 24-hour
-                  notes, inline replies, edits, pinning, and crisp full-resolution media sharing
-                  that stays stored permanently in the cloud.
+                  {t('landing.feat1Desc')}
                 </p>
               </div>
             </div>
@@ -522,28 +529,26 @@ export default function LandingPage() {
             >
               <div className="lg:col-span-6 order-2 lg:order-1 space-y-4">
                 <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#2563EB] dark:text-[#60A5FA]">
-                  Private &amp; cross-device
+                  {t('landing.feat2Kicker')}
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.025em] leading-tight">
-                  Your email stays hidden behind your @username.
+                  {t('landing.feat2Title')}
                 </h2>
                 <p className="text-sm sm:text-base text-[#575652] dark:text-[#B4B3AC] leading-relaxed">
-                  Sign in with verified 6-digit OTP or Google Sign-In. Manage online presence,
-                  last-seen visibility, read receipts, blocked accounts, and active device sessions
-                  across web and Electron desktop.
+                  {t('landing.feat2Desc')}
                 </p>
                 <div className="pt-4 grid grid-cols-3 gap-6 border-t border-[#E4E4E0] dark:border-[#242421]">
                   <div>
                     <p className="font-display font-bold text-xl tabular-nums">OTP</p>
-                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">Email verified</p>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">{t('landing.stat1Desc')}</p>
                   </div>
                   <div>
                     <p className="font-display font-bold text-xl">WebRTC</p>
-                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">Direct HD calls</p>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">{t('landing.stat2Desc')}</p>
                   </div>
                   <div>
                     <p className="font-display font-bold text-xl">Electron</p>
-                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">Desktop ready</p>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">{t('landing.stat3Desc')}</p>
                   </div>
                 </div>
               </div>
@@ -551,7 +556,7 @@ export default function LandingPage() {
                 {!syncImgFailed ? (
                   <img
                     src="/src/assets/images/feature_chatly_sync_1797305370015.jpg"
-                    alt="Chatly synced across desktop, tablet, and phone"
+                    alt="Chatly"
                     referrerPolicy="no-referrer"
                     onError={() => setSyncImgFailed(true)}
                     className="w-full h-full object-cover"
@@ -571,17 +576,17 @@ export default function LandingPage() {
           <div className="rounded-[28px] bg-[#141413] dark:bg-[#181816] border border-[#282825] px-8 py-12 sm:px-14 sm:py-16 flex flex-col md:flex-row items-start md:items-center justify-between gap-8 text-[#F5F4F0]">
             <div className="max-w-xl">
               <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.025em] mb-3">
-                Ready to start talking?
+                {t('landing.ctaTitle')}
               </h2>
               <p className="text-sm sm:text-base text-[#B4B3AC]">
-                Create your @username in seconds and jump into the new floating Chatly workspace.
+                {t('landing.ctaDesc')}
               </p>
             </div>
             <Link
               to="/register"
               className="inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-[#2563EB] hover:bg-[#3B82F6] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
             >
-              Start chatting
+              {t('landing.startChatting')}
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
@@ -594,21 +599,21 @@ export default function LandingPage() {
           <div className="flex items-center gap-3">
             <ChatlyLogo size="sm" />
             <span className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-              Connect. Chat. Together.
+              {t('landing.tagline')}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-6 text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
             <button type="button" onClick={() => setInfoModal('about')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer">
-              About
+              {t('landing.about')}
             </button>
             <button type="button" onClick={() => setInfoModal('privacy')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer">
-              Privacy
+              {t('landing.privacy')}
             </button>
             <button type="button" onClick={() => setInfoModal('terms')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer">
-              Terms
+              {t('landing.terms')}
             </button>
             <button type="button" onClick={() => setInfoModal('contact')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer">
-              Contact
+              {t('landing.contact')}
             </button>
           </div>
         </div>
@@ -627,47 +632,25 @@ export default function LandingPage() {
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                {infoModal === 'about' && 'About Chatly'}
-                {infoModal === 'privacy' && 'Privacy Policy'}
-                {infoModal === 'terms' && 'Terms of Service'}
-                {infoModal === 'contact' && 'Contact Chatly'}
+                {infoModal === 'about' && t('landing.aboutTitle')}
+                {infoModal === 'privacy' && t('landing.privacyTitle')}
+                {infoModal === 'terms' && t('landing.termsTitle')}
+                {infoModal === 'contact' && t('landing.contactTitle')}
               </h3>
               <button
                 type="button"
                 onClick={() => setInfoModal(null)}
-                aria-label="Close modal"
+                aria-label={t('landing.closeModal')}
                 className="p-1.5 rounded-lg text-[#6E6E68] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="text-sm text-[#575652] dark:text-[#B4B3AC] leading-relaxed">
-              {infoModal === 'about' && (
-                <p>
-                  Chatly is a real-time messaging workspace built for calm, direct conversations,
-                  organized group rooms, waveform voice notes, live polls, permanent media storage,
-                  and WebRTC HD voice and video calls.
-                </p>
-              )}
-              {infoModal === 'privacy' && (
-                <p>
-                  Your email address and account settings stay isolated in owner-only private
-                  storage. Other users can only discover your public display name, username, avatar,
-                  and bio according to your privacy settings.
-                </p>
-              )}
-              {infoModal === 'terms' && (
-                <p>
-                  By creating a Chatly account, you agree to keep your credentials secure, respect
-                  group guidelines, and refrain from transmitting malicious files or spam.
-                </p>
-              )}
-              {infoModal === 'contact' && (
-                <p>
-                  For account recovery, security inquiries, or feedback, contact your workspace
-                  administrator or email support@chatly.app.
-                </p>
-              )}
+              {infoModal === 'about' && <p>{t('landing.aboutBody')}</p>}
+              {infoModal === 'privacy' && <p>{t('landing.privacyBody')}</p>}
+              {infoModal === 'terms' && <p>{t('landing.termsBody')}</p>}
+              {infoModal === 'contact' && <p>{t('landing.contactBody')}</p>}
             </div>
           </div>
         </div>

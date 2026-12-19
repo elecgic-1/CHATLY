@@ -11,6 +11,7 @@ import {
   Loader2,
   Move,
 } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 export type AvatarOutputSize = 256 | 512 | 1024;
 
@@ -32,11 +33,13 @@ const SIZE_OPTIONS: Array<{ value: AvatarOutputSize; label: string; hint: string
 
 export function AvatarCropModal({
   file,
-  title = 'Crop & Resize Avatar',
+  title,
   onCancel,
   onConfirm,
   onPickAnother,
 }: AvatarCropModalProps) {
+  const { t } = useLanguage();
+  const resolvedTitle = title || t('details.cropAvatar');
   const [imageUrl, setImageUrl] = useState<string>('');
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [decodeError, setDecodeError] = useState('');
@@ -184,7 +187,7 @@ export function AvatarCropModal({
       canvas.width = outputSize;
       canvas.height = outputSize;
       const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas is unavailable in this browser.');
+      if (!ctx) throw new Error(t('crop.canvasUnavailable'));
 
       const outRatio = outputSize / VIEW_SIZE;
       const totalScale = baseScale * zoom * outRatio;
@@ -214,7 +217,7 @@ export function AvatarCropModal({
         }));
 
       if (!fallbackBlob) {
-        throw new Error('Could not export cropped avatar image.');
+        throw new Error(t('crop.exportFailed'));
       }
 
       const ext = fallbackBlob.type === 'image/png' ? 'png' : 'webp';
@@ -225,7 +228,7 @@ export function AvatarCropModal({
 
       await onConfirm(croppedFile, outputSize);
     } catch (err) {
-      setDecodeError((err as Error).message || 'Failed to process avatar image.');
+      setDecodeError((err as Error).message || t('crop.processFailed'));
     } finally {
       setSaving(false);
     }
@@ -239,7 +242,7 @@ export function AvatarCropModal({
       className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0C0C0B]/70 backdrop-blur-xs p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      aria-label={resolvedTitle}
       onClick={(e) => e.stopPropagation()}
     >
       <div
@@ -250,17 +253,17 @@ export function AvatarCropModal({
         <div className="px-5 py-4 border-b border-[#E4E4E0] dark:border-[#282825] flex items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
-              {title}
+              {resolvedTitle}
             </h2>
             <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-              Drag to reposition, adjust zoom &amp; output size
+              {t('details.cropSubtitle')}
             </p>
           </div>
           <button
             type="button"
             disabled={saving}
             onClick={onCancel}
-            aria-label="Close cropper"
+            aria-label={t('crop.close')}
             className="p-1.5 rounded-lg text-[#6E6E68] hover:text-[#141413] dark:text-[#9A9A92] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer disabled:opacity-50 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -297,7 +300,7 @@ export function AvatarCropModal({
                       setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
                     }}
                     onError={() =>
-                      setDecodeError('Unable to load that image file. Please try JPG, PNG, or WEBP.')
+                      setDecodeError(t('crop.decodeFailed'))
                     }
                     className="pointer-events-none select-none max-w-none"
                     style={{
@@ -334,7 +337,7 @@ export function AvatarCropModal({
 
               <div className="mt-2.5 flex items-center gap-2 text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">
                 <Move className="w-3.5 h-3.5" />
-                <span>Drag photo to align · Scroll or slide to zoom</span>
+                <span>{t('details.cropHint')}</span>
               </div>
             </div>
           )}
@@ -342,7 +345,7 @@ export function AvatarCropModal({
           {/* Crop Zoom & Rotate Controls */}
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs font-medium text-[#141413] dark:text-[#F5F4F0]">
-              <span>Crop Zoom</span>
+              <span>{t('details.cropZoom')}</span>
               <span className="font-mono tabular-nums text-[#6E6E68] dark:text-[#9A9A92]">
                 {zoom.toFixed(2)}×
               </span>
@@ -352,7 +355,7 @@ export function AvatarCropModal({
                 type="button"
                 disabled={saving || zoom <= 1}
                 onClick={() => handleZoomChange(zoom - 0.15)}
-                aria-label="Zoom out"
+                aria-label={t('crop.zoomOut')}
                 className="p-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <ZoomOut className="w-4 h-4" />
@@ -365,14 +368,14 @@ export function AvatarCropModal({
                 value={zoom}
                 disabled={saving || !naturalSize}
                 onChange={(e) => handleZoomChange(parseFloat(e.target.value))}
-                aria-label="Zoom level"
+                aria-label={t('crop.zoomLevel')}
                 className="flex-1 accent-[#2563EB] cursor-pointer"
               />
               <button
                 type="button"
                 disabled={saving || zoom >= 3}
                 onClick={() => handleZoomChange(zoom + 0.15)}
-                aria-label="Zoom in"
+                aria-label={t('crop.zoomIn')}
                 className="p-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <ZoomIn className="w-4 h-4" />
@@ -381,8 +384,8 @@ export function AvatarCropModal({
                 type="button"
                 disabled={saving || !naturalSize}
                 onClick={handleRotate}
-                title="Rotate 90°"
-                aria-label="Rotate 90 degrees"
+                title={t('details.rotate')}
+                aria-label={t('details.rotate')}
                 className="p-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <RotateCw className="w-4 h-4" />
@@ -391,8 +394,8 @@ export function AvatarCropModal({
                 type="button"
                 disabled={saving || !naturalSize}
                 onClick={handleReset}
-                title="Reset crop"
-                aria-label="Reset crop"
+                title={t('details.resetCrop')}
+                aria-label={t('details.resetCrop')}
                 className="p-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -403,7 +406,7 @@ export function AvatarCropModal({
           {/* Output Avatar Size Selector */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-medium text-[#141413] dark:text-[#F5F4F0]">
-              <span>Output Size</span>
+              <span>{t('details.outputSize')}</span>
               <span className="font-mono text-[11px] text-[#6E6E68] dark:text-[#9A9A92] tabular-nums">
                 {outputSize} × {outputSize} px
               </span>
@@ -411,6 +414,12 @@ export function AvatarCropModal({
             <div className="grid grid-cols-3 gap-2">
               {SIZE_OPTIONS.map((opt) => {
                 const selected = outputSize === opt.value;
+                const sizeLabel =
+                  opt.value === 256
+                    ? t('details.sizeSmall')
+                    : opt.value === 512
+                      ? t('details.sizeMedium')
+                      : t('details.sizeLarge');
                 return (
                   <button
                     key={opt.value}
@@ -423,7 +432,7 @@ export function AvatarCropModal({
                         : 'border-[#E4E4E0] dark:border-[#2C2C28] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
                     }`}
                   >
-                    <p className="text-xs font-semibold">{opt.label}</p>
+                    <p className="text-xs font-semibold">{sizeLabel}</p>
                     <p className="font-mono text-[11px] opacity-80 tabular-nums">{opt.hint}</p>
                   </button>
                 );
@@ -442,7 +451,7 @@ export function AvatarCropModal({
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-white dark:bg-[#181816] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
             >
               <ImagePlus className="w-3.5 h-3.5" />
-              Change Photo
+              {t('details.changeOtherPhoto')}
             </button>
           ) : (
             <span />
@@ -455,7 +464,7 @@ export function AvatarCropModal({
               onClick={onCancel}
               className="px-3.5 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-white dark:bg-[#181816] text-xs font-semibold text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -466,12 +475,12 @@ export function AvatarCropModal({
               {saving ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Saving...
+                  {t('common.saving')}
                 </>
               ) : (
                 <>
                   <Check className="w-3.5 h-3.5" />
-                  Save Avatar
+                  {t('details.saveAvatar')}
                 </>
               )}
             </button>

@@ -1,10 +1,12 @@
 import type { Timestamp } from 'firebase/firestore';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
+export type AppLanguage = 'en' | 'vi';
 export type PrivacyScope = 'everyone' | 'contacts' | 'nobody';
 
 export interface UserSettings {
   theme: ThemeMode;
+  language?: AppLanguage;
   messageNotifications: boolean;
   groupNotifications: boolean;
   soundEnabled: boolean;
@@ -205,11 +207,23 @@ export interface BannedUserRecord {
   expiresAt?: Timestamp | null;
 }
 
+export interface KickedUserRecord {
+  uid: string;
+  username?: string;
+  displayName?: string;
+  reason?: string;
+  kickedBy: string;
+  kickedAt: Timestamp;
+}
+
 export interface AdminAppConfig {
   maintenanceMode: boolean;
   maintenanceMessage: string;
   minDesktopVersion: string;
   desktopDownloadUrl: string;
+  latestDesktopVersion?: string;
+  updateTitle?: string;
+  updateNotes?: string;
   updatedBy: string;
   updatedAt?: Timestamp | null;
 }

@@ -1,0 +1,52 @@
+name: Build Chatly Desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: 'URL web Chatly trên Render (ví dụ: https://chatly.onrender.com)'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'desktop-v*'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package.json
+
+      - name: Configure server URL (if provided)
+        if: github.event.inputs.app_url != ''
+        shell: bash
+        run: |
+          node -e "const fs = require('fs'); fs.writeFileSync('config.json', JSON.stringify({ appUrl: process.env.INPUT_URL }, null, 2));"
+        env:
+          INPUT_URL: ${{ github.event.inputs.app_url }}
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Windows installer (.exe)
+        run: npm run build:win
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chatly-Desktop-Windows
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.blockmap
+          if-no-files-found: error

@@ -189,6 +189,19 @@ export default function MainChatPage() {
     return () => unsubs.forEach((u) => u());
   }, [conversations.map((c) => c.id).join(','), profile?.uid]);
 
+  // Sync unread count to browser tab title & Electron desktop tray/taskbar
+  useEffect(() => {
+    const totalUnread =
+      Object.values(unreadMap).reduce((sum, n) => sum + (n > 0 ? n : 0), 0);
+    document.title = totalUnread > 0 ? `(${totalUnread}) Chatly` : 'Chatly — Connect. Chat. Together.';
+    const desktop = (window as { chatlyDesktop?: { setUnreadCount?: (count: number) => void } })
+      .chatlyDesktop;
+    desktop?.setUnreadCount?.(totalUnread);
+    return () => {
+      document.title = 'Chatly — Connect. Chat. Together.';
+    };
+  }, [unreadMap]);
+
   // Subscribe to partner live profile for presence & status note updates
   const partnerUid = useMemo(() => {
     if (!activeConversation || activeConversation.type !== 'direct' || !profile) return null;

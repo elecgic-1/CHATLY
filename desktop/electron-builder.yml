@@ -1,0 +1,38 @@
+appId: com.chatly.desktop
+productName: Chatly
+copyright: Copyright © 2026 Chatly
+directories:
+  output: release
+  buildResources: build
+files:
+  - main.cjs
+  - preload.cjs
+  - config.json
+  - setup.html
+  - offline.html
+  - build/icon.png
+  - build/icon.ico
+  - build/tray.png
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Chatly
+mac:
+  category: public.app-category.social-networking
+  icon: build/icon.png
+  target:
+    - dmg
+linux:
+  category: Network
+  icon: build/icon.png
+  target:
+    - AppImage

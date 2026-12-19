@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cài đặt máy chủ — Chatly</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --canvas: #f7f7f5;
+        --surface: #ffffff;
+        --sunken: #efefec;
+        --border: #e4e4e0;
+        --ink: #141413;
+        --muted: #6e6e68;
+        --accent: #e5482e;
+        --accent-hover: #cf3a22;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --canvas: #111110;
+          --surface: #181816;
+          --sunken: #0c0c0b;
+          --border: #282825;
+          --ink: #f5f4f0;
+          --muted: #9a9a92;
+          --accent: #f06047;
+          --accent-hover: #e5482e;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: var(--canvas);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 32px;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 20px;
+        font-weight: 700;
+        font-size: 19px;
+        letter-spacing: -0.03em;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 22px;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+      label {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      input {
+        width: 100%;
+        padding: 11px 13px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--sunken);
+        color: var(--ink);
+        font-size: 14px;
+        outline: none;
+      }
+      input:focus {
+        border-color: var(--accent);
+      }
+      .error {
+        margin-top: 8px;
+        font-size: 12.5px;
+        color: var(--accent);
+        min-height: 18px;
+      }
+      button {
+        margin-top: 12px;
+        width: 100%;
+        padding: 12px 16px;
+        border: 0;
+        border-radius: 12px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--accent-hover);
+      }
+      .hint {
+        margin-top: 16px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="32" height="32" rx="9" fill="#E5482E" />
+          <path
+            d="M11 19.5C11 14.8056 14.5817 11 19 11C23.4183 11 27 14.8056 27 19.5C27 21.74 26.18 23.77 24.84 25.28L25.6 28.6L22.1 27.2C21.14 27.58 20.09 27.8 19 27.8C14.5817 27.8 11 24.1944 11 19.5Z"
+            fill="#FFFFFF"
+          />
+          <circle cx="15.8" cy="19.5" r="1.45" fill="#141413" />
+          <circle cx="19.2" cy="19.5" r="1.45" fill="#141413" />
+          <circle cx="22.6" cy="19.5" r="1.45" fill="#E5482E" />
+        </svg>
+        <span>chatly</span>
+      </div>
+      <h1>Kết nối máy chủ Chatly</h1>
+      <p>
+        Nhập địa chỉ web Chatly đã deploy trên Render (hoặc URL của bạn). Ứng dụng sẽ tự lưu lại
+        cho các lần mở sau.
+      </p>
+      <form id="form">
+        <label for="url">Địa chỉ ứng dụng (HTTPS)</label>
+        <input
+          id="url"
+          type="url"
+          placeholder="https://your-chatly-app.onrender.com"
+          required
+          autocomplete="off"
+        />
+        <div id="error" class="error"></div>
+        <button type="submit">Lưu &amp; Mở Chatly</button>
+      </form>
+      <p class="hint">
+        Mẹo: Bạn có thể đổi lại bất cứ lúc nào từ biểu tượng Chatly ở khay hệ thống (System Tray).
+      </p>
+    </main>
+
+    <script>
+      const input = document.getElementById('url');
+      const errorEl = document.getElementById('error');
+      const form = document.getElementById('form');
+
+      if (window.chatlyDesktop) {
+        window.chatlyDesktop.getAppUrl().then((existing) => {
+          if (existing) input.value = existing;
+        });
+      }
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        errorEl.textContent = '';
+        try {
+          await window.chatlyDesktop.saveAppUrl(input.value);
+        } catch (err) {
+          errorEl.textContent = err?.message || 'Không thể lưu địa chỉ này.';
+        }
+      });
+    </script>
+  </body>
+</html>

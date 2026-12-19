@@ -125,7 +125,7 @@ export function ChatSidebar({
             onClick={() => onOpenNewMessage()}
             title="New Message"
             aria-label="New Message"
-            className="p-2.5 rounded-xl bg-[#E5482E] hover:bg-[#CF3A22] text-white transition-colors cursor-pointer"
+            className="p-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white transition-colors cursor-pointer"
           >
             <SquarePen className="w-4 h-4" />
           </button>
@@ -143,7 +143,7 @@ export function ChatSidebar({
                   title={meta.title}
                   className={`relative p-0.5 rounded-[14px] transition-all cursor-pointer ${
                     isActive
-                      ? 'ring-2 ring-[#E5482E] dark:ring-[#F06047]'
+                      ? 'ring-2 ring-[#2563EB] dark:ring-[#60A5FA]'
                       : 'opacity-85 hover:opacity-100'
                   }`}
                 >
@@ -156,7 +156,7 @@ export function ChatSidebar({
                     isGroup={conv.type === 'group'}
                   />
                   {unread > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[#E5482E] text-white text-[9px] font-mono font-semibold flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-[#141413]">
+                    <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[#2563EB] text-white text-[9px] font-mono font-semibold flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-[#141413]">
                       {unread > 9 ? '9+' : unread}
                     </span>
                   )}
@@ -204,7 +204,7 @@ export function ChatSidebar({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter threads..."
-            className="w-full rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] pl-8.5 pr-3 py-2 text-xs text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:ring-2 focus:ring-[#E5482E]/35 transition-shadow"
+            className="w-full rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] pl-8.5 pr-3 py-2 text-xs text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/35 transition-shadow"
           />
         </div>
 
@@ -225,7 +225,7 @@ export function ChatSidebar({
               >
                 <span>{item}</span>
                 {item === 'unread' && totalUnreadThreads > 0 && (
-                  <span className="font-mono text-[10px] text-[#E5482E] dark:text-[#F06047] tabular-nums">
+                  <span className="font-mono text-[10px] text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
                     {totalUnreadThreads}
                   </span>
                 )}
@@ -250,7 +250,7 @@ export function ChatSidebar({
                 size="md"
                 hasNote={myHasActiveNote}
               />
-              <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-md bg-[#E5482E] text-white flex items-center justify-center ring-2 ring-[#FFFFFF] dark:ring-[#141413]">
+              <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-md bg-[#2563EB] text-white flex items-center justify-center ring-2 ring-[#FFFFFF] dark:ring-[#141413]">
                 <Plus className="w-2.5 h-2.5" />
               </span>
             </div>
@@ -282,7 +282,7 @@ export function ChatSidebar({
                   showPresence
                   hasNote={hasNote}
                 />
-                <span className="mt-1.5 text-[10px] font-medium text-[#141413] dark:text-[#D5D4CE] truncate w-full text-center group-hover:text-[#E5482E] dark:group-hover:text-[#F06047] transition-colors">
+                <span className="mt-1.5 text-[10px] font-medium text-[#141413] dark:text-[#D5D4CE] truncate w-full text-center group-hover:text-[#2563EB] dark:group-hover:text-[#60A5FA] transition-colors">
                   {hasNote ? person.statusNote : person.displayName.split(' ')[0]}
                 </span>
               </button>
@@ -332,7 +332,7 @@ export function ChatSidebar({
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="w-1 h-6 rounded-full bg-[#E5482E] dark:bg-[#F06047] absolute left-1 top-1/2 -translate-y-1/2"
+                    className="w-1 h-6 rounded-full bg-[#2563EB] dark:bg-[#3B82F6] absolute left-1 top-1/2 -translate-y-1/2"
                   />
                 )}
                 <div className={isActive ? 'pl-1.5' : ''}>
@@ -359,7 +359,7 @@ export function ChatSidebar({
                     <span
                       className={`text-[10.5px] font-mono tabular-nums shrink-0 ${
                         unread > 0
-                          ? 'text-[#E5482E] dark:text-[#F06047] font-medium'
+                          ? 'text-[#2563EB] dark:text-[#60A5FA] font-medium'
                           : 'text-[#9A9A92]'
                       }`}
                     >
@@ -378,7 +378,7 @@ export function ChatSidebar({
                       {conv.lastMessageText || 'Start a conversation'}
                     </p>
                     {unread > 0 && (
-                      <span className="min-w-4.5 h-4.5 px-1.5 rounded-full bg-[#E5482E] dark:bg-[#F06047] text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums shrink-0">
+                      <span className="min-w-4.5 h-4.5 px-1.5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6] text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums shrink-0">
                         {unread > 99 ? '99+' : unread}
                       </span>
                     )}
@@ -395,7 +395,7 @@ export function ChatSidebar({
         <button
           type="button"
           onClick={() => onOpenNewMessage()}
-          className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#E5482E] dark:hover:bg-[#F06047] text-white dark:text-[#141413] dark:hover:text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#2563EB] dark:hover:bg-[#3B82F6] text-white dark:text-[#141413] dark:hover:text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
         >
           <SquarePen className="w-3.5 h-3.5" />
           New chat

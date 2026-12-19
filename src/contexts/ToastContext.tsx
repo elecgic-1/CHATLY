@@ -56,7 +56,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               <AlertCircle className="w-4.5 h-4.5 text-[#DC2626] shrink-0 mt-0.5" />
             )}
             {toast.kind === 'info' && (
-              <Info className="w-4.5 h-4.5 text-[#E5482E] dark:text-[#F06047] shrink-0 mt-0.5" />
+              <Info className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
             )}
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold leading-snug">{toast.title}</p>

@@ -11,7 +11,7 @@ export default function NotFoundPage() {
       <div className="mb-8">
         <ChatlyLogo size="md" />
       </div>
-      <p className="font-mono text-xs font-semibold uppercase tracking-widest text-[#E5482E] dark:text-[#F06047] mb-2 tabular-nums">
+      <p className="font-mono text-xs font-semibold uppercase tracking-widest text-[#2563EB] dark:text-[#60A5FA] mb-2 tabular-nums">
         Error 404
       </p>
       <h1 className="font-display text-4xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0] mb-3">
@@ -22,7 +22,7 @@ export default function NotFoundPage() {
       </p>
       <Link
         to={firebaseUser ? '/chat' : '/'}
-        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#E5482E] hover:bg-[#CF3A22] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
       >
         <ArrowLeft className="w-4 h-4" />
         {firebaseUser ? 'Back to Messages' : 'Back to Home'}

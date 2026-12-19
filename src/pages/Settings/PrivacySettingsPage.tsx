@@ -50,7 +50,7 @@ export default function PrivacySettingsPage() {
 
       <main className="max-w-3xl mx-auto px-6 py-8 space-y-6">
         <div className="flex items-center gap-2.5 pb-2 border-b border-[#E4E4E0] dark:border-[#282825]">
-          <Shield className="w-6 h-6 text-[#E5482E] dark:text-[#F06047]" />
+          <Shield className="w-6 h-6 text-[#2563EB] dark:text-[#60A5FA]" />
           <h1 className="font-display text-3xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
             Privacy Settings
           </h1>
@@ -71,7 +71,7 @@ export default function PrivacySettingsPage() {
               onChange={(e) =>
                 updatePrivacy({ privacyOnlineStatus: e.target.value as PrivacyScope })
               }
-              className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#E5482E]/40"
+              className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
             >
               <option value="everyone">Everyone</option>
               <option value="contacts">Contacts</option>
@@ -91,7 +91,7 @@ export default function PrivacySettingsPage() {
               onChange={(e) =>
                 updatePrivacy({ privacyLastSeen: e.target.value as PrivacyScope })
               }
-              className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#E5482E]/40"
+              className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
             >
               <option value="everyone">Everyone</option>
               <option value="contacts">Contacts</option>
@@ -114,7 +114,7 @@ export default function PrivacySettingsPage() {
               aria-checked={readReceipts}
               onClick={() => updatePrivacy({ privacyReadReceipts: !readReceipts })}
               className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
-                readReceipts ? 'bg-[#E5482E]' : 'bg-[#D5D5CE] dark:bg-[#32322D]'
+                readReceipts ? 'bg-[#2563EB]' : 'bg-[#D5D5CE] dark:bg-[#32322D]'
               }`}
             >
               <span

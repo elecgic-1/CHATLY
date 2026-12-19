@@ -170,7 +170,7 @@ export function StoredFileButton({
     >
       <FileText
         className={`w-4 h-4 shrink-0 ${
-          variant === 'mine' ? 'text-white/90' : 'text-[#E5482E] dark:text-[#F06047]'
+          variant === 'mine' ? 'text-white/90' : 'text-[#2563EB] dark:text-[#60A5FA]'
         }`}
       />
       <div className="min-w-0 flex-1">

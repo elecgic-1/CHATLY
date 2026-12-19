@@ -58,7 +58,7 @@ export function ForwardModal({
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#E4E4E0] dark:border-[#282825]">
           <div className="flex items-center gap-2">
-            <Forward className="w-4 h-4 text-[#E5482E] dark:text-[#F06047]" />
+            <Forward className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
             <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
               Forward Message
             </h2>
@@ -104,7 +104,7 @@ export function ForwardModal({
                       setSendingId(null);
                     }
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-xs font-medium shrink-0 disabled:opacity-60 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-[#2563EB] dark:bg-[#3B82F6] hover:opacity-90 text-white text-xs font-medium shrink-0 disabled:opacity-60 cursor-pointer"
                 >
                   {sendingId === conv.id ? 'Sending...' : 'Send'}
                 </button>

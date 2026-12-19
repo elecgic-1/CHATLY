@@ -46,7 +46,7 @@ const MOCK_THREADS: Record<
   design: {
     name: 'Design & Launch',
     initials: 'DL',
-    color: 'bg-[#141413] text-white dark:bg-[#E5482E]',
+    color: 'bg-[#141413] text-white dark:bg-[#2563EB]',
     status: '4 members · active now',
     preview: 'Dropped the new desktop icon!',
     time: '14:13',
@@ -141,7 +141,7 @@ export default function LandingPage() {
             </Link>
             <Link
               to="/register"
-              className="px-3.5 py-2 rounded-xl bg-[#E5482E] hover:bg-[#CF3920] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors whitespace-nowrap"
             >
               Get started
             </Link>
@@ -171,7 +171,7 @@ export default function LandingPage() {
             <div className="flex flex-wrap items-center justify-center gap-3">
               <Link
                 to="/register"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#E5482E] dark:hover:bg-[#F06047] text-white dark:text-[#141413] dark:hover:text-white text-sm font-semibold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#2563EB] dark:hover:bg-[#3B82F6] text-white dark:text-[#141413] dark:hover:text-white text-sm font-semibold transition-colors whitespace-nowrap"
               >
                 Create free account
                 <ArrowRight className="w-4 h-4" />
@@ -198,7 +198,7 @@ export default function LandingPage() {
             <div className="h-12 px-3 mb-2 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="hidden sm:flex items-center gap-1.5 pr-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#E5482E]/80" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#2563EB]/80" />
                   <span className="w-2.5 h-2.5 rounded-full bg-[#D8D8D2] dark:bg-[#32322D]" />
                   <span className="w-2.5 h-2.5 rounded-full bg-[#D8D8D2] dark:bg-[#32322D]" />
                 </div>
@@ -264,7 +264,7 @@ export default function LandingPage() {
                         }`}
                       >
                         {selected && (
-                          <span className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-5 rounded-full bg-[#E5482E] dark:bg-[#F06047]" />
+                          <span className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
                         )}
                         <div
                           className={`w-9 h-9 rounded-[11px] flex items-center justify-center text-xs font-display font-semibold shrink-0 ${
@@ -285,7 +285,7 @@ export default function LandingPage() {
                               {t.preview}
                             </span>
                             {t.unread && !selected && (
-                              <span className="min-w-4 h-4 px-1 rounded-full bg-[#E5482E] text-white font-mono text-[9px] font-semibold flex items-center justify-center tabular-nums">
+                              <span className="min-w-4 h-4 px-1 rounded-full bg-[#2563EB] text-white font-mono text-[9px] font-semibold flex items-center justify-center tabular-nums">
                                 {t.unread}
                               </span>
                             )}
@@ -409,7 +409,7 @@ export default function LandingPage() {
                               onClick={() => setSelectedVote(opt.id)}
                               className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl border text-[11px] font-medium transition-colors cursor-pointer ${
                                 active
-                                  ? 'border-[#E5482E]/45 bg-[#E5482E]/10 text-[#E5482E] dark:text-[#F06047]'
+                                  ? 'border-[#2563EB]/45 bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA]'
                                   : 'border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#D5D4CE]'
                               }`}
                             >
@@ -463,7 +463,7 @@ export default function LandingPage() {
                 )}
               </div>
               <div className="lg:col-span-6 space-y-4">
-                <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#E5482E] dark:text-[#F06047]">
+                <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#2563EB] dark:text-[#60A5FA]">
                   Built for real rhythm
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.025em] leading-tight">
@@ -482,7 +482,7 @@ export default function LandingPage() {
               className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center"
             >
               <div className="lg:col-span-6 order-2 lg:order-1 space-y-4">
-                <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#E5482E] dark:text-[#F06047]">
+                <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#2563EB] dark:text-[#60A5FA]">
                   Private &amp; cross-device
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.025em] leading-tight">
@@ -540,7 +540,7 @@ export default function LandingPage() {
             </div>
             <Link
               to="/register"
-              className="inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-[#E5482E] hover:bg-[#F06047] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-[#2563EB] hover:bg-[#3B82F6] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
             >
               Start chatting
               <ArrowRight className="w-4 h-4" />

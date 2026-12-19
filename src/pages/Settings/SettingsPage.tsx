@@ -116,7 +116,7 @@ export default function SettingsPage() {
             className="flex items-center justify-between p-5 hover:bg-[#EFEFEC]/60 dark:hover:bg-[#232320]/60 transition-colors"
           >
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[#E5482E]/10 text-[#E5482E] dark:text-[#F06047] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
                 <User className="w-5 h-5" />
               </div>
               <div className="min-w-0">
@@ -175,7 +175,7 @@ export default function SettingsPage() {
                   onClick={() => handleThemeSelect(opt.id)}
                   className={`flex flex-col items-center justify-center gap-2 p-4 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                     active
-                      ? 'border-[#E5482E] dark:border-[#F06047] bg-[#E5482E]/[0.08] text-[#E5482E] dark:text-[#F06047]'
+                      ? 'border-[#2563EB] dark:border-[#60A5FA] bg-[#2563EB]/[0.08] text-[#2563EB] dark:text-[#60A5FA]'
                       : 'border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
                   }`}
                 >
@@ -190,7 +190,7 @@ export default function SettingsPage() {
         {/* Notifications */}
         <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 space-y-5">
           <div className="flex items-center gap-2.5 pb-1">
-            <Bell className="w-4 h-4 text-[#E5482E] dark:text-[#F06047]" />
+            <Bell className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
             <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
               Notifications
             </h2>
@@ -224,7 +224,7 @@ export default function SettingsPage() {
                 aria-checked={settings[row.key]}
                 onClick={() => persistSettings({ ...settings, [row.key]: !settings[row.key] })}
                 className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
-                  settings[row.key] ? 'bg-[#E5482E]' : 'bg-[#D5D5CE] dark:bg-[#32322D]'
+                  settings[row.key] ? 'bg-[#2563EB]' : 'bg-[#D5D5CE] dark:bg-[#32322D]'
                 }`}
               >
                 <span
@@ -251,7 +251,7 @@ export default function SettingsPage() {
               aria-checked={settings.pushNotifications}
               onClick={handlePushToggle}
               className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
-                settings.pushNotifications ? 'bg-[#E5482E]' : 'bg-[#D5D5CE] dark:bg-[#32322D]'
+                settings.pushNotifications ? 'bg-[#2563EB]' : 'bg-[#D5D5CE] dark:bg-[#32322D]'
               }`}
             >
               <span

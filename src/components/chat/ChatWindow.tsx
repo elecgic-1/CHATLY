@@ -113,7 +113,7 @@ function renderMessageText(text: string, highlightTerm: string, isMine: boolean)
           target="_blank"
           rel="noopener noreferrer"
           className={`underline underline-offset-2 break-all ${
-            isMine ? 'text-white hover:text-white/85' : 'text-[#E5482E] dark:text-[#F06047] hover:opacity-80'
+            isMine ? 'text-white hover:text-white/85' : 'text-[#2563EB] dark:text-[#60A5FA] hover:opacity-80'
           }`}
         >
           {part}
@@ -542,8 +542,8 @@ export function ChatWindow({
     >
       {/* Drag-and-drop overlay */}
       {isDraggingOver && (
-        <div className="absolute inset-4 z-40 rounded-3xl border-2 border-dashed border-[#E5482E] dark:border-[#F06047] bg-[#F7F7F5]/90 dark:bg-[#111110]/90 backdrop-blur-xs flex flex-col items-center justify-center pointer-events-none">
-          <ImageIcon className="w-10 h-10 text-[#E5482E] dark:text-[#F06047] mb-2" />
+        <div className="absolute inset-4 z-40 rounded-3xl border-2 border-dashed border-[#2563EB] dark:border-[#60A5FA] bg-[#F7F7F5]/90 dark:bg-[#111110]/90 backdrop-blur-xs flex flex-col items-center justify-center pointer-events-none">
+          <ImageIcon className="w-10 h-10 text-[#2563EB] dark:text-[#60A5FA] mb-2" />
           <p className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
             Drop files to share
           </p>
@@ -614,7 +614,7 @@ export function ChatWindow({
             aria-label="Search in Conversation"
             className={`p-2 rounded-lg transition-colors cursor-pointer ${
               showSearchBar
-                ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#E5482E] dark:text-[#F06047] shadow-xs'
+                ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#2563EB] dark:text-[#60A5FA] shadow-xs'
                 : 'text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#FFFFFF] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
             }`}
           >
@@ -627,7 +627,7 @@ export function ChatWindow({
             aria-label="Conversation Details"
             className={`p-2 rounded-lg transition-colors cursor-pointer ${
               detailsOpen
-                ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#E5482E] dark:text-[#F06047] shadow-xs'
+                ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#2563EB] dark:text-[#60A5FA] shadow-xs'
                 : 'text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#FFFFFF] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
             }`}
           >
@@ -842,7 +842,7 @@ export function ChatWindow({
                 key={msg.id}
                 id={`msg-${msg.id}`}
                 className={`transition-all rounded-2xl ${
-                  isHighlighted ? 'ring-2 ring-[#E5482E]/50 bg-[#E5482E]/5 p-1 -m-1' : ''
+                  isHighlighted ? 'ring-2 ring-[#2563EB]/50 bg-[#2563EB]/5 p-1 -m-1' : ''
                 }`}
               >
                 {showDateDivider && (
@@ -896,7 +896,7 @@ export function ChatWindow({
                               setReactingMessageId(reactingMessageId === msg.id ? null : msg.id)
                             }
                             title="React"
-                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Smile className="w-3.5 h-3.5" />
                           </button>
@@ -912,7 +912,7 @@ export function ChatWindow({
                               })
                             }
                             title="Reply"
-                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Reply className="w-3.5 h-3.5" />
                           </button>
@@ -924,7 +924,7 @@ export function ChatWindow({
                                 setDraft(msg.content);
                               }}
                               title="Edit"
-                              className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
+                              className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
@@ -945,7 +945,7 @@ export function ChatWindow({
                             type="button"
                             onClick={() => onForwardMessage(msg)}
                             title="Forward"
-                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Forward className="w-3.5 h-3.5" />
                           </button>
@@ -959,7 +959,7 @@ export function ChatWindow({
                               )
                             }
                             title="Pin"
-                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Pin className="w-3.5 h-3.5" />
                           </button>
@@ -1117,7 +1117,7 @@ export function ChatWindow({
                               setReactingMessageId(reactingMessageId === msg.id ? null : msg.id)
                             }
                             title="React"
-                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Smile className="w-3.5 h-3.5" />
                           </button>
@@ -1133,7 +1133,7 @@ export function ChatWindow({
                               })
                             }
                             title="Reply"
-                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Reply className="w-3.5 h-3.5" />
                           </button>
@@ -1145,7 +1145,7 @@ export function ChatWindow({
                                 showToast('Copied to clipboard', 'info');
                               }}
                               title="Copy"
-                              className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
+                              className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </button>
@@ -1154,7 +1154,7 @@ export function ChatWindow({
                             type="button"
                             onClick={() => onForwardMessage(msg)}
                             title="Forward"
-                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Forward className="w-3.5 h-3.5" />
                           </button>
@@ -1168,7 +1168,7 @@ export function ChatWindow({
                               )
                             }
                             title="Pin"
-                            className="p-1 text-[#6E6E68] hover:text-[#E5482E] dark:hover:text-[#F06047] cursor-pointer"
+                            className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             <Pin className="w-3.5 h-3.5" />
                           </button>
@@ -1239,7 +1239,7 @@ export function ChatWindow({
                               }
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs border transition-colors cursor-pointer ${
                                 iReacted
-                                  ? `${theme.softBg} border-[#E5482E]/35 ${theme.accentText}`
+                                  ? `${theme.softBg} border-[#2563EB]/35 ${theme.accentText}`
                                   : 'bg-[#FFFFFF] dark:bg-[#181816] border-[#E4E4E0] dark:border-[#2C2C28] text-[#141413] dark:text-[#D5D4CE]'
                               }`}
                             >
@@ -1352,7 +1352,7 @@ export function ChatWindow({
             <button
               type="button"
               onClick={onUnblockPartner}
-              className="font-semibold text-[#E5482E] dark:text-[#F06047] hover:underline shrink-0 cursor-pointer"
+              className="font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline shrink-0 cursor-pointer"
             >
               Unblock
             </button>
@@ -1405,7 +1405,7 @@ export function ChatWindow({
                         className="w-10 h-10 rounded-lg object-cover shrink-0"
                       />
                     ) : (
-                      <FileText className="w-8 h-8 text-[#E5482E] dark:text-[#F06047] shrink-0" />
+                      <FileText className="w-8 h-8 text-[#2563EB] dark:text-[#60A5FA] shrink-0" />
                     )}
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
@@ -1418,7 +1418,7 @@ export function ChatWindow({
                       ) : (
                         <div className="mt-1 h-1.5 w-full rounded-full bg-[#E4E4E0] dark:bg-[#282825] overflow-hidden">
                           <div
-                            className="h-full transition-all bg-[#E5482E] dark:bg-[#F06047]"
+                            className="h-full transition-all bg-[#2563EB] dark:bg-[#3B82F6]"
                             style={{ width: `${item.progress}%` }}
                           />
                         </div>
@@ -1513,7 +1513,7 @@ export function ChatWindow({
                   onClick={() => setIsRecordingVoice(true)}
                   title="Record Voice Note"
                   aria-label="Record Voice Note"
-                  className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#E5482E] dark:hover:text-[#F06047] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+                  className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#2563EB] dark:hover:text-[#60A5FA] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
                 >
                   <Mic className="w-5 h-5" />
                 </button>
@@ -1526,7 +1526,7 @@ export function ChatWindow({
                 onKeyDown={handleComposerKeyDown}
                 onPaste={handleComposerPaste}
                 placeholder="Write a message or paste an image..."
-                className="flex-1 max-h-32 resize-none rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-4 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047] transition-colors"
+                className="flex-1 max-h-32 resize-none rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-4 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA] transition-colors"
               />
 
               {hasDraftOrFiles ? (

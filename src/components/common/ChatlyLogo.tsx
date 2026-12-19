@@ -17,14 +17,14 @@ export function ChatlyLogo({ size = 'md', showText = true, className = '' }: Cha
         className={`${iconDim} shrink-0`}
         aria-hidden="true"
       >
-        <rect x="2" y="2" width="32" height="32" rx="9" fill="#E5482E" />
+        <rect x="2" y="2" width="32" height="32" rx="9" fill="#2563EB" />
         <path
           d="M11 19.5C11 14.8056 14.5817 11 19 11C23.4183 11 27 14.8056 27 19.5C27 21.74 26.18 23.77 24.84 25.28L25.6 28.6L22.1 27.2C21.14 27.58 20.09 27.8 19 27.8C14.5817 27.8 11 24.1944 11 19.5Z"
           fill="#FFFFFF"
         />
         <circle cx="15.8" cy="19.5" r="1.45" fill="#141413" />
         <circle cx="19.2" cy="19.5" r="1.45" fill="#141413" />
-        <circle cx="22.6" cy="19.5" r="1.45" fill="#E5482E" />
+        <circle cx="22.6" cy="19.5" r="1.45" fill="#2563EB" />
       </svg>
       {showText && (
         <span className={`${textSize} font-bold tracking-[-0.03em] font-display text-[#141413] dark:text-[#F5F4F0]`}>

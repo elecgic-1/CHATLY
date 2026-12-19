@@ -295,7 +295,7 @@ export function ChatDetailsPanel({
                 disabled={busy}
                 onClick={() => groupAvatarInputRef.current?.click()}
                 title="Change group photo"
-                className="absolute bottom-0 right-0 p-1.5 rounded-full bg-[#E5482E] dark:bg-[#F06047] text-white hover:opacity-90 ring-2 ring-[#FFFFFF] dark:ring-[#181816] cursor-pointer"
+                className="absolute bottom-0 right-0 p-1.5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6] text-white hover:opacity-90 ring-2 ring-[#FFFFFF] dark:ring-[#181816] cursor-pointer"
               >
                 <Camera className="w-3.5 h-3.5" />
               </button>
@@ -309,12 +309,12 @@ export function ChatDetailsPanel({
               type="text"
               value={groupNameDraft}
               onChange={(e) => setGroupNameDraft(e.target.value)}
-              className="flex-1 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-2.5 py-1 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#E5482E]"
+              className="flex-1 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-2.5 py-1 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
             />
             <button
               type="button"
               onClick={handleSaveGroupName}
-              className="p-1.5 rounded-lg bg-[#E5482E] text-white cursor-pointer"
+              className="p-1.5 rounded-lg bg-[#2563EB] text-white cursor-pointer"
             >
               <Check className="w-4 h-4" />
             </button>
@@ -346,7 +346,7 @@ export function ChatDetailsPanel({
               setGroupNameDraft(conversation.groupName || '');
               setEditingGroupName(true);
             }}
-            className="mt-2 text-xs font-medium text-[#E5482E] dark:text-[#F06047] hover:underline cursor-pointer"
+            className="mt-2 text-xs font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer"
           >
             Edit group name
           </button>
@@ -361,7 +361,7 @@ export function ChatDetailsPanel({
           className="flex flex-col items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-[#F4F4F1] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-medium text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap"
         >
           {isMuted ? (
-            <BellOff className="w-4 h-4 text-[#E5482E] dark:text-[#F06047]" />
+            <BellOff className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
           ) : (
             <Bell className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92]" />
           )}
@@ -430,7 +430,7 @@ export function ChatDetailsPanel({
                 }
                 className={`w-8 h-8 rounded-lg flex items-center justify-center text-base transition-colors cursor-pointer ${
                   activeQuickEmoji === emoji
-                    ? 'bg-[#E5482E]/12 ring-1 ring-[#E5482E] dark:ring-[#F06047]'
+                    ? 'bg-[#2563EB]/12 ring-1 ring-[#2563EB] dark:ring-[#60A5FA]'
                     : 'hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
                 }`}
               >
@@ -465,12 +465,12 @@ export function ChatDetailsPanel({
                           if (e.key === 'Escape') setEditingNickUid(null);
                         }}
                         placeholder={p?.displayName || 'Nickname'}
-                        className="flex-1 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-2.5 py-1 text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#E5482E]"
+                        className="flex-1 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-2.5 py-1 text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
                       />
                       <button
                         type="button"
                         onClick={() => handleSaveNickname(uid)}
-                        className="p-1.5 rounded-lg bg-[#E5482E] text-white cursor-pointer"
+                        className="p-1.5 rounded-lg bg-[#2563EB] text-white cursor-pointer"
                       >
                         <Check className="w-3 h-3" />
                       </button>
@@ -521,7 +521,7 @@ export function ChatDetailsPanel({
                   setShowAddMember(next);
                   if (next) handleSearchAddMembers('');
                 }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#E5482E] dark:text-[#F06047] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 Add
@@ -536,7 +536,7 @@ export function ChatDetailsPanel({
                 value={memberSearch}
                 onChange={(e) => handleSearchAddMembers(e.target.value)}
                 placeholder="Search username..."
-                className="w-full rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] px-2.5 py-1.5 text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#E5482E]"
+                className="w-full rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] px-2.5 py-1.5 text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
               />
               <div className="max-h-36 overflow-y-auto space-y-1">
                 {searchResults.map((u) => (
@@ -559,7 +559,7 @@ export function ChatDetailsPanel({
                     <span className="truncate font-medium text-[#141413] dark:text-[#F5F4F0]">
                       {u.displayName} (@{u.username})
                     </span>
-                    <span className="text-[#E5482E] dark:text-[#F06047] font-semibold">Add</span>
+                    <span className="text-[#2563EB] dark:text-[#60A5FA] font-semibold">Add</span>
                   </button>
                 ))}
                 {searchResults.length === 0 && (
@@ -645,7 +645,7 @@ export function ChatDetailsPanel({
               >
                 {t}
                 {active && (
-                  <span className="absolute inset-x-0 bottom-[-1px] h-[2px] rounded-full bg-[#E5482E] dark:bg-[#F06047]" />
+                  <span className="absolute inset-x-0 bottom-[-1px] h-[2px] rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
                 )}
               </button>
             );
@@ -726,7 +726,7 @@ export function ChatDetailsPanel({
                   href={url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2 p-2 rounded-xl border border-[#E4E4E0] dark:border-[#282825] hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors text-xs text-[#E5482E] dark:text-[#F06047]"
+                  className="flex items-center gap-2 p-2 rounded-xl border border-[#E4E4E0] dark:border-[#282825] hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors text-xs text-[#2563EB] dark:text-[#60A5FA]"
                 >
                   <Link2 className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{url}</span>

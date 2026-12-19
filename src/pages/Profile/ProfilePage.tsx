@@ -221,7 +221,7 @@ export default function ProfilePage() {
               disabled={uploadingAvatar}
               onClick={() => avatarInputRef.current?.click()}
               title="Change avatar"
-              className="absolute bottom-0 right-0 p-2 rounded-full bg-[#E5482E] hover:bg-[#CF3A22] text-white shadow-md transition-colors cursor-pointer"
+              className="absolute bottom-0 right-0 p-2 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-md transition-colors cursor-pointer"
             >
               {uploadingAvatar ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -239,7 +239,7 @@ export default function ProfilePage() {
               @{profile.username}
             </p>
             {activeNote && profile.statusNote && (
-              <p className="mt-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] border-l-2 border-[#E5482E] pl-3 inline-block text-left">
+              <p className="mt-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] border-l-2 border-[#2563EB] pl-3 inline-block text-left">
                 {profile.statusNote}
               </p>
             )}
@@ -276,7 +276,7 @@ export default function ProfilePage() {
         <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 sm:p-8">
           <div className="flex items-center justify-between gap-4 mb-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#E5482E] dark:text-[#F06047]" />
+              <Sparkles className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
               <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
                 24-Hour Status Note
               </h2>
@@ -295,7 +295,7 @@ export default function ProfilePage() {
               value={statusNote}
               onChange={(e) => setStatusNote(e.target.value)}
               placeholder="Listening to lo-fi · Deep work mode..."
-              className="flex-1 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:ring-2 focus:ring-[#E5482E]/40"
+              className="flex-1 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
             />
             <div className="flex items-center gap-2">
               {statusNote && (
@@ -345,7 +345,7 @@ export default function ProfilePage() {
                   maxLength={LIMITS.DISPLAY_NAME_MAX}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#E5482E]/40"
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
                 />
               </div>
 
@@ -363,7 +363,7 @@ export default function ProfilePage() {
                     maxLength={LIMITS.USERNAME_MAX}
                     value={username}
                     onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
-                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-8 pr-3.5 py-2.5 font-mono text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#E5482E]/40"
+                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-8 pr-3.5 py-2.5 font-mono text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
                   />
                 </div>
               </div>
@@ -382,7 +382,7 @@ export default function ProfilePage() {
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="Tell people a bit about yourself..."
-                className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:ring-2 focus:ring-[#E5482E]/40"
+                className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
               />
             </div>
 
@@ -390,7 +390,7 @@ export default function ProfilePage() {
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="px-5 py-2.5 rounded-xl bg-[#E5482E] hover:bg-[#CF3A22] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
               >
                 {savingProfile ? 'Saving...' : 'Save Changes'}
               </button>
@@ -414,7 +414,7 @@ export default function ProfilePage() {
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#E5482E]/40"
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
                 />
               </div>
               <div>
@@ -426,7 +426,7 @@ export default function ProfilePage() {
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#E5482E]/40"
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
                 />
                 {newPassword && (
                   <p className="mt-1 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
@@ -443,7 +443,7 @@ export default function ProfilePage() {
                   required
                   value={confirmNewPassword}
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#E5482E]/40"
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
                 />
               </div>
               <button

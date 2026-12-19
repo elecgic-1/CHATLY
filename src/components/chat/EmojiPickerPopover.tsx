@@ -116,7 +116,7 @@ export function EmojiPickerPopover({ onSelect, onClose }: EmojiPickerPopoverProp
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Search emojis (e.g. heart, fire)..."
-          className="w-full rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-8 pr-2.5 py-1.5 text-xs text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
+          className="w-full rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-8 pr-2.5 py-1.5 text-xs text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
         />
       </div>
 
@@ -129,7 +129,7 @@ export function EmojiPickerPopover({ onSelect, onClose }: EmojiPickerPopoverProp
               onClick={() => setActiveTab(tab)}
               className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === tab
-                  ? 'bg-[#E5482E]/12 text-[#E5482E] dark:text-[#F06047]'
+                  ? 'bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA]'
                   : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
               }`}
             >

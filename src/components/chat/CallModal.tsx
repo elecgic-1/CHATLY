@@ -697,7 +697,7 @@ export function CallModal({
                 type="button"
                 disabled={accepting}
                 onClick={handleReject}
-                className="flex items-center gap-2 px-6 py-3 rounded-full bg-[#E5482E] hover:bg-[#CC3A21] text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-60"
+                className="flex items-center gap-2 px-6 py-3 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-60"
               >
                 <PhoneOff className="w-4 h-4" />
                 Decline
@@ -719,7 +719,7 @@ export function CallModal({
                 onClick={toggleMute}
                 aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
                 className={`p-3.5 rounded-full transition-colors cursor-pointer ${
-                  muted ? 'bg-[#E5482E]/20 text-[#F06047]' : 'bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0]'
+                  muted ? 'bg-[#DC2626]/20 text-[#F87171]' : 'bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0]'
                 }`}
               >
                 {muted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
@@ -733,7 +733,7 @@ export function CallModal({
                     aria-label={cameraOff ? 'Turn camera on' : 'Turn camera off'}
                     className={`p-3.5 rounded-full transition-colors cursor-pointer ${
                       cameraOff
-                        ? 'bg-[#E5482E]/20 text-[#F06047]'
+                        ? 'bg-[#DC2626]/20 text-[#F87171]'
                         : 'bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0]'
                     }`}
                   >
@@ -754,7 +754,7 @@ export function CallModal({
                 type="button"
                 onClick={handleEnd}
                 aria-label="End call"
-                className="flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#E5482E] hover:bg-[#CC3A21] text-white text-sm font-medium transition-colors cursor-pointer"
+                className="flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-medium transition-colors cursor-pointer"
               >
                 <PhoneOff className="w-5 h-5" />
                 End Call

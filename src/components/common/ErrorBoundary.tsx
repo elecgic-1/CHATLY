@@ -30,7 +30,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
       return (
         <div className="min-h-screen flex items-center justify-center bg-[#F7F7F5] dark:bg-[#111110] px-6">
           <div className="max-w-md w-full rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-8 text-center shadow-sm">
-            <div className="w-12 h-12 rounded-xl bg-[#E5482E]/10 text-[#E5482E] dark:text-[#F06047] flex items-center justify-center mx-auto mb-4">
+            <div className="w-12 h-12 rounded-xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center mx-auto mb-4">
               <AlertTriangle className="w-6 h-6" />
             </div>
             <h1 className="font-display text-xl font-semibold text-[#141413] dark:text-[#F5F4F0] mb-2">
@@ -42,7 +42,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#E5482E] hover:bg-[#CF3A22] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className="w-4 h-4" />
               Reload Application

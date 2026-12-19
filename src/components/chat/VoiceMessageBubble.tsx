@@ -120,7 +120,7 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
         className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer disabled:opacity-60 ${
           isMine
             ? 'bg-white text-[#141413] hover:bg-white/90'
-            : 'bg-[#E5482E] dark:bg-[#F06047] text-white hover:opacity-90'
+            : 'bg-[#2563EB] dark:bg-[#3B82F6] text-white hover:opacity-90'
         }`}
       >
         {loading ? (
@@ -149,7 +149,7 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
                       ? 'bg-white'
                       : 'bg-white/35 hover:bg-white/60'
                     : filled
-                      ? 'bg-[#E5482E] dark:bg-[#F06047]'
+                      ? 'bg-[#2563EB] dark:bg-[#3B82F6]'
                       : 'bg-[#D6D6D0] dark:bg-[#3A3A35] hover:bg-[#B8B8B0]'
                 }`}
               />

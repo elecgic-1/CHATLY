@@ -83,7 +83,7 @@ export function ConfirmModal({
             className={`px-4 py-2 rounded-xl text-sm font-semibold text-white transition-colors disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer ${
               danger
                 ? 'bg-[#DC2626] hover:bg-[#B91C1C]'
-                : 'bg-[#E5482E] hover:bg-[#CF3920]'
+                : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
             }`}
           >
             {loading ? 'Processing...' : confirmLabel}

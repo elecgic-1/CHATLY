@@ -109,7 +109,7 @@ export function CreateGroupModal({
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#E4E4E0] dark:border-[#282825]">
           <div className="flex items-center gap-2.5">
-            <Users className="w-5 h-5 text-[#E5482E] dark:text-[#F06047]" />
+            <Users className="w-5 h-5 text-[#2563EB] dark:text-[#60A5FA]" />
             <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
               Create Group Chat
             </h2>
@@ -136,7 +136,7 @@ export function CreateGroupModal({
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
               placeholder="Product Design Team"
-              className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
+              className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
             />
           </div>
 
@@ -156,7 +156,7 @@ export function CreateGroupModal({
                 value={queryText}
                 onChange={(e) => setQueryText(e.target.value)}
                 placeholder="Search users to add..."
-                className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-9 pr-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
+                className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-9 pr-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
               />
             </div>
 
@@ -197,7 +197,7 @@ export function CreateGroupModal({
                       <span
                         className={`w-5 h-5 rounded-md flex items-center justify-center border transition-colors ${
                           selected
-                            ? 'bg-[#E5482E] border-[#E5482E] dark:bg-[#F06047] dark:border-[#F06047] text-white'
+                            ? 'bg-[#2563EB] border-[#2563EB] dark:bg-[#3B82F6] dark:border-[#60A5FA] text-white'
                             : 'border-[#C8C8C0] dark:border-[#44443E]'
                         }`}
                       >
@@ -221,7 +221,7 @@ export function CreateGroupModal({
             <button
               type="submit"
               disabled={creating || !groupName.trim() || selectedUids.length === 0}
-              className="px-5 py-2 rounded-xl bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-sm font-medium transition-opacity disabled:opacity-50 cursor-pointer"
+              className="px-5 py-2 rounded-xl bg-[#2563EB] dark:bg-[#3B82F6] hover:opacity-90 text-white text-sm font-medium transition-opacity disabled:opacity-50 cursor-pointer"
             >
               {creating ? 'Creating...' : 'Create Group'}
             </button>

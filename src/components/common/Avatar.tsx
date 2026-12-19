@@ -43,14 +43,14 @@ const DOT_MAP = {
 
 const INITIAL_PALETTES = [
   'bg-[#141413] text-[#F5F4F0] dark:bg-[#2E2E2B] dark:text-[#F5F4F0]',
-  'bg-[#E5482E] text-white',
+  'bg-[#2563EB] text-white',
   'bg-[#335C67] text-white',
   'bg-[#7C5A3D] text-white',
   'bg-[#4A5568] text-white',
 ];
 
 function getPalette(name?: string, isGroup?: boolean) {
-  if (isGroup) return 'bg-[#141413] text-[#F5F4F0] dark:bg-[#E5482E] dark:text-white';
+  if (isGroup) return 'bg-[#141413] text-[#F5F4F0] dark:bg-[#2563EB] dark:text-white';
   if (!name) return INITIAL_PALETTES[0];
   let sum = 0;
   for (let i = 0; i < name.length; i += 1) sum += name.charCodeAt(i);
@@ -78,7 +78,7 @@ export function Avatar({
   const radiusClass = shape === 'circle' ? 'rounded-full' : SQUIRCLE_RADIUS[size];
 
   const noteRing = hasNote
-    ? 'ring-2 ring-[#E5482E] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#181816]'
+    ? 'ring-2 ring-[#2563EB] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#181816]'
     : '';
 
   return (

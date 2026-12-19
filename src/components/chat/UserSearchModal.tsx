@@ -90,7 +90,7 @@ export function UserSearchPanel({
     <div className="flex flex-col h-full">
       <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[#E4E4E0] dark:border-[#282825]">
         <div className="flex items-center gap-2.5">
-          <UserSearch className="w-5 h-5 text-[#E5482E] dark:text-[#F06047]" />
+          <UserSearch className="w-5 h-5 text-[#2563EB] dark:text-[#60A5FA]" />
           <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
             Find People
           </h2>
@@ -116,7 +116,7 @@ export function UserSearchPanel({
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
             placeholder="Type a few letters of a name or @username..."
-            className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-10 pr-9 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
+            className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-10 pr-9 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
           />
           {queryText && (
             <button
@@ -184,7 +184,7 @@ export function UserSearchPanel({
                   type="button"
                   onClick={() => handleMessageClick(user)}
                   disabled={startingUid === user.uid}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-xs font-medium transition-opacity shrink-0 disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] dark:bg-[#3B82F6] hover:opacity-90 text-white text-xs font-medium transition-opacity shrink-0 disabled:opacity-60 cursor-pointer"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
                   {startingUid === user.uid ? 'Opening...' : 'Message'}

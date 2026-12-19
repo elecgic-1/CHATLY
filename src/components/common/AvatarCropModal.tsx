@@ -365,7 +365,7 @@ export function AvatarCropModal({
                 disabled={saving || !naturalSize}
                 onChange={(e) => handleZoomChange(parseFloat(e.target.value))}
                 aria-label="Zoom level"
-                className="flex-1 accent-[#E5482E] cursor-pointer"
+                className="flex-1 accent-[#2563EB] cursor-pointer"
               />
               <button
                 type="button"
@@ -418,7 +418,7 @@ export function AvatarCropModal({
                     onClick={() => setOutputSize(opt.value)}
                     className={`rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
                       selected
-                        ? 'border-[#E5482E] dark:border-[#F06047] bg-[#E5482E]/[0.08] text-[#E5482E] dark:text-[#F06047]'
+                        ? 'border-[#2563EB] dark:border-[#60A5FA] bg-[#2563EB]/[0.08] text-[#2563EB] dark:text-[#60A5FA]'
                         : 'border-[#E4E4E0] dark:border-[#2C2C28] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
                     }`}
                   >
@@ -460,7 +460,7 @@ export function AvatarCropModal({
               type="button"
               disabled={saving || !naturalSize || Boolean(decodeError)}
               onClick={handleApplyCrop}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E5482E] hover:bg-[#CF3A22] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               {saving ? (
                 <>

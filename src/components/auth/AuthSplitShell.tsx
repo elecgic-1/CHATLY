@@ -40,7 +40,7 @@ export function AuthSplitShell({
         <div className="relative z-10 flex items-center justify-between">
           <Link to="/" className="whitespace-nowrap shrink-0">
             <span className="inline-flex items-center gap-2.5 select-none">
-              <span className="w-8 h-8 rounded-[9px] bg-[#E5482E] flex items-center justify-center">
+              <span className="w-8 h-8 rounded-[9px] bg-[#2563EB] flex items-center justify-center">
                 <span className="w-3.5 h-2.5 rounded-full bg-white" />
               </span>
               <span className="text-[18px] font-bold tracking-[-0.03em] font-display text-white">
@@ -58,7 +58,7 @@ export function AuthSplitShell({
         </div>
 
         <div className="relative z-10 max-w-md">
-          <p className="text-xs font-medium tracking-[0.14em] uppercase text-[#F06047] mb-3">
+          <p className="text-xs font-medium tracking-[0.14em] uppercase text-[#60A5FA] mb-3">
             {kicker}
           </p>
           <h2

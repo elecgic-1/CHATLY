@@ -169,7 +169,7 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
   ).padStart(2, '0')}`;
 
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-[#E5482E]/35 bg-[#E5482E]/6 dark:bg-[#F06047]/10 px-3.5 py-2.5 animate-chatly-in">
+    <div className="flex items-center gap-3 rounded-2xl border border-[#2563EB]/35 bg-[#2563EB]/6 dark:bg-[#60A5FA]/10 px-3.5 py-2.5 animate-chatly-in">
       <button
         type="button"
         onClick={handleCancel}
@@ -182,7 +182,7 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
       </button>
 
       <div className="flex items-center gap-2 shrink-0">
-        <Mic className="w-4 h-4 text-[#E5482E] dark:text-[#F06047]" />
+        <Mic className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
         <span className="font-mono text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] tabular-nums">
           {formatted}
         </span>
@@ -193,7 +193,7 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
           <span
             key={i}
             style={{ height: `${heightPct}%` }}
-            className="w-1 rounded-full bg-[#E5482E] dark:bg-[#F06047] transition-all duration-75"
+            className="w-1 rounded-full bg-[#2563EB] dark:bg-[#3B82F6] transition-all duration-75"
           />
         ))}
       </div>
@@ -202,7 +202,7 @@ export function VoiceRecorderBar({ onSendVoice, onCancel, onError }: VoiceRecord
         type="button"
         onClick={handleSend}
         disabled={sending}
-        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-xs font-medium transition-opacity cursor-pointer shrink-0 disabled:opacity-60 whitespace-nowrap"
+        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] dark:bg-[#3B82F6] hover:opacity-90 text-white text-xs font-medium transition-opacity cursor-pointer shrink-0 disabled:opacity-60 whitespace-nowrap"
       >
         {sending ? (
           <>

@@ -223,11 +223,11 @@ export interface ChatThemeConfig {
 export const CHAT_THEMES: Record<ChatThemeConfig['id'], ChatThemeConfig> = {
   signal: {
     id: 'signal',
-    name: 'Vermilion Ink',
-    swatch: '#E5482E',
-    bubbleBg: 'bg-[#E5482E]',
-    accentText: 'text-[#E5482E] dark:text-[#F06047]',
-    softBg: 'bg-[#E5482E]/10 dark:bg-[#F06047]/15',
+    name: 'Signal Blue',
+    swatch: '#2563EB',
+    bubbleBg: 'bg-[#2563EB]',
+    accentText: 'text-[#2563EB] dark:text-[#60A5FA]',
+    softBg: 'bg-[#2563EB]/10 dark:bg-[#60A5FA]/15',
   },
   ocean: {
     id: 'ocean',

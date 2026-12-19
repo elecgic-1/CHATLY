@@ -64,7 +64,7 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#E4E4E0] dark:border-[#282825]">
           <div className="flex items-center gap-2.5">
-            <BarChart3 className="w-5 h-5 text-[#E5482E] dark:text-[#F06047]" />
+            <BarChart3 className="w-5 h-5 text-[#2563EB] dark:text-[#60A5FA]" />
             <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
               Create Live Poll
             </h2>
@@ -91,7 +91,7 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Where should we meet tonight?"
-              className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
+              className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
             />
           </div>
 
@@ -113,7 +113,7 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
                     setOptions((prev) => prev.map((item, i) => (i === idx ? e.target.value : item)))
                   }
                   placeholder={`Option ${idx + 1}`}
-                  className="flex-1 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047]"
+                  className="flex-1 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
                 />
                 {options.length > 2 && (
                   <button
@@ -132,7 +132,7 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
               <button
                 type="button"
                 onClick={() => setOptions((prev) => [...prev, ''])}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E5482E] dark:text-[#F06047] hover:underline pt-1 cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline pt-1 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add option
@@ -148,7 +148,7 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
               type="checkbox"
               checked={allowMultiple}
               onChange={(e) => setAllowMultiple(e.target.checked)}
-              className="w-4 h-4 accent-[#E5482E] rounded"
+              className="w-4 h-4 accent-[#2563EB] rounded"
             />
           </label>
 
@@ -163,7 +163,7 @@ export function CreatePollModal({ open, onCreatePoll, onClose }: CreatePollModal
             <button
               type="submit"
               disabled={!canSubmit}
-              className="px-5 py-2 rounded-xl bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-sm font-medium transition-opacity disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-5 py-2 rounded-xl bg-[#2563EB] dark:bg-[#3B82F6] hover:opacity-90 text-white text-sm font-medium transition-opacity disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
             >
               {submitting ? 'Sending...' : 'Send Poll'}
             </button>

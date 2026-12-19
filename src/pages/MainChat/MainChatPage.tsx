@@ -389,10 +389,10 @@ export default function MainChatPage() {
               to="/chat"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              <MessageSquare className="w-3.5 h-3.5 text-[#E5482E] dark:text-[#F06047]" />
+              <MessageSquare className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
               Inbox
               {totalUnreadMessages > 0 && (
-                <span className="ml-0.5 font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-[#E5482E] text-white tabular-nums">
+                <span className="ml-0.5 font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-[#2563EB] text-white tabular-nums">
                   {totalUnreadMessages > 99 ? '99+' : totalUnreadMessages}
                 </span>
               )}
@@ -411,7 +411,7 @@ export default function MainChatPage() {
               <Bell className="w-3.5 h-3.5" />
               Alerts
               {unreadNotificationsCount > 0 && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[#E5482E] dark:bg-[#F06047]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
               )}
             </Link>
           </nav>
@@ -441,9 +441,9 @@ export default function MainChatPage() {
             type="button"
             onClick={() => setShowStatusNoteModal(true)}
             title="Update your 24h note"
-            className="hidden xl:inline-flex items-center gap-1.5 max-w-[160px] px-2.5 py-1.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:border-[#E5482E]/50 text-xs transition-colors cursor-pointer"
+            className="hidden xl:inline-flex items-center gap-1.5 max-w-[160px] px-2.5 py-1.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:border-[#2563EB]/50 text-xs transition-colors cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#E5482E] dark:text-[#F06047] shrink-0" />
+            <Sparkles className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA] shrink-0" />
             <span className="truncate text-[#141413] dark:text-[#E5E4DE]">
               {myActiveNote ? profile.statusNote : 'Set status'}
             </span>
@@ -537,7 +537,7 @@ export default function MainChatPage() {
           >
             <Link
               to="/chat"
-              className="flex flex-col items-center gap-0.5 text-[#E5482E] dark:text-[#F06047] text-[11px] font-medium"
+              className="flex flex-col items-center gap-0.5 text-[#2563EB] dark:text-[#60A5FA] text-[11px] font-medium"
             >
               <MessageSquare className="w-5 h-5" />
               <span>Inbox</span>
@@ -560,7 +560,7 @@ export default function MainChatPage() {
               <Bell className="w-5 h-5" />
               <span>Alerts</span>
               {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-0.5 right-0 w-2 h-2 rounded-full bg-[#E5482E] dark:bg-[#F06047]" />
+                <span className="absolute -top-0.5 right-0 w-2 h-2 rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
               )}
             </Link>
             <Link
@@ -621,7 +621,7 @@ export default function MainChatPage() {
                 {/* Editorial Greeting + Live Workspace Snapshot */}
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-6 border-b border-[#E4E4E0] dark:border-[#242421]">
                   <div>
-                    <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#E5482E] dark:text-[#F06047] mb-2">
+                    <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#2563EB] dark:text-[#60A5FA] mb-2">
                       Workspace ready
                     </p>
                     <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
@@ -662,7 +662,7 @@ export default function MainChatPage() {
                       setNewMessageInitialQuery('');
                       setShowNewMessageModal(true);
                     }}
-                    className="group text-left rounded-2xl p-5 bg-[#E5482E] hover:bg-[#CF3A22] text-white transition-colors cursor-pointer flex flex-col justify-between min-h-[132px]"
+                    className="group text-left rounded-2xl p-5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white transition-colors cursor-pointer flex flex-col justify-between min-h-[132px]"
                   >
                     <div className="flex items-center justify-between">
                       <span className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
@@ -703,7 +703,7 @@ export default function MainChatPage() {
                     className="group text-left rounded-2xl p-5 border border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] hover:border-[#C8C8C0] dark:hover:border-[#3A3A35] transition-colors cursor-pointer flex flex-col justify-between min-h-[132px]"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="w-9 h-9 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] text-[#E5482E] dark:text-[#F06047] flex items-center justify-center">
+                      <span className="w-9 h-9 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center">
                         <Sparkles className="w-4 h-4" />
                       </span>
                       <ArrowUpRight className="w-4 h-4 text-[#9A9A92] group-hover:text-[#141413] dark:group-hover:text-[#F5F4F0] transition-colors" />
@@ -756,7 +756,7 @@ export default function MainChatPage() {
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               {unread > 0 && (
-                                <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#E5482E] text-white font-mono text-[10px] font-semibold flex items-center justify-center tabular-nums">
+                                <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#2563EB] text-white font-mono text-[10px] font-semibold flex items-center justify-center tabular-nums">
                                   {unread}
                                 </span>
                               )}

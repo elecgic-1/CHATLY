@@ -52,7 +52,7 @@ export default function GroupChatPage() {
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#E5482E] hover:bg-[#CF3A22] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
             Create Group
@@ -61,7 +61,7 @@ export default function GroupChatPage() {
 
         {groups.length === 0 ? (
           <div className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-12 text-center">
-            <Users className="w-10 h-10 text-[#E5482E] dark:text-[#F06047] mx-auto mb-3" />
+            <Users className="w-10 h-10 text-[#2563EB] dark:text-[#60A5FA] mx-auto mb-3" />
             <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0] mb-1">
               No group chats yet
             </h2>
@@ -71,7 +71,7 @@ export default function GroupChatPage() {
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="px-5 py-2.5 rounded-xl bg-[#E5482E] hover:bg-[#CF3A22] text-white text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              className="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               Start a Group
             </button>
@@ -108,7 +108,7 @@ export default function GroupChatPage() {
                 <button
                   type="button"
                   onClick={() => navigate(`/chat/${group.id}`)}
-                  className="p-2.5 rounded-xl bg-[#E5482E]/10 text-[#E5482E] dark:text-[#F06047] hover:bg-[#E5482E] hover:text-white transition-colors shrink-0 cursor-pointer"
+                  className="p-2.5 rounded-xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB] hover:text-white transition-colors shrink-0 cursor-pointer"
                   aria-label={`Open ${group.groupName}`}
                 >
                   <MessageSquare className="w-4 h-4" />

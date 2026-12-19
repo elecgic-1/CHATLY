@@ -159,7 +159,7 @@ export default function EmailVerificationPage() {
       caption="We use a short-lived 6-digit code to keep every account verified and spam-free."
     >
       <div className="space-y-6 text-center">
-        <div className="w-12 h-12 rounded-2xl bg-[#E5482E]/10 text-[#E5482E] dark:text-[#F06047] flex items-center justify-center mx-auto">
+        <div className="w-12 h-12 rounded-2xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center mx-auto">
           <MailCheck className="w-6 h-6" />
         </div>
 
@@ -209,7 +209,7 @@ export default function EmailVerificationPage() {
                 onKeyDown={(e) => handleKeyDown(index, e)}
                 onPaste={handlePaste}
                 disabled={verifying}
-                className="w-11 h-14 sm:w-12 sm:h-14 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] text-center font-mono text-xl font-semibold text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#E5482E] tabular-nums"
+                className="w-11 h-14 sm:w-12 sm:h-14 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] text-center font-mono text-xl font-semibold text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB] tabular-nums"
               />
             ))}
           </div>
@@ -217,7 +217,7 @@ export default function EmailVerificationPage() {
           <button
             type="submit"
             disabled={verifying || digits.join('').length !== 6}
-            className="w-full py-2.5 px-4 rounded-xl bg-[#E5482E] hover:bg-[#CF3920] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+            className="w-full py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
           >
             {verifying ? 'Verifying...' : 'Verify Code'}
           </button>
@@ -229,7 +229,7 @@ export default function EmailVerificationPage() {
             type="button"
             onClick={handleResend}
             disabled={countdown > 0 || resending}
-            className="font-semibold text-[#E5482E] dark:text-[#F06047] disabled:text-[#85847E] tabular-nums cursor-pointer disabled:cursor-not-allowed"
+            className="font-semibold text-[#2563EB] dark:text-[#60A5FA] disabled:text-[#85847E] tabular-nums cursor-pointer disabled:cursor-not-allowed"
           >
             {resending
               ? 'Sending...'

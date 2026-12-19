@@ -52,7 +52,7 @@ export default function NotificationsPage() {
               onClick={() => markAllNotificationsRead(profile.uid)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-white dark:bg-[#181816] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
-              <CheckCheck className="w-4 h-4 text-[#E5482E] dark:text-[#F06047]" />
+              <CheckCheck className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
               Mark All as Read
             </button>
           )}
@@ -78,7 +78,7 @@ export default function NotificationsPage() {
                   className={`flex items-start justify-between gap-4 p-4 transition-colors ${
                     item.isRead
                       ? 'bg-white dark:bg-[#181816]'
-                      : 'bg-[#E5482E]/[0.05] dark:bg-[#F06047]/[0.08]'
+                      : 'bg-[#2563EB]/[0.05] dark:bg-[#60A5FA]/[0.08]'
                   }`}
                 >
                   <button
@@ -97,7 +97,7 @@ export default function NotificationsPage() {
                       className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                         item.isRead
                           ? 'bg-[#EFEFEC] dark:bg-[#232320] text-[#6E6E68] dark:text-[#9A9A92]'
-                          : 'bg-[#E5482E]/12 text-[#E5482E] dark:text-[#F06047]'
+                          : 'bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA]'
                       }`}
                     >
                       <Icon className="w-4 h-4" />
@@ -108,7 +108,7 @@ export default function NotificationsPage() {
                           {item.title}
                         </p>
                         {!item.isRead && (
-                          <span className="w-2 h-2 rounded-full bg-[#E5482E] dark:bg-[#F06047] shrink-0" />
+                          <span className="w-2 h-2 rounded-full bg-[#2563EB] dark:bg-[#3B82F6] shrink-0" />
                         )}
                       </div>
                       <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5 line-clamp-2">

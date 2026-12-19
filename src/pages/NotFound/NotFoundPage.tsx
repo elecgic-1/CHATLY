@@ -7,7 +7,7 @@ export default function NotFoundPage() {
   const { firebaseUser } = useAuth();
 
   return (
-    <div className="min-h-screen bg-[#F7F7F5] dark:bg-[#111110] chat-canvas-bg flex flex-col items-center justify-center px-6 text-center">
+    <div className="min-h-dvh bg-[#F7F7F5] dark:bg-[#111110] chat-canvas-bg flex flex-col items-center justify-center px-6 text-center">
       <div className="mb-8">
         <ChatlyLogo size="md" />
       </div>

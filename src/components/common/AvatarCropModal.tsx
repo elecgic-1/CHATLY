@@ -235,14 +235,14 @@ export function AvatarCropModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/70 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/70 backdrop-blur-xs p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={() => !saving && onCancel()}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] shadow-2xl overflow-hidden animate-chatly-in"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] shadow-2xl animate-chatly-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

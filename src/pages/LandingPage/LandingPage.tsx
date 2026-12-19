@@ -104,10 +104,10 @@ export default function LandingPage() {
   }, [infoModal]);
 
   return (
-    <div className="min-h-screen bg-[#ECECE8] dark:bg-[#090908] text-[#141413] dark:text-[#F5F4F0]">
+    <div className="min-h-dvh bg-[#ECECE8] dark:bg-[#090908] text-[#141413] dark:text-[#F5F4F0]">
       {/* Floating Centered Glass Top Nav */}
-      <div className="sticky top-0 z-30 px-4 pt-3 pb-2 pointer-events-none">
-        <header className="pointer-events-auto max-w-5xl mx-auto h-14 px-4 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF]/88 dark:bg-[#141413]/88 backdrop-blur-md shadow-[0_6px_24px_rgba(20,20,19,0.05)] dark:shadow-[0_8px_28px_rgba(0,0,0,0.45)] flex items-center justify-between gap-4">
+      <div className="sticky top-0 z-30 px-3 sm:px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 pointer-events-none">
+        <header className="pointer-events-auto max-w-5xl mx-auto h-14 px-3 sm:px-4 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF]/88 dark:bg-[#141413]/88 backdrop-blur-md shadow-[0_6px_24px_rgba(20,20,19,0.05)] dark:shadow-[0_8px_28px_rgba(0,0,0,0.45)] flex items-center justify-between gap-2 sm:gap-4">
           <Link to="/" className="whitespace-nowrap shrink-0 pl-1">
             <ChatlyLogo size="sm" />
           </Link>
@@ -160,7 +160,7 @@ export default function LandingPage() {
           >
             <h1
               className="font-display font-bold tracking-[-0.035em] text-[#141413] dark:text-[#F5F4F0] leading-[1.03] mb-5"
-              style={{ fontSize: 'clamp(2.6rem, 5.8vw, 4.75rem)', textWrap: 'balance' }}
+              style={{ fontSize: 'clamp(1.95rem, 6.8vw, 4.75rem)', textWrap: 'balance' }}
             >
               Messaging designed like a modern workspace.
             </h1>
@@ -195,7 +195,7 @@ export default function LandingPage() {
             className="rounded-[28px] border border-[#D8D8D2] dark:border-[#282825] bg-[#E2E2DC]/80 dark:bg-[#0C0C0B] p-2.5 sm:p-3 shadow-[0_24px_70px_rgba(20,20,19,0.1)] dark:shadow-[0_28px_80px_rgba(0,0,0,0.6)]"
           >
             {/* Mock Top Command Bar */}
-            <div className="h-12 px-3 mb-2 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] flex items-center justify-between gap-3">
+            <div className="min-h-12 py-2 px-3 mb-2 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] flex flex-wrap items-center justify-between gap-2 sm:gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="hidden sm:flex items-center gap-1.5 pr-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#2563EB]/80" />

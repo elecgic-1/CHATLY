@@ -108,7 +108,7 @@ export function EmojiPickerPopover({ onSelect, onClose }: EmojiPickerPopoverProp
   }, [activeTab, filter]);
 
   return (
-    <div className="w-72 rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] shadow-xl p-3 z-40 animate-chatly-in">
+    <div className="w-[min(18rem,calc(100vw-2.5rem))] rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] shadow-xl p-3 z-40 animate-chatly-in">
       <div className="relative mb-2.5">
         <Search className="w-3.5 h-3.5 text-[#9A9A92] absolute left-2.5 top-1/2 -translate-y-1/2" />
         <input

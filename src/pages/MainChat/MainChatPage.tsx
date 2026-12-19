@@ -375,7 +375,7 @@ export default function MainChatPage() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#ECECE8] dark:bg-[#090908] lg:p-2 lg:gap-2">
+    <div className="h-dvh w-full overflow-hidden flex flex-col bg-[#ECECE8] dark:bg-[#090908] lg:p-2 lg:gap-2">
       {/* Desktop Top Floating Command Bar */}
       <header className="hidden lg:flex items-center justify-between gap-4 h-[52px] px-3 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] shadow-[0_1px_2px_rgba(20,20,19,0.03)] shrink-0">
         {/* Left: Brand + Primary Workspace Switcher */}
@@ -535,11 +535,11 @@ export default function MainChatPage() {
           {/* Mobile bottom navigation */}
           <nav
             aria-label="Mobile navigation"
-            className="lg:hidden border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#141413] px-4 py-2 flex items-center justify-around shrink-0"
+            className="lg:hidden border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#141413] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 shrink-0"
           >
             <Link
               to="/chat"
-              className="flex flex-col items-center gap-0.5 text-[#2563EB] dark:text-[#60A5FA] text-[11px] font-medium"
+              className="flex flex-col items-center gap-0.5 py-0.5 text-[#2563EB] dark:text-[#60A5FA] text-[10.5px] font-medium whitespace-nowrap"
             >
               <MessageSquare className="w-5 h-5" />
               <span>Inbox</span>
@@ -550,24 +550,31 @@ export default function MainChatPage() {
                 setNewMessageInitialQuery('');
                 setShowNewMessageModal(true);
               }}
-              className="flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium"
+              className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10.5px] font-medium whitespace-nowrap cursor-pointer"
             >
               <UserSearch className="w-5 h-5" />
               <span>People</span>
             </button>
             <Link
+              to="/groups"
+              className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10.5px] font-medium whitespace-nowrap"
+            >
+              <Users className="w-5 h-5" />
+              <span>Groups</span>
+            </Link>
+            <Link
               to="/notifications"
-              className="relative flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium"
+              className="relative flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10.5px] font-medium whitespace-nowrap"
             >
               <Bell className="w-5 h-5" />
               <span>Alerts</span>
               {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-0.5 right-0 w-2 h-2 rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
+                <span className="absolute top-0 right-[calc(50%-14px)] w-2 h-2 rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
               )}
             </Link>
             <Link
               to="/settings"
-              className="flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium"
+              className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10.5px] font-medium whitespace-nowrap"
             >
               <Settings className="w-5 h-5" />
               <span>Settings</span>
@@ -803,7 +810,7 @@ export default function MainChatPage() {
           onClick={() => setDetailsOpen(false)}
           className="xl:hidden fixed inset-0 z-40 flex justify-end bg-[#0C0C0B]/55 backdrop-blur-xs"
         >
-          <div className="w-full max-w-xs h-full" onClick={(e) => e.stopPropagation()}>
+          <div className="w-[min(calc(100vw-2.5rem),20rem)] h-full shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <ChatDetailsPanel
               conversation={activeConversation}
               currentUser={profile}

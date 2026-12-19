@@ -23,7 +23,7 @@ export function AuthSplitShell({
   const [imgFailed, setImgFailed] = useState(false);
 
   return (
-    <div className="min-h-screen bg-[#F7F7F5] dark:bg-[#111110] flex">
+    <div className="min-h-dvh bg-[#F7F7F5] dark:bg-[#111110] flex">
       {/* Left Architectural Editorial Panel (Desktop) */}
       <aside className="hidden lg:flex lg:w-[46%] xl:w-[44%] relative overflow-hidden bg-[#141413] text-[#F5F4F0] flex-col justify-between p-12">
         {!imgFailed && (

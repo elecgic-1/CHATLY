@@ -172,7 +172,7 @@ export function ChatSidebar({
   return (
     <aside className="flex flex-col w-full lg:w-[304px] xl:w-[324px] shrink-0 h-full lg:rounded-2xl lg:border lg:border-[#DFDFDA] dark:lg:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] lg:shadow-[0_1px_2px_rgba(20,20,19,0.03)] overflow-hidden">
       {/* Top Inbox Header */}
-      <div className="px-4 pt-3.5 pb-3 shrink-0 space-y-3">
+      <div className="px-3 sm:px-4 pt-[max(0.75rem,env(safe-area-inset-top))] lg:pt-3.5 pb-3 shrink-0 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Link to="/chat" className="lg:hidden shrink-0">
@@ -185,6 +185,20 @@ export function ChatSidebar({
               </span>
             </h1>
           </div>
+          <Link
+            to="/profile"
+            title={currentUser.displayName}
+            aria-label="Open profile"
+            className="lg:hidden shrink-0 rounded-full"
+          >
+            <Avatar
+              src={currentUser.avatar}
+              name={currentUser.displayName}
+              size="xs"
+              isOnline={currentUser.isOnline}
+              showPresence
+            />
+          </Link>
           <button
             type="button"
             onClick={onToggleCollapse}

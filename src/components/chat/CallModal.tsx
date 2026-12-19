@@ -635,15 +635,15 @@ export function CallModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/92 backdrop-blur-md p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/92 backdrop-blur-md p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
       <audio ref={remoteAudioRef} autoPlay playsInline className="sr-only" />
 
-      <div className="relative w-full max-w-2xl rounded-3xl border border-[#282825] bg-[#181816] text-[#F5F4F0] overflow-hidden shadow-2xl">
+      <div className="relative w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-3xl border border-[#282825] bg-[#181816] text-[#F5F4F0] overflow-hidden shadow-2xl">
         {activeCallType === 'video' && !isIncomingRinging ? (
-          <div className="relative aspect-video bg-[#0C0C0B] flex items-center justify-center">
+          <div className="relative aspect-[3/4] sm:aspect-video max-h-[68dvh] bg-[#0C0C0B] flex items-center justify-center">
             <video
               ref={remoteVideoRef}
               autoPlay
@@ -668,18 +668,18 @@ export function CallModal({
               autoPlay
               muted
               playsInline
-              className="absolute bottom-4 right-4 w-32 sm:w-40 aspect-video rounded-xl object-cover border border-[#2C2C28] bg-[#181816] shadow-lg"
+              className="absolute top-3 right-3 sm:top-auto sm:bottom-4 sm:right-4 w-24 sm:w-40 aspect-[3/4] sm:aspect-video rounded-xl object-cover border border-[#2C2C28] bg-[#181816] shadow-lg"
             />
           </div>
         ) : (
-          <div className="py-14 px-6 flex flex-col items-center justify-center text-center">
+          <div className="py-12 sm:py-14 px-5 sm:px-6 flex flex-col items-center justify-center text-center">
             <Avatar src={partnerAvatar} name={partnerName} size="xl" />
-            <h2 className="mt-5 font-display text-2xl font-semibold tracking-tight">{partnerName}</h2>
+            <h2 className="mt-5 font-display text-xl sm:text-2xl font-semibold tracking-tight break-words max-w-full">{partnerName}</h2>
             <p className="mt-1.5 text-sm text-[#9A9A92] font-mono tabular-nums">{statusSubtitle}</p>
           </div>
         )}
 
-        <div className="px-6 py-5 bg-[#111110] border-t border-[#282825] flex flex-wrap items-center justify-center gap-3.5">
+        <div className="px-4 sm:px-6 pt-4 sm:py-5 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#111110] border-t border-[#282825] flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5">
           {audioBlocked && !isIncomingRinging && (
             <button
               type="button"

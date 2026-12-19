@@ -257,8 +257,8 @@ export function ChatDetailsPanel({
     : (partner && conversation.nicknames?.[partner.uid]) || partner?.displayName || 'User';
 
   return (
-    <aside className="w-full lg:w-[308px] xl:w-[324px] shrink-0 h-full bg-[#FFFFFF] dark:bg-[#141413] flex flex-col overflow-y-auto">
-      <div className="px-4 py-3 border-b border-[#EFEFEC] dark:border-[#232320] flex items-center justify-between shrink-0">
+    <aside className="w-full lg:w-[308px] xl:w-[324px] shrink-0 h-full bg-[#FFFFFF] dark:bg-[#141413] flex flex-col overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+      <div className="px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:py-3 border-b border-[#EFEFEC] dark:border-[#232320] flex items-center justify-between shrink-0">
         <h2 className="font-display text-sm font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
           Inspector
         </h2>

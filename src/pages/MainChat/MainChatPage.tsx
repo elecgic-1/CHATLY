@@ -93,7 +93,9 @@ export default function MainChatPage() {
   const [typingUsers, setTypingUsers] = useState<TypingState[]>([]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
+  );
   const [showSearchInChat, setShowSearchInChat] = useState(false);
   const [showNewMessageModal, setShowNewMessageModal] = useState(false);
   const [newMessageInitialQuery, setNewMessageInitialQuery] = useState('');

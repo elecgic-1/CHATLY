@@ -17,10 +17,14 @@ const APP_TITLE = 'CHATLY';
 const PROTOCOL_SCHEME = 'chatly';
 const OAUTH_LOOPBACK_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_AUTH_BODY_BYTES = 32 * 1024;
-const APP_ICON_PATH = path.join(__dirname, 'build', 'icon.png');
-const APP_ICON_ICO_PATH = path.join(__dirname, 'build', 'icon.ico');
-const TRAY_ICON_PATH = path.join(__dirname, 'build', 'tray.png');
+const APP_ICON_PATH = path.join(__dirname, 'icons', 'icon.png');
+const APP_ICON_ICO_PATH = path.join(__dirname, 'icons', 'icon.ico');
+const TRAY_ICON_PATH = path.join(__dirname, 'icons', 'tray.png');
 const DEFAULT_CONFIG_PATH = path.join(__dirname, 'config.json');
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.chatly.desktop');
+}
 
 const ALLOWED_EXTERNAL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:']);
 const ALLOWED_PERMISSION_SET = new Set([
@@ -262,23 +266,32 @@ function updateTrayMenu() {
   tray.setContextMenu(menu);
 }
 
-function resolveAssetPath(filePath) {
-  if (filePath.includes('app.asar') && !filePath.includes('app.asar.unpacked')) {
-    const unpacked = filePath.replace('app.asar', 'app.asar.unpacked');
-    if (fs.existsSync(unpacked)) return unpacked;
+function findIconFile(fileName, devFallbackPath) {
+  const candidates = [];
+  if (process.resourcesPath) {
+    candidates.push(path.join(process.resourcesPath, 'icons', fileName));
   }
-  return filePath;
+  candidates.push(devFallbackPath);
+  if (devFallbackPath.includes('app.asar') && !devFallbackPath.includes('app.asar.unpacked')) {
+    candidates.push(devFallbackPath.replace('app.asar', 'app.asar.unpacked'));
+  }
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
 }
 
 function getWindowIcon() {
   if (process.platform === 'win32') {
-    const icoPath = resolveAssetPath(APP_ICON_ICO_PATH);
-    if (fs.existsSync(icoPath)) {
+    const icoPath = findIconFile('icon.ico', APP_ICON_ICO_PATH);
+    if (icoPath) {
       return icoPath;
     }
   }
-  const pngPath = resolveAssetPath(APP_ICON_PATH);
-  if (fs.existsSync(pngPath)) {
+  const pngPath = findIconFile('icon.png', APP_ICON_PATH);
+  if (pngPath) {
     const png = nativeImage.createFromPath(pngPath);
     if (!png.isEmpty()) return png;
   }
@@ -290,16 +303,21 @@ function createTray() {
   let icon = nativeImage.createEmpty();
   const candidates =
     process.platform === 'win32'
-      ? [TRAY_ICON_PATH, APP_ICON_ICO_PATH, APP_ICON_PATH]
-      : [TRAY_ICON_PATH, APP_ICON_PATH];
-  for (const rawFile of candidates) {
-    const file = resolveAssetPath(rawFile);
-    if (fs.existsSync(file)) {
-      const loaded = nativeImage.createFromPath(file);
-      if (!loaded.isEmpty()) {
-        icon = loaded;
-        break;
-      }
+      ? [
+          findIconFile('tray.png', TRAY_ICON_PATH),
+          findIconFile('icon.ico', APP_ICON_ICO_PATH),
+          findIconFile('icon.png', APP_ICON_PATH),
+        ]
+      : [
+          findIconFile('tray.png', TRAY_ICON_PATH),
+          findIconFile('icon.png', APP_ICON_PATH),
+        ];
+  for (const file of candidates) {
+    if (!file) continue;
+    const loaded = nativeImage.createFromPath(file);
+    if (!loaded.isEmpty()) {
+      icon = loaded;
+      break;
     }
   }
 
@@ -444,7 +462,11 @@ async function startExternalGoogleAuth() {
       }
 
       const originHeader = req.headers.origin;
-      if (originHeader && originHeader !== expectedOrigin) {
+      // Browsers send Origin: "null" on cross-scheme HTTPS -> http://127.0.0.1 form POSTs.
+      // Reject any other mismatched non-null origin; CSRF state (timingSafeEqual) remains mandatory.
+      const isAllowedOrigin =
+        !originHeader || originHeader === 'null' || originHeader === expectedOrigin;
+      if (!isAllowedOrigin) {
         sendAuthResponse(res, 403, {
           ok: false,
           title: 'Sign-in blocked',
@@ -617,6 +639,10 @@ function createMainWindow() {
       spellcheck: true,
     },
   });
+
+  if (icon && typeof mainWindow.setIcon === 'function') {
+    mainWindow.setIcon(icon);
+  }
 
   if (state.isMaximized) {
     mainWindow.maximize();

@@ -1,20 +1,23 @@
 appId: com.chatly.desktop
 productName: Chatly
 copyright: Copyright © 2026 Elecgic Company
+icon: icons/icon.ico
 directories:
   output: release
-  buildResources: build
+  buildResources: icons
 files:
   - main.cjs
   - preload.cjs
   - config.json
   - setup.html
   - offline.html
-  - build/icon.png
-  - build/icon.ico
-  - build/tray.png
-asarUnpack:
-  - build/**
+extraResources:
+  - from: icons/icon.ico
+    to: icons/icon.ico
+  - from: icons/icon.png
+    to: icons/icon.png
+  - from: icons/tray.png
+    to: icons/tray.png
 protocols:
   - name: Chatly
     schemes:
@@ -24,7 +27,8 @@ win:
     - target: nsis
       arch:
         - x64
-  icon: build/icon.ico
+  icon: icons/icon.ico
+  signAndEditExecutable: true
 nsis:
   oneClick: false
   perMachine: false
@@ -32,13 +36,16 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Chatly
+  installerIcon: icons/icon.ico
+  uninstallerIcon: icons/icon.ico
+  installerHeaderIcon: icons/icon.ico
 mac:
   category: public.app-category.social-networking
-  icon: build/icon.png
+  icon: icons/icon.png
   target:
     - dmg
 linux:
   category: Network
-  icon: build/icon.png
+  icon: icons/icon.png
   target:
     - AppImage

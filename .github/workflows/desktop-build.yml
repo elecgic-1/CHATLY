@@ -39,8 +39,20 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Verify icon assets
+        shell: bash
+        run: |
+          ls -lh icons/icon.ico icons/icon.png icons/tray.png
+          test -s icons/icon.ico
+
       - name: Build Windows installer (.exe)
         run: npm run build:win
+
+      - name: Verify packaged icons in win-unpacked
+        shell: bash
+        run: |
+          ls -lh release/win-unpacked/resources/icons/
+          test -s release/win-unpacked/resources/icons/icon.ico
 
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4

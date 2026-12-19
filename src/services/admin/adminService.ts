@@ -209,6 +209,19 @@ export async function fetchAdminConfig(): Promise<AdminAppConfig> {
   }
 }
 
+export async function fetchPublicDesktopDownloadUrl(): Promise<string> {
+  try {
+    const snap = await getDoc(doc(db, 'adminConfig', 'app'));
+    if (!snap.exists()) return '';
+    const raw = snap.data()?.desktopDownloadUrl;
+    if (typeof raw !== 'string') return '';
+    const clean = raw.trim();
+    return /^https?:\/\//i.test(clean) ? clean : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function saveAdminConfig(
   actorUid: string,
   config: Pick<

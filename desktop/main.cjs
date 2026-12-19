@@ -172,10 +172,15 @@ function loadWindowState() {
 }
 
 function persistWindowState(win) {
-  if (!win || win.isDestroyed()) return;
+  if (!win || win.isDestroyed() || win.isFullScreen()) return;
   const isMaximized = win.isMaximized();
   const bounds = isMaximized ? win.getNormalBounds() : win.getBounds();
   writeJsonFile(getWindowStatePath(), { ...bounds, isMaximized });
+}
+
+function toggleFullscreen() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.setFullScreen(!mainWindow.isFullScreen());
 }
 
 function getAutoStartEnabled() {
@@ -271,6 +276,13 @@ function updateTrayMenu() {
     {
       label: 'Kích thước mặc định (Ctrl 0)',
       click: () => applyZoomFactor(1.0),
+    },
+    {
+      label: 'Toàn màn hình (F11)',
+      click: () => {
+        showAndFocusWindow();
+        toggleFullscreen();
+      },
     },
     { type: 'separator' },
     {
@@ -713,9 +725,18 @@ function createMainWindow() {
     mainWindow.webContents.setZoomFactor(getSavedZoomFactor());
   });
 
-  // Browser-like zoom shortcuts: Ctrl/Cmd + (+ / = / - / 0)
+  // Browser-like shortcuts: F11 fullscreen, Ctrl/Cmd + (+ / = / - / 0) zoom
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
+
+    if (input.key === 'F11' || input.code === 'F11') {
+      event.preventDefault();
+      if (!input.isAutoRepeat) {
+        toggleFullscreen();
+      }
+      return;
+    }
+
     const isMod = input.control || input.meta;
     if (!isMod) return;
 

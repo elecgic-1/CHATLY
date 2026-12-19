@@ -86,7 +86,14 @@ export function AppRoutes() {
   return (
     <Suspense fallback={<FullScreenLoader />}>
       <Routes>
-        <Route path="/" element={<LandingPage />} />
+        <Route
+          path="/"
+          element={
+            <GuestOnlyRoute>
+              <LandingPage />
+            </GuestOnlyRoute>
+          }
+        />
         <Route
           path="/register"
           element={

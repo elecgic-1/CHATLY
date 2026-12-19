@@ -250,8 +250,8 @@ export function ChatSidebar({
       </div>
 
       {/* Horizontal 24h Notes Story Strip */}
-      <div className="px-3 pb-3 pt-0.5 border-b border-[#EFEFEC] dark:border-[#232320] shrink-0">
-        <div className="flex items-start gap-2.5 overflow-x-auto pb-0.5">
+      <div className="px-2 pb-3 pt-0.5 border-b border-[#EFEFEC] dark:border-[#232320] shrink-0">
+        <div className="flex items-start gap-2.5 overflow-x-auto pt-1.5 pb-1 px-1.5">
           <button
             type="button"
             onClick={onOpenStatusNote}

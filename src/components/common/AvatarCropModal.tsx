@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   ZoomIn,
@@ -233,13 +234,16 @@ export function AvatarCropModal({
   const displayW = naturalSize ? naturalSize.width * baseScale * zoom : VIEW_SIZE;
   const displayH = naturalSize ? naturalSize.height * baseScale * zoom : VIEW_SIZE;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/70 backdrop-blur-xs p-3 sm:p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0C0C0B]/70 backdrop-blur-xs p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={() => !saving && onCancel()}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!saving) onCancel();
+      }}
     >
       <div
         className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] shadow-2xl animate-chatly-in"
@@ -477,6 +481,7 @@ export function AvatarCropModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

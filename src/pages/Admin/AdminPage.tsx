@@ -1085,6 +1085,9 @@ export default function AdminPage() {
                       placeholder="https://github.com/..."
                       className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
                     />
+                    <p className="text-[11px] text-[#85847E] mt-1">
+                      Used by the Download button on the web landing page, chat header, and Settings.
+                    </p>
                   </div>
 
                   <button

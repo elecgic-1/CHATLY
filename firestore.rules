@@ -676,7 +676,7 @@ service cloud.firestore {
     }
 
     match /adminConfig/{configId} {
-      allow get: if isSignedIn() && isValidId(configId);
+      allow get: if configId == 'app' || (isSignedIn() && isValidId(configId));
       allow list: if false;
       allow create, update: if isAdmin()
         && configId == 'app'

@@ -56,6 +56,7 @@ import {
 } from '../../services/users/userService';
 import { triggerDesktopAlert } from '../../services/notifications/notificationService';
 import { logoutCurrentUser } from '../../services/auth/authService';
+import { fetchPublicDesktopDownloadUrl } from '../../services/admin/adminService';
 import { formatConversationTime, playChimeSound } from '../../utils/validation';
 import type {
   ChatMessage,
@@ -108,6 +109,21 @@ export default function MainChatPage() {
     title?: string;
     kind?: 'image' | 'video';
   } | null>(null);
+  const [downloadUrl, setDownloadUrl] = useState('');
+
+  const isDesktopApp =
+    typeof window !== 'undefined' && Boolean(window.chatlyDesktop?.isDesktop);
+
+  useEffect(() => {
+    if (isDesktopApp) return;
+    let cancelled = false;
+    fetchPublicDesktopDownloadUrl().then((url) => {
+      if (!cancelled && url) setDownloadUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktopApp]);
 
   const prevLastMsgIdsRef = useRef<Record<string, string>>({});
   const routeConvIdRef = useRef<string | undefined>(routeConvId);
@@ -494,6 +510,20 @@ export default function MainChatPage() {
               {myActiveNote ? profile.statusNote : 'Set status'}
             </span>
           </button>
+
+          {!isDesktopApp && downloadUrl && (
+            <a
+              href={downloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Download Chatly Desktop"
+              aria-label="Download Chatly Desktop"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:border-[#2563EB]/50 text-[#141413] dark:text-[#F5F4F0] hover:text-[#2563EB] dark:hover:text-[#60A5FA] text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Download</span>
+            </a>
+          )}
 
           <button
             type="button"

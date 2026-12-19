@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import {
   ArrowRight,
   Check,
+  Download,
   Mic,
   Moon,
   Pause,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { useTheme } from '../../contexts/ThemeContext';
+import { fetchPublicDesktopDownloadUrl } from '../../services/admin/adminService';
 import { CHAT_THEMES, getChatTheme } from '../../utils/validation';
 import type { ChatThemeId } from '../../types/chatly';
 
@@ -90,6 +92,21 @@ export default function LandingPage() {
   const [activeThreadId, setActiveThreadId] = useState<MockThreadId>('design');
   const [playingVoice, setPlayingVoice] = useState(false);
   const [selectedVote, setSelectedVote] = useState<string>('obsidian');
+  const [downloadUrl, setDownloadUrl] = useState('');
+
+  const isDesktopApp =
+    typeof window !== 'undefined' && Boolean(window.chatlyDesktop?.isDesktop);
+
+  useEffect(() => {
+    if (isDesktopApp) return;
+    let cancelled = false;
+    fetchPublicDesktopDownloadUrl().then((url) => {
+      if (!cancelled && url) setDownloadUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktopApp]);
 
   const activePreviewTheme = getChatTheme(previewThemeId);
   const activeThread = MOCK_THREADS[activeThreadId];
@@ -133,6 +150,17 @@ export default function LandingPage() {
             >
               {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+            {!isDesktopApp && downloadUrl && (
+              <a
+                href={downloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#D8D8D2] dark:border-[#2C2C28] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download
+              </a>
+            )}
             <Link
               to="/login"
               className="hidden sm:inline-flex px-3 py-1.5 rounded-xl text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors whitespace-nowrap"
@@ -182,6 +210,17 @@ export default function LandingPage() {
               >
                 Open Chatly
               </Link>
+              {!isDesktopApp && downloadUrl && (
+                <a
+                  href={downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl border border-[#2563EB]/35 dark:border-[#60A5FA]/35 bg-[#2563EB]/8 hover:bg-[#2563EB]/14 text-[#2563EB] dark:text-[#60A5FA] text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4" />
+                  Download
+                </a>
+              )}
             </div>
           </motion.div>
         </section>

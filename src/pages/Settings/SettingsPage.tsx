@@ -11,6 +11,7 @@ import {
   Laptop,
   User,
   ChevronRight,
+  Download,
 } from 'lucide-react';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { useAuth } from '../../contexts/AuthContext';
@@ -25,6 +26,7 @@ import {
 } from '../../services/users/userService';
 import { requestPushNotificationsPermission } from '../../services/notifications/notificationService';
 import { logoutCurrentUser } from '../../services/auth/authService';
+import { fetchPublicDesktopDownloadUrl } from '../../services/admin/adminService';
 import type { DeviceSessionRecord, ThemeMode, UserSettings } from '../../types/chatly';
 import { formatConversationTime } from '../../utils/validation';
 
@@ -39,6 +41,21 @@ export default function SettingsPage() {
   );
   const [sessions, setSessions] = useState<DeviceSessionRecord[]>([]);
   const [revoking, setRevoking] = useState(false);
+  const [downloadUrl, setDownloadUrl] = useState('');
+
+  const isDesktopApp =
+    typeof window !== 'undefined' && Boolean(window.chatlyDesktop?.isDesktop);
+
+  useEffect(() => {
+    if (isDesktopApp) return;
+    let cancelled = false;
+    fetchPublicDesktopDownloadUrl().then((url) => {
+      if (!cancelled && url) setDownloadUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktopApp]);
 
   const currentSessionId = getCurrentSessionId();
 
@@ -151,6 +168,30 @@ export default function SettingsPage() {
             </div>
             <ChevronRight className="w-4 h-4 text-[#9A9A92] shrink-0" />
           </Link>
+
+          {!isDesktopApp && downloadUrl && (
+            <a
+              href={downloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between p-5 hover:bg-[#EFEFEC]/60 dark:hover:bg-[#232320]/60 transition-colors"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                  <Download className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                    Download Chatly Desktop
+                  </p>
+                  <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                    Get the desktop app installer
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#9A9A92] shrink-0" />
+            </a>
+          )}
 
           {isAdmin && (
             <Link

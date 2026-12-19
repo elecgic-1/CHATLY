@@ -220,13 +220,13 @@ export default function MainChatPage() {
   useEffect(() => {
     document.title =
       totalUnreadMessages > 0
-        ? `(${totalUnreadMessages}) Chatly`
-        : 'Chatly — Connect. Chat. Together.';
+        ? `(${totalUnreadMessages}) CHATLY`
+        : 'CHATLY';
     const desktop = (window as { chatlyDesktop?: { setUnreadCount?: (count: number) => void } })
       .chatlyDesktop;
     desktop?.setUnreadCount?.(totalUnreadMessages);
     return () => {
-      document.title = 'Chatly — Connect. Chat. Together.';
+      document.title = 'CHATLY';
     };
   }, [totalUnreadMessages]);
 

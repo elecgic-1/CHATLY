@@ -13,11 +13,12 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 
-const APP_TITLE = 'Chatly';
+const APP_TITLE = 'CHATLY';
 const PROTOCOL_SCHEME = 'chatly';
 const OAUTH_LOOPBACK_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_AUTH_BODY_BYTES = 32 * 1024;
 const APP_ICON_PATH = path.join(__dirname, 'build', 'icon.png');
+const APP_ICON_ICO_PATH = path.join(__dirname, 'build', 'icon.ico');
 const TRAY_ICON_PATH = path.join(__dirname, 'build', 'tray.png');
 const DEFAULT_CONFIG_PATH = path.join(__dirname, 'config.json');
 
@@ -261,12 +262,46 @@ function updateTrayMenu() {
   tray.setContextMenu(menu);
 }
 
+function resolveAssetPath(filePath) {
+  if (filePath.includes('app.asar') && !filePath.includes('app.asar.unpacked')) {
+    const unpacked = filePath.replace('app.asar', 'app.asar.unpacked');
+    if (fs.existsSync(unpacked)) return unpacked;
+  }
+  return filePath;
+}
+
+function getWindowIcon() {
+  if (process.platform === 'win32') {
+    const icoPath = resolveAssetPath(APP_ICON_ICO_PATH);
+    if (fs.existsSync(icoPath)) {
+      return icoPath;
+    }
+  }
+  const pngPath = resolveAssetPath(APP_ICON_PATH);
+  if (fs.existsSync(pngPath)) {
+    const png = nativeImage.createFromPath(pngPath);
+    if (!png.isEmpty()) return png;
+  }
+  return undefined;
+}
+
 function createTray() {
   if (tray) return;
-  const iconFile = fs.existsSync(TRAY_ICON_PATH) ? TRAY_ICON_PATH : APP_ICON_PATH;
-  const icon = fs.existsSync(iconFile)
-    ? nativeImage.createFromPath(iconFile)
-    : nativeImage.createEmpty();
+  let icon = nativeImage.createEmpty();
+  const candidates =
+    process.platform === 'win32'
+      ? [TRAY_ICON_PATH, APP_ICON_ICO_PATH, APP_ICON_PATH]
+      : [TRAY_ICON_PATH, APP_ICON_PATH];
+  for (const rawFile of candidates) {
+    const file = resolveAssetPath(rawFile);
+    if (fs.existsSync(file)) {
+      const loaded = nativeImage.createFromPath(file);
+      if (!loaded.isEmpty()) {
+        icon = loaded;
+        break;
+      }
+    }
+  }
 
   tray = new Tray(icon);
   tray.setToolTip(APP_TITLE);
@@ -560,7 +595,7 @@ function setupIpc() {
 
 function createMainWindow() {
   const state = loadWindowState();
-  const icon = fs.existsSync(APP_ICON_PATH) ? nativeImage.createFromPath(APP_ICON_PATH) : undefined;
+  const icon = getWindowIcon();
 
   mainWindow = new BrowserWindow({
     title: APP_TITLE,

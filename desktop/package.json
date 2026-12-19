@@ -3,6 +3,9 @@
   "productName": "Chatly",
   "version": "1.0.0",
   "description": "Chatly Desktop — Real-time messaging, voice notes, polls, and HD calls",
+  "author": {
+    "name": "Elecgic Company"
+  },
   "private": true,
   "main": "main.cjs",
   "scripts": {

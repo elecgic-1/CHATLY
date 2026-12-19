@@ -165,25 +165,27 @@ export default function MainChatPage() {
               const nickname = c.nicknames?.[senderId];
               const senderName = nickname || senderProfile?.displayName || 'Someone';
               const isGroup = c.type === 'group';
-              const title = isGroup
-                ? `${senderName} · ${c.groupName || 'Group Chat'}`
-                : senderName;
-              const avatarUrl = senderProfile?.avatar || (isGroup ? c.groupAvatar : undefined);
+              const groupName = c.groupName || 'Group Chat';
+              const title = isGroup ? groupName : senderName;
+              const body = isGroup ? `${senderName}: ${preview}` : preview;
+              const avatarUrl = isGroup
+                ? c.groupAvatar || senderProfile?.avatar
+                : senderProfile?.avatar;
               const openChat = () => navigateRef.current(`/chat/${c.id}`);
 
               if (document.hidden || !document.hasFocus()) {
-                triggerDesktopAlert(title, preview, {
+                triggerDesktopAlert(title, body, {
                   icon: avatarUrl,
                   tag: `msg-${c.id}`,
                   force: true,
                   onClick: openChat,
                 });
               } else if (c.id !== routeConvIdRef.current) {
-                showToastRef.current(title, 'info', preview, {
+                showToastRef.current(title, 'info', body, {
                   avatar: {
                     src: avatarUrl,
-                    name: senderProfile?.displayName || c.groupName || senderName,
-                    isGroup: !senderProfile?.avatar && isGroup,
+                    name: isGroup ? groupName : senderProfile?.displayName || senderName,
+                    isGroup: isGroup && !avatarUrl,
                   },
                   onClick: openChat,
                 });

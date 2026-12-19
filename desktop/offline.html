@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Mất kết nối — Chatly</title>
+    <title>CHATLY</title>
     <style>
       :root {
         color-scheme: light dark;
@@ -60,13 +60,6 @@
         line-height: 1.55;
         color: var(--muted);
       }
-      .url {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 12px;
-        word-break: break-all;
-        color: var(--muted);
-        margin-bottom: 18px;
-      }
       .actions {
         display: flex;
         gap: 10px;
@@ -74,21 +67,16 @@
         flex-wrap: wrap;
       }
       button {
-        padding: 10px 18px;
+        padding: 10px 22px;
         border-radius: 12px;
-        border: 1px solid var(--border);
-        background: transparent;
-        color: var(--ink);
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: #fff;
         font-size: 13.5px;
         font-weight: 600;
         cursor: pointer;
       }
-      button.primary {
-        border-color: var(--accent);
-        background: var(--accent);
-        color: #fff;
-      }
-      button.primary:hover {
+      button:hover {
         background: var(--accent-hover);
       }
     </style>
@@ -107,28 +95,16 @@
       </svg>
       <h1>Chưa kết nối được máy chủ</h1>
       <p>
-        Nếu bạn dùng gói Render miễn phí, máy chủ có thể đang thức dậy (mất khoảng 20–40 giây).
-        Hãy kiểm tra mạng rồi thử lại.
+        Nếu máy chủ đang thức dậy (mất khoảng 20–40 giây), hãy kiểm tra mạng rồi bấm thử lại.
       </p>
-      <div id="url" class="url"></div>
       <div class="actions">
-        <button class="primary" id="retry">Thử kết nối lại</button>
-        <button id="setup">Đổi địa chỉ máy chủ</button>
+        <button id="retry">Thử kết nối lại</button>
       </div>
     </main>
 
     <script>
-      const params = new URLSearchParams(window.location.search);
-      const urlEl = document.getElementById('url');
-      if (params.get('url')) {
-        urlEl.textContent = params.get('url');
-      }
-
       document.getElementById('retry').addEventListener('click', () => {
         window.chatlyDesktop?.retryConnection();
-      });
-      document.getElementById('setup').addEventListener('click', () => {
-        window.chatlyDesktop?.openServerSetup();
       });
     </script>
   </body>

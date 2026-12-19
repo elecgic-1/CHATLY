@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import { getMessaging, getToken, isSupported } from 'firebase/messaging';
 import { app, db } from '../firebase/config';
+import { isFirestoreFileUrl, resolveStoredMediaUrl } from '../storage/firestoreFileStore';
 import type { AppNotification } from '../../types/chatly';
 
 /**
@@ -81,9 +82,65 @@ export async function requestPushNotificationsPermission(uid: string): Promise<b
   return true;
 }
 
-export function triggerDesktopAlert(title: string, body: string): void {
-  if (typeof window === 'undefined' || !('Notification' in window)) return;
-  if (Notification.permission === 'granted' && document.hidden) {
-    new Notification(title, { body });
+export interface DesktopAlertOptions {
+  icon?: string | null;
+  tag?: string;
+  force?: boolean;
+  requireInteraction?: boolean;
+  onClick?: () => void;
+}
+
+function isSafeNotificationIconUrl(url?: string | null): boolean {
+  if (!url) return false;
+  if (url.startsWith('/') || url.startsWith('data:image/')) return true;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'blob:';
+  } catch {
+    return false;
   }
+}
+
+export function triggerDesktopAlert(
+  title: string,
+  body: string,
+  options?: DesktopAlertOptions
+): void {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+  if (!options?.force && !document.hidden) return;
+
+  const show = (resolvedIcon?: string) => {
+    try {
+      const icon = isSafeNotificationIconUrl(resolvedIcon)
+        ? resolvedIcon
+        : `${window.location.origin}/favicon.png`;
+      const notification = new Notification(title, {
+        body,
+        icon,
+        tag: options?.tag,
+        requireInteraction: Boolean(options?.requireInteraction),
+      });
+      notification.onclick = () => {
+        try {
+          window.chatlyDesktop?.focusWindow?.();
+          window.focus();
+          options?.onClick?.();
+        } finally {
+          notification.close();
+        }
+      };
+    } catch {
+      // ignore notification creation failures
+    }
+  };
+
+  if (options?.icon && isFirestoreFileUrl(options.icon)) {
+    resolveStoredMediaUrl(options.icon)
+      .then((resolved) => show(resolved || undefined))
+      .catch(() => show(undefined));
+    return;
+  }
+
+  show(options?.icon || undefined);
 }

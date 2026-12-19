@@ -11,11 +11,15 @@ export interface ChatlyDesktopBridge {
   isDesktop?: boolean;
   platform?: string;
   getAppUrl?: () => Promise<string>;
-  saveAppUrl?: (url: string) => Promise<string>;
   retryConnection?: () => Promise<void>;
-  openServerSetup?: () => Promise<void>;
   reload?: () => Promise<void>;
+  focusWindow?: () => void;
+  flashWindow?: () => void;
   setUnreadCount?: (count: number) => void;
+  getZoomFactor?: () => Promise<number>;
+  setZoomFactor?: (factor: number) => Promise<number>;
+  zoomStep?: (delta: number) => Promise<number>;
+  resetZoom?: () => Promise<number>;
   getAutoStart?: () => Promise<boolean>;
   setAutoStart?: (enabled: boolean) => Promise<boolean>;
   startGoogleAuth?: () => Promise<{ started: boolean }>;

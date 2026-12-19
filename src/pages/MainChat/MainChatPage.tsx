@@ -114,6 +114,10 @@ export default function MainChatPage() {
   routeConvIdRef.current = routeConvId;
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
+  const profilesMapRef = useRef<Record<string, UserPublicProfile>>(profilesMap);
+  profilesMapRef.current = profilesMap;
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   const soundEnabled = privateInfo?.settings?.soundEnabled !== false;
 
   const activeConversation = useMemo(
@@ -155,11 +159,49 @@ export default function MainChatPage() {
           }
           if (privateInfo?.settings?.messageNotifications !== false && !isMuted) {
             const preview = c.lastMessageText || 'You received a message';
-            const title = c.type === 'group' && c.groupName ? c.groupName : 'New message';
-            if (document.hidden) {
-              triggerDesktopAlert(title, preview);
-            } else if (c.id !== routeConvIdRef.current) {
-              showToastRef.current(title, 'info', preview);
+            const senderId = c.lastMessageSenderId;
+
+            const notifyWithSender = (senderProfile?: UserPublicProfile | null) => {
+              const nickname = c.nicknames?.[senderId];
+              const senderName = nickname || senderProfile?.displayName || 'Someone';
+              const isGroup = c.type === 'group';
+              const title = isGroup
+                ? `${senderName} · ${c.groupName || 'Group Chat'}`
+                : senderName;
+              const avatarUrl = senderProfile?.avatar || (isGroup ? c.groupAvatar : undefined);
+              const openChat = () => navigateRef.current(`/chat/${c.id}`);
+
+              if (document.hidden || !document.hasFocus()) {
+                triggerDesktopAlert(title, preview, {
+                  icon: avatarUrl,
+                  tag: `msg-${c.id}`,
+                  force: true,
+                  onClick: openChat,
+                });
+              } else if (c.id !== routeConvIdRef.current) {
+                showToastRef.current(title, 'info', preview, {
+                  avatar: {
+                    src: avatarUrl,
+                    name: senderProfile?.displayName || c.groupName || senderName,
+                    isGroup: !senderProfile?.avatar && isGroup,
+                  },
+                  onClick: openChat,
+                });
+              }
+            };
+
+            const cachedSender = profilesMapRef.current[senderId];
+            if (cachedSender) {
+              notifyWithSender(cachedSender);
+            } else {
+              getUserPublicProfile(senderId)
+                .then((fetched) => {
+                  if (fetched) {
+                    setProfilesMap((prev) => ({ ...prev, [fetched.uid]: fetched }));
+                  }
+                  notifyWithSender(fetched);
+                })
+                .catch(() => notifyWithSender(null));
             }
           }
         }

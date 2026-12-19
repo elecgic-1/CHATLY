@@ -204,11 +204,13 @@ export function CallModal({
               video: false,
             });
             setCameraOff(true);
-            showToast(
-              'Camera unavailable',
-              'info',
-              'Continuing with microphone only because no camera could be accessed.'
-            );
+            const camReason =
+              name === 'NotReadableError' || name === 'TrackStartError'
+                ? 'Camera is currently in use by another app. Close it and click the camera button to retry.'
+                : name === 'NotFoundError' || name === 'DevicesNotFoundError'
+                  ? 'No webcam was detected. Continuing with microphone only.'
+                  : 'Continuing with microphone only because no camera could be accessed.';
+            showToast('Camera unavailable', 'info', camReason);
             return audioOnly;
           } catch (audioErr) {
             const audioErrName = (audioErr as { name?: string })?.name || '';
@@ -574,17 +576,70 @@ export function CallModal({
     setMuted(nextMuted);
   };
 
-  const toggleCamera = () => {
+  const toggleCamera = async () => {
     const stream = localStreamRef.current;
-    if (!stream) {
-      showToast('No camera detected', 'info', 'Your device has no active camera track.');
-      return;
-    }
-    const videoTracks = stream.getVideoTracks();
+    const videoTracks = stream ? stream.getVideoTracks() : [];
+
     if (videoTracks.length === 0) {
-      showToast('No camera detected', 'info', 'Your device has no active camera track.');
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        showToast('Camera unavailable', 'error', 'Camera access is not supported in this window.');
+        return;
+      }
+      try {
+        const camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        const newTrack = camStream.getVideoTracks()[0];
+        if (!newTrack) {
+          showToast('No camera detected', 'info', 'Your device did not return a video track.');
+          return;
+        }
+        const targetStream = stream || new MediaStream();
+        targetStream.addTrack(newTrack);
+        localStreamRef.current = targetStream;
+
+        const pc = pcRef.current;
+        if (pc) {
+          const videoSender = pc.getSenders().find((s) => s.track?.kind === 'video');
+          if (videoSender) {
+            await videoSender.replaceTrack(newTrack);
+          } else {
+            const videoTransceiver = pc
+              .getTransceivers()
+              .find((tr) => tr.receiver.track?.kind === 'video');
+            if (videoTransceiver) {
+              await videoTransceiver.sender.replaceTrack(newTrack);
+              videoTransceiver.direction = 'sendrecv';
+            } else {
+              pc.addTrack(newTrack, targetStream);
+            }
+          }
+        }
+        setCameraOff(false);
+        syncMediaElements();
+      } catch (err: unknown) {
+        const name = (err as { name?: string })?.name || '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          showToast(
+            'Camera permission blocked',
+            'error',
+            'Allow Camera access in Windows Settings → Privacy & security → Camera.'
+          );
+        } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+          showToast(
+            'Camera in use',
+            'error',
+            'Close other apps using the webcam (Zoom, Discord, Camera, browser) and try again.'
+          );
+        } else {
+          showToast(
+            'No camera detected',
+            'info',
+            'Check that your webcam is plugged in and enabled in Windows Device Manager.'
+          );
+        }
+      }
       return;
     }
+
     const nextOff = !cameraOff;
     videoTracks.forEach((t) => {
       t.enabled = !nextOff;

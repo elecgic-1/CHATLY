@@ -1,7 +1,8 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { CallModal } from '../components/chat/CallModal';
 import { useAuth } from './AuthContext';
 import { sendCallLogMessage } from '../services/messages/messageService';
+import { triggerDesktopAlert } from '../services/notifications/notificationService';
 import type { CallSession, CallType } from '../types/chatly';
 
 export interface OutgoingCallTarget {
@@ -28,6 +29,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [outgoingCallTarget, setOutgoingCallTarget] = useState<OutgoingCallTarget | null>(null);
   const [latchedIncomingCall, setLatchedIncomingCall] = useState<CallSession | null>(null);
   const [dismissedCallId, setDismissedCallId] = useState<string | null>(null);
+  const notifiedCallIdsRef = useRef<Set<string>>(new Set());
 
   const soundEnabled = privateInfo?.settings?.soundEnabled !== false;
 
@@ -36,6 +38,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       setOutgoingCallTarget(null);
       setLatchedIncomingCall(null);
       setDismissedCallId(null);
+      notifiedCallIdsRef.current.clear();
     }
   }, [profile?.uid]);
 
@@ -48,6 +51,23 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       !latchedIncomingCall
     ) {
       setLatchedIncomingCall(incomingCall);
+
+      if (!notifiedCallIdsRef.current.has(incomingCall.id)) {
+        notifiedCallIdsRef.current.add(incomingCall.id);
+        const callerName = incomingCall.callerName || 'Someone';
+        const isVideo = incomingCall.callType === 'video';
+        const title = isVideo ? 'Incoming video call' : 'Incoming voice call';
+        const body = `${callerName} is calling you (${isVideo ? 'Video' : 'Voice'})`;
+
+        // Always notify immediately for incoming calls on desktop/browser, even if the app window is open
+        triggerDesktopAlert(title, body, {
+          icon: incomingCall.callerAvatar,
+          tag: `call-${incomingCall.id}`,
+          force: true,
+          requireInteraction: true,
+        });
+        window.chatlyDesktop?.flashWindow?.();
+      }
     }
   }, [profile, incomingCall, dismissedCallId, outgoingCallTarget, latchedIncomingCall]);
 

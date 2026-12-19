@@ -14,9 +14,13 @@ const http = require('http');
 const path = require('path');
 
 const APP_TITLE = 'CHATLY';
+const DEFAULT_APP_URL = 'https://chatly-4pf5.onrender.com';
 const PROTOCOL_SCHEME = 'chatly';
 const OAUTH_LOOPBACK_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_AUTH_BODY_BYTES = 32 * 1024;
+const MIN_ZOOM_FACTOR = 0.5;
+const MAX_ZOOM_FACTOR = 2.0;
+const ZOOM_STEP = 0.1;
 const APP_ICON_PATH = path.join(__dirname, 'icons', 'icon.png');
 const APP_ICON_ICO_PATH = path.join(__dirname, 'icons', 'icon.ico');
 const TRAY_ICON_PATH = path.join(__dirname, 'icons', 'tray.png');
@@ -95,22 +99,11 @@ function getConfiguredAppUrl() {
   const envUrl = normalizeAppUrl(process.env.CHATLY_APP_URL);
   if (envUrl) return envUrl;
 
-  const userSettings = readJsonFile(getUserSettingsPath(), {});
-  const savedUrl = normalizeAppUrl(userSettings.appUrl);
-  if (savedUrl) return savedUrl;
-
   const bundledConfig = readJsonFile(DEFAULT_CONFIG_PATH, {});
-  return normalizeAppUrl(bundledConfig.appUrl);
-}
+  const bundledUrl = normalizeAppUrl(bundledConfig.appUrl);
+  if (bundledUrl) return bundledUrl;
 
-function saveConfiguredAppUrl(url) {
-  const normalized = normalizeAppUrl(url);
-  if (!normalized) {
-    throw new Error('Vui lòng nhập địa chỉ https:// hợp lệ (ví dụ: https://chatly.onrender.com).');
-  }
-  const current = readJsonFile(getUserSettingsPath(), {});
-  writeJsonFile(getUserSettingsPath(), { ...current, appUrl: normalized });
-  return normalized;
+  return DEFAULT_APP_URL;
 }
 
 function isTrustedAppOrigin(targetUrl) {
@@ -143,6 +136,27 @@ function safeOpenExternal(targetUrl) {
   } catch {
     // ignore malformed URLs
   }
+}
+
+function clampZoomFactor(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 1.0;
+  return Math.round(Math.min(MAX_ZOOM_FACTOR, Math.max(MIN_ZOOM_FACTOR, num)) * 100) / 100;
+}
+
+function getSavedZoomFactor() {
+  const settings = readJsonFile(getUserSettingsPath(), {});
+  return clampZoomFactor(settings.zoomFactor ?? 1.0);
+}
+
+function applyZoomFactor(factor) {
+  const next = clampZoomFactor(factor);
+  const current = readJsonFile(getUserSettingsPath(), {});
+  writeJsonFile(getUserSettingsPath(), { ...current, zoomFactor: next });
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.setZoomFactor(next);
+  }
+  return next;
 }
 
 function loadWindowState() {
@@ -191,10 +205,6 @@ function loadLocalPage(fileName, query) {
 function loadTargetApp() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const appUrl = getConfiguredAppUrl();
-  if (!appUrl) {
-    loadLocalPage('setup.html');
-    return;
-  }
   mainWindow.loadURL(appUrl).catch(() => {
     loadLocalPage('offline.html', { url: appUrl });
   });
@@ -240,19 +250,34 @@ function updateTrayMenu() {
         loadTargetApp();
       },
     },
+    {
+      label: 'Phóng to (Ctrl +)',
+      click: () => {
+        const cur = mainWindow && !mainWindow.isDestroyed()
+          ? mainWindow.webContents.getZoomFactor()
+          : getSavedZoomFactor();
+        applyZoomFactor(cur + ZOOM_STEP);
+      },
+    },
+    {
+      label: 'Thu nhỏ (Ctrl -)',
+      click: () => {
+        const cur = mainWindow && !mainWindow.isDestroyed()
+          ? mainWindow.webContents.getZoomFactor()
+          : getSavedZoomFactor();
+        applyZoomFactor(cur - ZOOM_STEP);
+      },
+    },
+    {
+      label: 'Kích thước mặc định (Ctrl 0)',
+      click: () => applyZoomFactor(1.0),
+    },
     { type: 'separator' },
     {
       label: 'Khởi động cùng máy tính',
       type: 'checkbox',
       checked: getAutoStartEnabled(),
       click: (item) => setAutoStartEnabled(item.checked),
-    },
-    {
-      label: 'Đổi địa chỉ máy chủ...',
-      click: () => {
-        showAndFocusWindow();
-        loadLocalPage('setup.html');
-      },
     },
     { type: 'separator' },
     {
@@ -332,8 +357,13 @@ function setupPermissions() {
   const defaultSession = session.defaultSession;
 
   defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-    const requestUrl = details?.requestingUrl || webContents.getURL();
-    if (ALLOWED_PERMISSION_SET.has(permission) && isTrustedAppOrigin(requestUrl)) {
+    const requestUrl = details?.requestingUrl || webContents?.getURL() || '';
+    const allowed =
+      ALLOWED_PERMISSION_SET.has(permission) ||
+      permission === 'media' ||
+      permission === 'camera' ||
+      permission === 'microphone';
+    if (allowed && (isTrustedAppOrigin(requestUrl) || isTrustedAppOrigin(webContents?.getURL()))) {
       callback(true);
       return;
     }
@@ -341,14 +371,25 @@ function setupPermissions() {
   });
 
   defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+    const allowed =
+      ALLOWED_PERMISSION_SET.has(permission) ||
+      permission === 'media' ||
+      permission === 'camera' ||
+      permission === 'microphone';
     if (
-      ALLOWED_PERMISSION_SET.has(permission) &&
+      allowed &&
       (isTrustedAppOrigin(requestingOrigin) || isTrustedAppOrigin(webContents?.getURL()))
     ) {
       return true;
     }
     return false;
   });
+
+  if (typeof defaultSession.setDevicePermissionHandler === 'function') {
+    defaultSession.setDevicePermissionHandler((details) =>
+      isTrustedAppOrigin(details?.origin || '')
+    );
+  }
 }
 
 function escapeHtml(value) {
@@ -593,19 +634,34 @@ function registerCustomProtocol() {
 
 function setupIpc() {
   ipcMain.handle('chatly:get-app-url', () => getConfiguredAppUrl());
-  ipcMain.handle('chatly:save-app-url', (_event, url) => {
-    const saved = saveConfiguredAppUrl(url);
-    loadTargetApp();
-    return saved;
-  });
   ipcMain.handle('chatly:retry-connection', () => loadTargetApp());
-  ipcMain.handle('chatly:open-server-setup', () => loadLocalPage('setup.html'));
   ipcMain.handle('chatly:reload', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.reload();
     }
   });
+  ipcMain.on('chatly:focus-window', () => showAndFocusWindow());
+  ipcMain.on('chatly:flash-window', () => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) {
+      mainWindow.flashFrame(true);
+    }
+  });
   ipcMain.on('chatly:set-unread', (_event, count) => updateUnreadIndicator(count));
+  ipcMain.handle('chatly:get-zoom', () =>
+    mainWindow && !mainWindow.isDestroyed()
+      ? mainWindow.webContents.getZoomFactor()
+      : getSavedZoomFactor()
+  );
+  ipcMain.handle('chatly:set-zoom', (_event, factor) => applyZoomFactor(factor));
+  ipcMain.handle('chatly:zoom-step', (_event, delta) => {
+    const cur =
+      mainWindow && !mainWindow.isDestroyed()
+        ? mainWindow.webContents.getZoomFactor()
+        : getSavedZoomFactor();
+    const step = Number(delta) || 0;
+    return applyZoomFactor(cur + (step > 0 ? ZOOM_STEP : -ZOOM_STEP));
+  });
+  ipcMain.handle('chatly:reset-zoom', () => applyZoomFactor(1.0));
   ipcMain.handle('chatly:get-auto-start', () => getAutoStartEnabled());
   ipcMain.handle('chatly:set-auto-start', (_event, enabled) => setAutoStartEnabled(enabled));
   ipcMain.handle('chatly:start-google-auth', () => startExternalGoogleAuth());
@@ -649,7 +705,31 @@ function createMainWindow() {
   }
 
   mainWindow.once('ready-to-show', () => {
+    mainWindow.webContents.setZoomFactor(getSavedZoomFactor());
     mainWindow.show();
+  });
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    mainWindow.webContents.setZoomFactor(getSavedZoomFactor());
+  });
+
+  // Browser-like zoom shortcuts: Ctrl/Cmd + (+ / = / - / 0)
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const isMod = input.control || input.meta;
+    if (!isMod) return;
+
+    const cur = mainWindow.webContents.getZoomFactor();
+    if (input.key === '+' || input.key === '=' || input.code === 'NumpadAdd') {
+      event.preventDefault();
+      applyZoomFactor(cur + ZOOM_STEP);
+    } else if (input.key === '-' || input.key === '_' || input.code === 'NumpadSubtract') {
+      event.preventDefault();
+      applyZoomFactor(cur - ZOOM_STEP);
+    } else if (input.key === '0' || input.code === 'Numpad0') {
+      event.preventDefault();
+      applyZoomFactor(1.0);
+    }
   });
 
   // Hide to System Tray on close (Zalo PC behavior) unless explicitly quitting

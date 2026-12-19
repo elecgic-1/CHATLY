@@ -553,8 +553,8 @@ export function ChatWindow({
         </div>
       )}
 
-      {/* Chat Header */}
-      <header className="px-4 py-3 border-b border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF]/95 dark:bg-[#181816]/95 backdrop-blur-sm flex items-center justify-between gap-3 shrink-0">
+      {/* Floating Glass Header */}
+      <header className="px-4 sm:px-5 py-3 border-b border-[#E4E4E0] dark:border-[#242421] bg-[#FFFFFF]/90 dark:bg-[#141413]/90 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -567,22 +567,23 @@ export function ChatWindow({
           <Avatar
             src={isGroup ? conversation.groupAvatar : partner?.avatar}
             name={title}
-            size="md"
+            size="sm"
             isOnline={partnerOnline}
             showPresence={!isGroup}
             isGroup={isGroup}
           />
           <div className="min-w-0">
-            <h2 className="font-display text-sm sm:text-base font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
+            <h2 className="font-display text-sm sm:text-[15px] font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0] truncate">
               {title}
             </h2>
-            <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] truncate">
+            <p className="text-[11.5px] text-[#6E6E68] dark:text-[#9A9A92] truncate">
               {partnerSubtitle}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+        {/* Grouped Floating Action Toolbar */}
+        <div className="flex items-center gap-0.5 p-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] border border-[#E4E4E0] dark:border-[#242421] shrink-0">
           {!isGroup && partner && !isBlocked && (
             <>
               <button
@@ -590,19 +591,20 @@ export function ChatWindow({
                 onClick={() => onStartCall('voice')}
                 title="Voice Call"
                 aria-label="Voice Call"
-                className="p-2.5 rounded-xl text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+                className="p-2 rounded-lg text-[#141413] dark:text-[#F5F4F0] hover:bg-[#FFFFFF] dark:hover:bg-[#232320] transition-colors cursor-pointer"
               >
-                <Phone className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                <Phone className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => onStartCall('video')}
                 title="Video Call"
                 aria-label="Video Call"
-                className="p-2.5 rounded-xl text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+                className="p-2 rounded-lg text-[#141413] dark:text-[#F5F4F0] hover:bg-[#FFFFFF] dark:hover:bg-[#232320] transition-colors cursor-pointer"
               >
-                <Video className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                <Video className="w-4 h-4" />
               </button>
+              <div className="w-px h-4 bg-[#E4E4E0] dark:bg-[#282825] mx-0.5" />
             </>
           )}
           <button
@@ -610,26 +612,26 @@ export function ChatWindow({
             onClick={onToggleSearchBar}
             title="Search in Conversation"
             aria-label="Search in Conversation"
-            className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
+            className={`p-2 rounded-lg transition-colors cursor-pointer ${
               showSearchBar
-                ? `${theme.softBg} ${theme.accentText}`
-                : 'text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#E5482E] dark:text-[#F06047] shadow-xs'
+                : 'text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#FFFFFF] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
             }`}
           >
-            <Search className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+            <Search className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={onToggleDetails}
-            title="Conversation Details"
+            title="Conversation Inspector"
             aria-label="Conversation Details"
-            className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
+            className={`p-2 rounded-lg transition-colors cursor-pointer ${
               detailsOpen
-                ? `${theme.softBg} ${theme.accentText}`
-                : 'text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#E5482E] dark:text-[#F06047] shadow-xs'
+                : 'text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#FFFFFF] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
             }`}
           >
-            <Info className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+            <Info className="w-4 h-4" />
           </button>
         </div>
       </header>
@@ -722,8 +724,9 @@ export function ChatWindow({
         ref={scrollContainerRef}
         onScroll={handleScroll}
         onClick={() => setReactingMessageId(null)}
-        className="flex-1 overflow-y-auto px-4 py-5 space-y-1.5"
+        className="flex-1 overflow-y-auto px-4 sm:px-6 py-5"
       >
+        <div className="max-w-[820px] mx-auto w-full space-y-1.5">
         {hasMoreMessages && !loadingMessages && (
           <div className="flex justify-center pb-3">
             <button
@@ -843,8 +846,12 @@ export function ChatWindow({
                 }`}
               >
                 {showDateDivider && (
-                  <div className="my-4 text-center">
-                    <span className="text-[11px] font-mono text-[#9A9A92]">{dateLabel}</span>
+                  <div className="my-5 flex items-center gap-3">
+                    <span className="flex-1 h-px bg-[#E4E4E0] dark:bg-[#242421]" />
+                    <span className="text-[11px] font-mono text-[#9A9A92] shrink-0">
+                      {dateLabel}
+                    </span>
+                    <span className="flex-1 h-px bg-[#E4E4E0] dark:bg-[#242421]" />
                   </div>
                 )}
 
@@ -1318,6 +1325,7 @@ export function ChatWindow({
         )}
 
         <div ref={messagesEndRef} />
+        </div>
       </div>
 
       {/* Floating Scroll-to-latest Button */}
@@ -1329,14 +1337,15 @@ export function ChatWindow({
             messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
           }}
           aria-label="Scroll to latest messages"
-          className="absolute bottom-24 right-6 z-30 p-2.5 rounded-full border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] shadow-lg hover:scale-105 transition-transform cursor-pointer"
+          className="absolute bottom-28 right-6 z-30 p-2.5 rounded-full border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] shadow-lg hover:scale-105 transition-transform cursor-pointer"
         >
           <ArrowDown className="w-4 h-4" />
         </button>
       )}
 
-      {/* Composer */}
-      <div className="p-3 sm:p-4 border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF]/95 dark:bg-[#181816]/95 backdrop-blur-sm shrink-0">
+      {/* Detached Floating Composer Dock */}
+      <div className="px-3 pb-3 pt-1 sm:px-5 sm:pb-4 shrink-0">
+        <div className="max-w-[820px] mx-auto rounded-2xl border border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] p-2.5 sm:p-3 shadow-[0_8px_24px_rgba(20,20,19,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)]">
         {isBlocked ? (
           <div className="flex items-center justify-between gap-4 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] px-4 py-3 text-xs text-[#6E6E68] dark:text-[#D5D4CE]">
             <span>You have blocked this user. Unblock them to resume messaging.</span>
@@ -1548,6 +1557,7 @@ export function ChatWindow({
             </div>
           </div>
         )}
+        </div>
       </div>
     </section>
   );

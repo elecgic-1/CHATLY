@@ -12,6 +12,10 @@ import {
   Sun,
   Moon,
   LogOut,
+  Search,
+  Sparkles,
+  ArrowUpRight,
+  Plus,
 } from 'lucide-react';
 import { db } from '../../services/firebase/config';
 import { useAuth } from '../../contexts/AuthContext';
@@ -45,13 +49,14 @@ import {
 import {
   DEFAULT_USER_SETTINGS,
   getUserPublicProfile,
+  isStatusNoteActive,
   unblockUser,
   updateStatusNote,
   updateUserSettings,
 } from '../../services/users/userService';
 import { triggerDesktopAlert } from '../../services/notifications/notificationService';
 import { logoutCurrentUser } from '../../services/auth/authService';
-import { playChimeSound } from '../../utils/validation';
+import { formatConversationTime, playChimeSound } from '../../utils/validation';
 import type {
   ChatMessage,
   Conversation,
@@ -88,7 +93,7 @@ export default function MainChatPage() {
   const [typingUsers, setTypingUsers] = useState<TypingState[]>([]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [showSearchInChat, setShowSearchInChat] = useState(false);
   const [showNewMessageModal, setShowNewMessageModal] = useState(false);
   const [newMessageInitialQuery, setNewMessageInitialQuery] = useState('');
@@ -110,11 +115,16 @@ export default function MainChatPage() {
     [conversations, routeConvId]
   );
 
-  // Close lightbox with Escape
+  // Cmd/Ctrl+K opens quick people search modal
   useEffect(() => {
-    if (!lightboxMedia) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxMedia(null);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setNewMessageInitialQuery('');
+        setShowNewMessageModal(true);
+      } else if (e.key === 'Escape' && lightboxMedia) {
+        setLightboxMedia(null);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -138,7 +148,7 @@ export default function MainChatPage() {
             playChimeSound('message');
           }
           if (privateInfo?.settings?.messageNotifications !== false && !isMuted) {
-            triggerDesktopAlert('New CHATLY message', c.lastMessageText || 'You received a message');
+            triggerDesktopAlert('New Chatly message', c.lastMessageText || 'You received a message');
           }
         }
         prevLastMsgIdsRef.current[c.id] = key;
@@ -146,7 +156,7 @@ export default function MainChatPage() {
     });
   }, [profile?.uid, privateInfo?.settings?.messageNotifications, soundEnabled, mutedMap]);
 
-  // Fetch participant profiles for conversations and keep active participants fresh
+  // Fetch participant profiles for conversations
   useEffect(() => {
     if (!profile) return;
     const neededUids = new Set<string>();
@@ -190,17 +200,23 @@ export default function MainChatPage() {
   }, [conversations.map((c) => c.id).join(','), profile?.uid]);
 
   // Sync unread count to browser tab title & Electron desktop tray/taskbar
+  const totalUnreadMessages = useMemo(
+    () => Object.values(unreadMap).reduce((sum, n) => sum + (n > 0 ? n : 0), 0),
+    [unreadMap]
+  );
+
   useEffect(() => {
-    const totalUnread =
-      Object.values(unreadMap).reduce((sum, n) => sum + (n > 0 ? n : 0), 0);
-    document.title = totalUnread > 0 ? `(${totalUnread}) Chatly` : 'Chatly — Connect. Chat. Together.';
+    document.title =
+      totalUnreadMessages > 0
+        ? `(${totalUnreadMessages}) Chatly`
+        : 'Chatly — Connect. Chat. Together.';
     const desktop = (window as { chatlyDesktop?: { setUnreadCount?: (count: number) => void } })
       .chatlyDesktop;
-    desktop?.setUnreadCount?.(totalUnread);
+    desktop?.setUnreadCount?.(totalUnreadMessages);
     return () => {
       document.title = 'Chatly — Connect. Chat. Together.';
     };
-  }, [unreadMap]);
+  }, [totalUnreadMessages]);
 
   // Subscribe to partner live profile for presence & status note updates
   const partnerUid = useMemo(() => {
@@ -275,6 +291,14 @@ export default function MainChatPage() {
 
   const partner = partnerUid ? profilesMap[partnerUid] || null : null;
   const isBlocked = Boolean(partner && blockedUsers.some((b) => b.targetUid === partner.uid));
+  const myActiveNote = isStatusNoteActive(profile);
+  const firstName = (profile.displayName || 'there').split(' ')[0];
+
+  const activeContactsCount = Object.values(profilesMap).filter(
+    (u) => u.uid !== profile.uid && u.privacyOnlineStatus !== 'nobody' && u.isOnline
+  ).length;
+  const groupCount = conversations.filter((c) => c.type === 'group').length;
+  const recentConversations = conversations.slice(0, 3);
 
   const handleLoadOlder = async () => {
     if (!routeConvId || !oldestSnap || loadingOlder) return;
@@ -318,92 +342,130 @@ export default function MainChatPage() {
     });
   };
 
+  const toggleTheme = () => {
+    const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    updateUserSettings(profile.uid, {
+      ...(privateInfo?.settings || DEFAULT_USER_SETTINGS),
+      theme: nextTheme,
+    })
+      .then(() => refreshPrivateInfo())
+      .catch(() => {});
+  };
+
+  const getConvPreviewMeta = (conv: Conversation) => {
+    if (conv.type === 'group') {
+      return {
+        title: conv.groupName || 'Group Chat',
+        avatar: conv.groupAvatar,
+        isGroup: true,
+        isOnline: false,
+      };
+    }
+    const uid = conv.participants.find((id) => id !== profile.uid);
+    const p = uid ? profilesMap[uid] : undefined;
+    return {
+      title: (uid && conv.nicknames?.[uid]) || p?.displayName || 'Chatly User',
+      avatar: p?.avatar,
+      isGroup: false,
+      isOnline: Boolean(p && p.privacyOnlineStatus !== 'nobody' && p.isOnline),
+    };
+  };
+
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-[#F7F7F5] dark:bg-[#111110]">
-      {/* Column 0: Slim Desktop Workspace Navigation Dock */}
-      <nav
-        aria-label="Workspace navigation"
-        className="hidden lg:flex flex-col items-center justify-between w-[64px] shrink-0 border-r border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] py-4"
-      >
-        <div className="flex flex-col items-center gap-2.5">
-          <Link to="/chat" title="Chatly Home" className="mb-2">
-            <ChatlyLogo size="sm" showText={false} />
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#ECECE8] dark:bg-[#090908] lg:p-2 lg:gap-2">
+      {/* Desktop Top Floating Command Bar */}
+      <header className="hidden lg:flex items-center justify-between gap-4 h-[52px] px-3 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] shadow-[0_1px_2px_rgba(20,20,19,0.03)] shrink-0">
+        {/* Left: Brand + Primary Workspace Switcher */}
+        <div className="flex items-center gap-4 min-w-0">
+          <Link to="/chat" className="pl-1 shrink-0" title="Chatly Home">
+            <ChatlyLogo size="sm" />
           </Link>
 
-          <Link
-            to="/chat"
-            title="Chats"
-            aria-label="Chats"
-            className="p-2.5 rounded-xl bg-[#E5482E]/12 text-[#E5482E] dark:text-[#F06047] transition-colors"
-          >
-            <MessageSquare className="w-5 h-5" />
-          </Link>
+          <div className="h-5 w-px bg-[#E4E4E0] dark:bg-[#282825]" />
 
-          <button
-            type="button"
-            onClick={() => {
-              setNewMessageInitialQuery('');
-              setShowNewMessageModal(true);
-            }}
-            title="Find People"
-            aria-label="Find People"
-            className="p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#1E1E1B] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
-          >
-            <UserSearch className="w-5 h-5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowCreateGroupModal(true)}
-            title="Create Group"
-            aria-label="Create Group"
-            className="p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#1E1E1B] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
-          >
-            <Users className="w-5 h-5" />
-          </button>
-
-          <Link
-            to="/notifications"
-            title="Notifications"
-            aria-label="Notifications"
-            className="relative p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#1E1E1B] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors"
-          >
-            <Bell className="w-5 h-5" />
-            {unreadNotificationsCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-[#E5482E] dark:bg-[#F06047] text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums">
-                {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
-              </span>
-            )}
-          </Link>
+          <nav className="flex items-center gap-1" aria-label="Primary workspace navigation">
+            <Link
+              to="/chat"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-[#E5482E] dark:text-[#F06047]" />
+              Inbox
+              {totalUnreadMessages > 0 && (
+                <span className="ml-0.5 font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-[#E5482E] text-white tabular-nums">
+                  {totalUnreadMessages > 99 ? '99+' : totalUnreadMessages}
+                </span>
+              )}
+            </Link>
+            <Link
+              to="/groups"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#F7F7F5] dark:hover:bg-[#1E1E1B] text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <Users className="w-3.5 h-3.5" />
+              Groups
+            </Link>
+            <Link
+              to="/notifications"
+              className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#F7F7F5] dark:hover:bg-[#1E1E1B] text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              Alerts
+              {unreadNotificationsCount > 0 && (
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E5482E] dark:bg-[#F06047]" />
+              )}
+            </Link>
+          </nav>
         </div>
 
-        <div className="flex flex-col items-center gap-2">
+        {/* Center: Command Search Trigger */}
+        <button
+          type="button"
+          onClick={() => {
+            setNewMessageInitialQuery('');
+            setShowNewMessageModal(true);
+          }}
+          className="flex items-center justify-between gap-4 w-full max-w-[340px] px-3.5 py-1.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] text-[#6E6E68] dark:text-[#9A9A92] hover:border-[#C8C8C0] dark:hover:border-[#3A3A35] transition-colors cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-2 text-xs truncate">
+            <Search className="w-3.5 h-3.5 shrink-0" />
+            Find people or start a chat...
+          </span>
+          <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded-md border border-[#E4E4E0] dark:border-[#2C2C28] bg-white dark:bg-[#181816] text-[#9A9A92] shrink-0">
+            ⌘K
+          </kbd>
+        </button>
+
+        {/* Right: Quick Status Note, Theme, Settings, Profile */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
-              setTheme(nextTheme);
-              updateUserSettings(profile.uid, {
-                ...(privateInfo?.settings || DEFAULT_USER_SETTINGS),
-                theme: nextTheme,
-              })
-                .then(() => refreshPrivateInfo())
-                .catch(() => {});
-            }}
+            onClick={() => setShowStatusNoteModal(true)}
+            title="Update your 24h note"
+            className="hidden xl:inline-flex items-center gap-1.5 max-w-[160px] px-2.5 py-1.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:border-[#E5482E]/50 text-xs transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#E5482E] dark:text-[#F06047] shrink-0" />
+            <span className="truncate text-[#141413] dark:text-[#E5E4DE]">
+              {myActiveNote ? profile.statusNote : 'Set status'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
             title={resolvedTheme === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode'}
             aria-label="Toggle theme"
-            className="p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#1E1E1B] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
+            className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
           >
-            {resolvedTheme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+            {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
 
           <Link
             to="/settings"
             title="Settings"
             aria-label="Settings"
-            className="p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#1E1E1B] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors"
+            className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors"
           >
-            <Settings className="w-5 h-5" />
+            <Settings className="w-4 h-4" />
           </Link>
 
           <button
@@ -414,181 +476,330 @@ export default function MainChatPage() {
             }}
             title="Log out"
             aria-label="Log out"
-            className="p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 transition-colors cursor-pointer"
+            className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 transition-colors cursor-pointer"
           >
-            <LogOut className="w-5 h-5" />
+            <LogOut className="w-4 h-4" />
           </button>
 
-          <Link to="/profile" title={profile.displayName} className="mt-1.5">
+          <div className="h-5 w-px bg-[#E4E4E0] dark:bg-[#282825] mx-0.5" />
+
+          <Link
+            to="/profile"
+            title={profile.displayName}
+            className="inline-flex items-center gap-2 pl-1 pr-2 py-1 rounded-xl hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors"
+          >
             <Avatar
               src={profile.avatar}
               name={profile.displayName}
-              size="sm"
+              size="xs"
               isOnline={profile.isOnline}
               showPresence
             />
+            <span className="hidden xl:inline text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] max-w-[96px] truncate">
+              {firstName}
+            </span>
           </Link>
         </div>
-      </nav>
+      </header>
 
-      {/* Column 1: Sidebar + Mobile Bottom Nav */}
-      <div
-        className={`${
-          routeConvId ? 'hidden lg:flex' : 'flex flex-col w-full lg:w-auto'
-        } h-full shrink-0`}
-      >
-        <div className="flex-1 min-h-0 flex">
-          <ChatSidebar
-            currentUser={profile}
-            conversations={conversations}
-            profilesMap={profilesMap}
-            unreadMap={unreadMap}
-            activeConversationId={routeConvId || null}
-            collapsed={sidebarCollapsed}
-            onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-            onSelectConversation={(id) => navigate(`/chat/${id}`)}
-            onOpenNewMessage={(initialQuery) => {
-              setNewMessageInitialQuery(initialQuery || '');
-              setShowNewMessageModal(true);
-            }}
-            onOpenCreateGroup={() => setShowCreateGroupModal(true)}
-            onOpenStatusNote={() => setShowStatusNoteModal(true)}
-            onStartDirectWithUser={handleStartDirectChat}
-          />
-        </div>
+      {/* Main Floating Island Stage */}
+      <div className="flex-1 min-h-0 flex lg:gap-2 overflow-hidden">
+        {/* Left Floating Card: Inbox Sidebar + Mobile Bottom Nav */}
+        <div
+          className={`${
+            routeConvId ? 'hidden lg:flex' : 'flex flex-col w-full lg:w-auto'
+          } h-full shrink-0`}
+        >
+          <div className="flex-1 min-h-0 flex">
+            <ChatSidebar
+              currentUser={profile}
+              conversations={conversations}
+              profilesMap={profilesMap}
+              unreadMap={unreadMap}
+              activeConversationId={routeConvId || null}
+              collapsed={sidebarCollapsed}
+              onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+              onSelectConversation={(id) => navigate(`/chat/${id}`)}
+              onOpenNewMessage={(initialQuery) => {
+                setNewMessageInitialQuery(initialQuery || '');
+                setShowNewMessageModal(true);
+              }}
+              onOpenCreateGroup={() => setShowCreateGroupModal(true)}
+              onOpenStatusNote={() => setShowStatusNoteModal(true)}
+              onStartDirectWithUser={handleStartDirectChat}
+            />
+          </div>
 
-        {/* Mobile bottom nav bar when viewing conversation list */}
-        <div className="lg:hidden border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] px-4 py-2 flex items-center justify-around shrink-0">
-          <Link to="/chat" className="flex flex-col items-center gap-0.5 text-[#E5482E] dark:text-[#F06047] text-[11px] font-medium">
-            <MessageSquare className="w-5 h-5" />
-            <span>Chats</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => {
-              setNewMessageInitialQuery('');
-              setShowNewMessageModal(true);
-            }}
-            className="flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium"
+          {/* Mobile bottom navigation */}
+          <nav
+            aria-label="Mobile navigation"
+            className="lg:hidden border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#141413] px-4 py-2 flex items-center justify-around shrink-0"
           >
-            <UserSearch className="w-5 h-5" />
-            <span>People</span>
-          </button>
-          <Link to="/notifications" className="relative flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium">
-            <Bell className="w-5 h-5" />
-            <span>Alerts</span>
-            {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-0.5 right-0 w-2 h-2 rounded-full bg-[#E5482E] dark:bg-[#F06047]" />
-            )}
-          </Link>
-          <Link to="/settings" className="flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium">
-            <Settings className="w-5 h-5" />
-            <span>Settings</span>
-          </Link>
+            <Link
+              to="/chat"
+              className="flex flex-col items-center gap-0.5 text-[#E5482E] dark:text-[#F06047] text-[11px] font-medium"
+            >
+              <MessageSquare className="w-5 h-5" />
+              <span>Inbox</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setNewMessageInitialQuery('');
+                setShowNewMessageModal(true);
+              }}
+              className="flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium"
+            >
+              <UserSearch className="w-5 h-5" />
+              <span>People</span>
+            </button>
+            <Link
+              to="/notifications"
+              className="relative flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium"
+            >
+              <Bell className="w-5 h-5" />
+              <span>Alerts</span>
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute -top-0.5 right-0 w-2 h-2 rounded-full bg-[#E5482E] dark:bg-[#F06047]" />
+              )}
+            </Link>
+            <Link
+              to="/settings"
+              className="flex flex-col items-center gap-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[11px] font-medium"
+            >
+              <Settings className="w-5 h-5" />
+              <span>Settings</span>
+            </Link>
+          </nav>
         </div>
-      </div>
 
-      {/* Column 2: Chat Window or Empty State */}
-      <main
-        className={`${
-          routeConvId ? 'flex' : 'hidden lg:flex'
-        } flex-1 min-w-0 h-full`}
-      >
-        {activeConversation ? (
-          <ChatWindow
-            conversation={activeConversation}
-            currentUser={profile}
-            partner={partner}
-            profilesMap={profilesMap}
-            messages={messages}
-            loadingMessages={loadingMessages}
-            hasMoreMessages={hasMoreMessages}
-            loadingOlder={loadingOlder}
-            typingUsers={typingUsers}
-            isBlocked={isBlocked}
-            showSearchBar={showSearchInChat}
-            detailsOpen={detailsOpen}
-            onBackMobile={() => navigate('/chat')}
-            onToggleDetails={() => setDetailsOpen((o) => !o)}
-            onToggleSearchBar={() => setShowSearchInChat((s) => !s)}
-            onLoadOlder={handleLoadOlder}
-            onStartCall={(callType) => {
-              if (!partner) return;
-              startCall({
-                conversationId: activeConversation.id,
-                calleeId: partner.uid,
-                calleeName: partner.displayName,
-                calleeAvatar: partner.avatar,
-                participantIds: activeConversation.participants,
-                callType,
-              });
-            }}
-            onOpenPollModal={() => setShowCreatePollModal(true)}
-            onForwardMessage={(msg) => setForwardingMessage(msg)}
-            onOpenLightbox={(url, title, kind) => setLightboxMedia({ url, title, kind })}
-            onUnblockPartner={() => {
-              if (partner) unblockUser(profile.uid, partner.uid);
-            }}
-          />
-        ) : (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center chat-canvas-bg">
-            <div className="w-14 h-14 rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] text-[#E5482E] dark:text-[#F06047] flex items-center justify-center mb-5">
-              <MessageSquare className="w-7 h-7" />
+        {/* Center Floating Card: Conversation Stage or Bento Welcome Dashboard */}
+        <main
+          className={`${
+            routeConvId ? 'flex' : 'hidden lg:flex'
+          } flex-1 min-w-0 h-full overflow-hidden lg:rounded-2xl lg:border lg:border-[#DFDFDA] dark:lg:border-[#242421] bg-[#F7F7F5] dark:bg-[#111110] lg:shadow-[0_1px_2px_rgba(20,20,19,0.03)]`}
+        >
+          {activeConversation ? (
+            <ChatWindow
+              conversation={activeConversation}
+              currentUser={profile}
+              partner={partner}
+              profilesMap={profilesMap}
+              messages={messages}
+              loadingMessages={loadingMessages}
+              hasMoreMessages={hasMoreMessages}
+              loadingOlder={loadingOlder}
+              typingUsers={typingUsers}
+              isBlocked={isBlocked}
+              showSearchBar={showSearchInChat}
+              detailsOpen={detailsOpen}
+              onBackMobile={() => navigate('/chat')}
+              onToggleDetails={() => setDetailsOpen((o) => !o)}
+              onToggleSearchBar={() => setShowSearchInChat((s) => !s)}
+              onLoadOlder={handleLoadOlder}
+              onStartCall={(callType) => {
+                if (!partner) return;
+                startCall({
+                  conversationId: activeConversation.id,
+                  calleeId: partner.uid,
+                  calleeName: partner.displayName,
+                  calleeAvatar: partner.avatar,
+                  participantIds: activeConversation.participants,
+                  callType,
+                });
+              }}
+              onOpenPollModal={() => setShowCreatePollModal(true)}
+              onForwardMessage={(msg) => setForwardingMessage(msg)}
+              onOpenLightbox={(url, title, kind) => setLightboxMedia({ url, title, kind })}
+              onUnblockPartner={() => {
+                if (partner) unblockUser(profile.uid, partner.uid);
+              }}
+            />
+          ) : (
+            <div className="flex-1 overflow-y-auto chat-canvas-bg p-8 xl:p-12 flex items-center justify-center">
+              <div className="w-full max-w-2xl space-y-8 animate-chatly-in">
+                {/* Editorial Greeting + Live Workspace Snapshot */}
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-6 border-b border-[#E4E4E0] dark:border-[#242421]">
+                  <div>
+                    <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#E5482E] dark:text-[#F06047] mb-2">
+                      Workspace ready
+                    </p>
+                    <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
+                      Hey, {firstName}.
+                    </h2>
+                    <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] mt-1.5">
+                      Pick a conversation or start something new.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-6 shrink-0">
+                    <div>
+                      <p className="font-display text-2xl font-semibold text-[#141413] dark:text-[#F5F4F0] tabular-nums">
+                        {totalUnreadMessages}
+                      </p>
+                      <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">Unread</p>
+                    </div>
+                    <div>
+                      <p className="font-display text-2xl font-semibold text-[#141413] dark:text-[#F5F4F0] tabular-nums">
+                        {activeContactsCount}
+                      </p>
+                      <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">Online</p>
+                    </div>
+                    <div>
+                      <p className="font-display text-2xl font-semibold text-[#141413] dark:text-[#F5F4F0] tabular-nums">
+                        {groupCount}
+                      </p>
+                      <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">Groups</p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3 Bento Launch Tiles */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewMessageInitialQuery('');
+                      setShowNewMessageModal(true);
+                    }}
+                    className="group text-left rounded-2xl p-5 bg-[#E5482E] hover:bg-[#CF3A22] text-white transition-colors cursor-pointer flex flex-col justify-between min-h-[132px]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
+                        <Plus className="w-4 h-4" />
+                      </span>
+                      <ArrowUpRight className="w-4 h-4 opacity-70 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                    </div>
+                    <div className="mt-4">
+                      <p className="font-display text-sm font-semibold">New message</p>
+                      <p className="text-xs text-white/80 mt-0.5">Find by @username</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateGroupModal(true)}
+                    className="group text-left rounded-2xl p-5 border border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] hover:border-[#C8C8C0] dark:hover:border-[#3A3A35] transition-colors cursor-pointer flex flex-col justify-between min-h-[132px]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="w-9 h-9 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] flex items-center justify-center">
+                        <Users className="w-4 h-4" />
+                      </span>
+                      <ArrowUpRight className="w-4 h-4 text-[#9A9A92] group-hover:text-[#141413] dark:group-hover:text-[#F5F4F0] transition-colors" />
+                    </div>
+                    <div className="mt-4">
+                      <p className="font-display text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                        Create group
+                      </p>
+                      <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5">
+                        Rooms, polls &amp; media
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowStatusNoteModal(true)}
+                    className="group text-left rounded-2xl p-5 border border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] hover:border-[#C8C8C0] dark:hover:border-[#3A3A35] transition-colors cursor-pointer flex flex-col justify-between min-h-[132px]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="w-9 h-9 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] text-[#E5482E] dark:text-[#F06047] flex items-center justify-center">
+                        <Sparkles className="w-4 h-4" />
+                      </span>
+                      <ArrowUpRight className="w-4 h-4 text-[#9A9A92] group-hover:text-[#141413] dark:group-hover:text-[#F5F4F0] transition-colors" />
+                    </div>
+                    <div className="mt-4">
+                      <p className="font-display text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                        24h status note
+                      </p>
+                      <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5 truncate">
+                        {myActiveNote ? profile.statusNote : 'Share what you are up to'}
+                      </p>
+                    </div>
+                  </button>
+                </div>
+
+                {/* Quick Resume Recent Threads */}
+                {recentConversations.length > 0 && (
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+                      Jump back in
+                    </p>
+                    <div className="grid grid-cols-1 gap-2">
+                      {recentConversations.map((conv) => {
+                        const meta = getConvPreviewMeta(conv);
+                        const unread = unreadMap[conv.id] || 0;
+                        return (
+                          <button
+                            key={conv.id}
+                            type="button"
+                            onClick={() => navigate(`/chat/${conv.id}`)}
+                            className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-[#E4E4E0] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#181816] hover:border-[#C8C8C0] dark:hover:border-[#3A3A35] transition-colors text-left cursor-pointer"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <Avatar
+                                src={meta.avatar}
+                                name={meta.title}
+                                size="sm"
+                                isGroup={meta.isGroup}
+                                isOnline={meta.isOnline}
+                                showPresence={!meta.isGroup}
+                              />
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
+                                  {meta.title}
+                                </p>
+                                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] truncate">
+                                  {conv.lastMessageText || 'Open conversation'}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {unread > 0 && (
+                                <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#E5482E] text-white font-mono text-[10px] font-semibold flex items-center justify-center tabular-nums">
+                                  {unread}
+                                </span>
+                              )}
+                              <span className="font-mono text-[11px] text-[#9A9A92] tabular-nums">
+                                {formatConversationTime(conv.lastMessageAt || conv.updatedAt)}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0] mb-2">
-              Select a conversation
-            </h2>
-            <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92] max-w-sm mb-6 leading-relaxed">
-              Pick a thread from the sidebar, post a 24-hour note, find people by username, or start a group room.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setNewMessageInitialQuery('');
-                  setShowNewMessageModal(true);
-                }}
-                className="px-5 py-2.5 rounded-xl bg-[#E5482E] dark:bg-[#F06047] hover:opacity-90 text-white text-sm font-medium transition-opacity cursor-pointer whitespace-nowrap"
-              >
-                New Message
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowCreateGroupModal(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Users className="w-4 h-4" />
-                Create Group
-              </button>
-            </div>
+          )}
+        </main>
+
+        {/* Right Floating Card: Conversation Inspector (Desktop) */}
+        {activeConversation && detailsOpen && (
+          <div className="hidden xl:flex h-full shrink-0 overflow-hidden rounded-2xl border border-[#DFDFDA] dark:border-[#242421] shadow-[0_1px_2px_rgba(20,20,19,0.03)] animate-chatly-in">
+            <ChatDetailsPanel
+              conversation={activeConversation}
+              currentUser={profile}
+              partner={partner}
+              profilesMap={profilesMap}
+              members={activeMembers}
+              messages={messages}
+              isBlocked={isBlocked}
+              onToggleSearchInChat={() => setShowSearchInChat(true)}
+              onOpenLightbox={(url, title, kind) => setLightboxMedia({ url, title, kind })}
+              onDeleted={() => navigate('/chat')}
+              onClose={() => setDetailsOpen(false)}
+            />
           </div>
         )}
-      </main>
-
-      {/* Column 3: Chat Studio Details */}
-      {activeConversation && detailsOpen && (
-        <div className="hidden xl:flex h-full shrink-0">
-          <ChatDetailsPanel
-            conversation={activeConversation}
-            currentUser={profile}
-            partner={partner}
-            profilesMap={profilesMap}
-            members={activeMembers}
-            messages={messages}
-            isBlocked={isBlocked}
-            onToggleSearchInChat={() => setShowSearchInChat(true)}
-            onOpenLightbox={(url, title, kind) => setLightboxMedia({ url, title, kind })}
-            onDeleted={() => navigate('/chat')}
-            onClose={() => setDetailsOpen(false)}
-          />
-        </div>
-      )}
+      </div>
 
       {/* Mobile/Tablet overlay for Details Panel */}
       {activeConversation && detailsOpen && (
         <div
           onClick={() => setDetailsOpen(false)}
-          className="xl:hidden fixed inset-0 z-40 flex justify-end bg-slate-950/50 backdrop-blur-xs"
+          className="xl:hidden fixed inset-0 z-40 flex justify-end bg-[#0C0C0B]/55 backdrop-blur-xs"
         >
           <div className="w-full max-w-xs h-full" onClick={(e) => e.stopPropagation()}>
             <ChatDetailsPanel
@@ -724,7 +935,6 @@ export default function MainChatPage() {
           </div>
         </div>
       )}
-
     </div>
   );
 }

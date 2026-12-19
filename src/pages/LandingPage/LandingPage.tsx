@@ -1,46 +1,85 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { ArrowRight, Play, Check, Sun, Moon, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  Mic,
+  Moon,
+  Pause,
+  Phone,
+  Play,
+  Search,
+  Send,
+  Sparkles,
+  Sun,
+  Users,
+  Video,
+  X,
+} from 'lucide-react';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { useTheme } from '../../contexts/ThemeContext';
 import { CHAT_THEMES, getChatTheme } from '../../utils/validation';
 import type { ChatThemeId } from '../../types/chatly';
 
 type InfoModalType = 'about' | 'privacy' | 'terms' | 'contact' | null;
+type MockThreadId = 'design' | 'minh' | 'trip';
 
-const HERO_WAVE_BARS = [24, 48, 72, 42, 86, 62, 34, 78, 92, 54, 40, 68, 80, 44, 30, 56, 70, 36];
+const HERO_WAVE_BARS = [24, 52, 78, 44, 90, 62, 34, 82, 96, 58, 42, 72, 84, 48, 30, 60, 74, 38];
 
-const CAPABILITIES = [
+const MOCK_THREADS: Record<
+  MockThreadId,
   {
-    index: '01',
-    title: 'Real-time conversations',
-    body: 'Direct threads and organized group rooms with instant read avatars, replies, edits, pinning, and inline search.',
-    span: 'lg:col-span-7',
-    tone: 'surface',
+    name: string;
+    initials: string;
+    color: string;
+    status: string;
+    preview: string;
+    time: string;
+    unread?: number;
+    incoming: string;
+    incomingMeta: string;
+    pollQuestion?: string;
+    pollOptions?: { id: string; label: string; baseVotes: number }[];
+  }
+> = {
+  design: {
+    name: 'Design & Launch',
+    initials: 'DL',
+    color: 'bg-[#141413] text-white dark:bg-[#E5482E]',
+    status: '4 members · active now',
+    preview: 'Dropped the new desktop icon!',
+    time: '14:13',
+    unread: 2,
+    incoming: 'Dropped the updated floating workspace and a quick voice summary below. Ready to ship?',
+    incomingMeta: 'Minh Lam · 14:12',
+    pollQuestion: 'Default desktop theme?',
+    pollOptions: [
+      { id: 'paper', label: 'Warm Paper Light', baseVotes: 5 },
+      { id: 'obsidian', label: 'Obsidian Dark', baseVotes: 7 },
+    ],
   },
-  {
-    index: '02',
-    title: 'Voice notes & live polls',
-    body: 'Record waveform voice messages with playback speed controls and decide together with live multi-option polls.',
-    span: 'lg:col-span-5',
-    tone: 'sunken',
+  minh: {
+    name: 'Minh Lam',
+    initials: 'ML',
+    color: 'bg-[#335C67] text-white',
+    status: 'Active now · @minhlam',
+    preview: 'Call at 4pm works for me',
+    time: '13:48',
+    incoming: 'Audio quality on WebRTC is crystal clear today. Want to test screen share at 4pm?',
+    incomingMeta: 'Minh Lam · 13:48',
   },
-  {
-    index: '03',
-    title: 'HD voice & video calls',
-    body: 'Peer-to-peer WebRTC calling that rings across every screen with automatic mic/camera fallback and in-thread call logs.',
-    span: 'lg:col-span-5',
-    tone: 'sunken',
+  trip: {
+    name: 'Da Lat Trip',
+    initials: 'DT',
+    color: 'bg-[#7C5A3D] text-white',
+    status: '6 members · 2 online',
+    preview: 'Pinned the cabin address',
+    time: '11:05',
+    incoming: 'Pinned the homestay location in the thread header so nobody loses it.',
+    incomingMeta: 'An Nguyen · 11:04',
   },
-  {
-    index: '04',
-    title: 'Personal identity & control',
-    body: 'Unique @username discovery, 24-hour status notes, custom per-chat palettes, avatar cropping, and multi-device session revocation.',
-    span: 'lg:col-span-7',
-    tone: 'surface',
-  },
-];
+};
 
 export default function LandingPage() {
   const { resolvedTheme, setTheme } = useTheme();
@@ -48,9 +87,12 @@ export default function LandingPage() {
   const [syncImgFailed, setSyncImgFailed] = useState(false);
   const [infoModal, setInfoModal] = useState<InfoModalType>(null);
   const [previewThemeId, setPreviewThemeId] = useState<ChatThemeId>('signal');
-  const [likedPreview, setLikedPreview] = useState(true);
+  const [activeThreadId, setActiveThreadId] = useState<MockThreadId>('design');
+  const [playingVoice, setPlayingVoice] = useState(false);
+  const [selectedVote, setSelectedVote] = useState<string>('obsidian');
 
   const activePreviewTheme = getChatTheme(previewThemeId);
+  const activeThread = MOCK_THREADS[activeThreadId];
 
   useEffect(() => {
     if (!infoModal) return;
@@ -62,382 +104,471 @@ export default function LandingPage() {
   }, [infoModal]);
 
   return (
-    <div className="min-h-screen bg-[#F7F7F5] dark:bg-[#111110] text-[#141413] dark:text-[#F5F4F0]">
-      {/* Strict 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5]/92 dark:bg-[#111110]/92 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
-          <Link to="/" className="whitespace-nowrap shrink-0">
-            <ChatlyLogo size="md" />
+    <div className="min-h-screen bg-[#ECECE8] dark:bg-[#090908] text-[#141413] dark:text-[#F5F4F0]">
+      {/* Floating Centered Glass Top Nav */}
+      <div className="sticky top-0 z-30 px-4 pt-3 pb-2 pointer-events-none">
+        <header className="pointer-events-auto max-w-5xl mx-auto h-14 px-4 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF]/88 dark:bg-[#141413]/88 backdrop-blur-md shadow-[0_6px_24px_rgba(20,20,19,0.05)] dark:shadow-[0_8px_28px_rgba(0,0,0,0.45)] flex items-center justify-between gap-4">
+          <Link to="/" className="whitespace-nowrap shrink-0 pl-1">
+            <ChatlyLogo size="sm" />
           </Link>
 
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-[#575652] dark:text-[#B4B3AC]">
-            <a href="#features" className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap shrink-0">
-              Capabilities
+          <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+            <a href="#showcase" className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap">
+              Workspace
             </a>
-            <a href="#preview" className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap shrink-0">
-              Experience
+            <a href="#features" className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap">
+              Features
             </a>
-            <a href="#privacy" className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap shrink-0">
+            <a href="#privacy" className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap">
               Privacy
             </a>
-            <Link to="/login" className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors whitespace-nowrap shrink-0">
-              Sign In
-            </Link>
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+              aria-label="Toggle color theme"
+              className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
+            >
+              {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <Link
+              to="/login"
+              className="hidden sm:inline-flex px-3 py-1.5 rounded-xl text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors whitespace-nowrap"
+            >
+              Sign in
+            </Link>
             <Link
               to="/register"
-              className="px-4 py-2 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#E5482E] dark:hover:bg-[#F06047] text-white dark:text-[#141413] dark:hover:text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="px-3.5 py-2 rounded-xl bg-[#E5482E] hover:bg-[#CF3920] text-white text-xs font-semibold transition-colors whitespace-nowrap"
             >
-              Get Started
+              Get started
             </Link>
           </div>
-        </div>
-      </header>
+        </header>
+      </div>
 
       <main>
-        {/* Hero Split Section */}
-        <section className="max-w-7xl mx-auto px-6 pt-12 pb-16 lg:pt-20 lg:pb-24">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-stretch">
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.35 }}
-              className="lg:col-span-5 flex flex-col justify-between"
+        {/* Centered Flagship Hero */}
+        <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-10 sm:pt-16 text-center">
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35 }}
+            className="max-w-3xl mx-auto"
+          >
+            <h1
+              className="font-display font-bold tracking-[-0.035em] text-[#141413] dark:text-[#F5F4F0] leading-[1.03] mb-5"
+              style={{ fontSize: 'clamp(2.6rem, 5.8vw, 4.75rem)', textWrap: 'balance' }}
             >
-              <div>
-                <p className="text-xs font-medium uppercase tracking-[0.14em] text-[#E5482E] dark:text-[#F06047] mb-5">
-                  Personal &amp; group messaging
-                </p>
+              Messaging designed like a modern workspace.
+            </h1>
+            <p className="text-base sm:text-lg text-[#575652] dark:text-[#B4B3AC] max-w-xl mx-auto leading-relaxed mb-8">
+              Floating conversations, waveform voice notes, live polls, permanent cloud files, and
+              peer-to-peer HD calls — in your browser and on your desktop.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Link
+                to="/register"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#E5482E] dark:hover:bg-[#F06047] text-white dark:text-[#141413] dark:hover:text-white text-sm font-semibold transition-colors whitespace-nowrap"
+              >
+                Create free account
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                to="/login"
+                className="inline-flex items-center justify-center px-6 py-3 rounded-2xl border border-[#D8D8D2] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#141413] hover:bg-[#F7F7F5] dark:hover:bg-[#1E1E1B] text-[#141413] dark:text-[#F5F4F0] text-sm font-semibold transition-colors whitespace-nowrap"
+              >
+                Open Chatly
+              </Link>
+            </div>
+          </motion.div>
+        </section>
 
-                <h1
-                  className="font-display font-bold tracking-[-0.03em] text-[#141413] dark:text-[#F5F4F0] leading-[1.04] mb-6"
-                  style={{ fontSize: 'clamp(2.4rem, 4.5vw, 4rem)', textWrap: 'balance' }}
-                >
-                  A calmer place for real conversation.
-                </h1>
-
-                <p className="text-base text-[#575652] dark:text-[#B4B3AC] leading-relaxed max-w-md mb-8">
-                  Built for speed without the clutter. Send direct messages, run group threads,
-                  share waveform voice notes, launch polls, and hop into HD voice or video calls.
-                </p>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <Link
-                    to="/register"
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#E5482E] hover:bg-[#CF3920] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-                  >
-                    Create Account
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
-                  <Link
-                    to="/login"
-                    className="inline-flex items-center justify-center px-6 py-3 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] hover:bg-[#EFEFEC] dark:hover:bg-[#222220] text-[#141413] dark:text-[#F5F4F0] text-sm font-medium transition-colors whitespace-nowrap shrink-0"
-                  >
-                    Sign In
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-                    aria-label="Toggle color theme"
-                    className="p-3 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] text-[#575652] dark:text-[#B4B3AC] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
-                  >
-                    {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                  </button>
+        {/* Interactive Floating Workspace Showcase */}
+        <section id="showcase" className="max-w-6xl mx-auto px-4 sm:px-6 pb-20">
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, delay: 0.08 }}
+            className="rounded-[28px] border border-[#D8D8D2] dark:border-[#282825] bg-[#E2E2DC]/80 dark:bg-[#0C0C0B] p-2.5 sm:p-3 shadow-[0_24px_70px_rgba(20,20,19,0.1)] dark:shadow-[0_28px_80px_rgba(0,0,0,0.6)]"
+          >
+            {/* Mock Top Command Bar */}
+            <div className="h-12 px-3 mb-2 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="hidden sm:flex items-center gap-1.5 pr-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#E5482E]/80" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#D8D8D2] dark:bg-[#32322D]" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#D8D8D2] dark:bg-[#32322D]" />
+                </div>
+                <ChatlyLogo size="sm" />
+                <div className="hidden md:flex items-center gap-1 text-[11px] font-medium pl-2">
+                  <span className="px-2.5 py-1 rounded-lg bg-[#F4F4F1] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0]">
+                    Inbox
+                  </span>
+                  <span className="px-2.5 py-1 text-[#6E6E68] dark:text-[#9A9A92]">Groups</span>
+                  <span className="px-2.5 py-1 text-[#6E6E68] dark:text-[#9A9A92]">Alerts</span>
                 </div>
               </div>
 
-              <div className="mt-10 pt-6 border-t border-[#E4E4E0] dark:border-[#282825] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#85847E] dark:text-[#7F7E77]">
-                <span>Voice waveforms</span>
-                <span aria-hidden="true">·</span>
-                <span>Live polls</span>
-                <span aria-hidden="true">·</span>
-                <span>24h notes</span>
-                <span aria-hidden="true">·</span>
-                <span>HD WebRTC calls</span>
+              <div className="hidden sm:flex items-center justify-between gap-3 px-3 py-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] text-[11px] text-[#85847E] w-56">
+                <span className="inline-flex items-center gap-1.5">
+                  <Search className="w-3 h-3" /> Find people...
+                </span>
+                <kbd className="font-mono text-[10px]">⌘K</kbd>
               </div>
-            </motion.div>
 
-            {/* Right Dominant Visual */}
-            <motion.div
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, delay: 0.06 }}
-              className="lg:col-span-7 flex"
-            >
-              <div className="relative w-full min-h-[340px] lg:min-h-[460px] rounded-2xl overflow-hidden bg-[#EFEFEC] dark:bg-[#181816] border border-[#E4E4E0] dark:border-[#282825]">
-                {!heroImgFailed ? (
-                  <img
-                    src="/src/assets/images/hero_chatly_editorial_1797639880974.jpg"
-                    alt="Two people messaging and collaborating in a sunlit studio"
-                    referrerPolicy="no-referrer"
-                    onError={() => setHeroImgFailed(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center p-12 paper-grid-bg">
-                    <ChatlyLogo size="lg" />
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </div>
-        </section>
-
-        {/* Interactive Thread Preview Section */}
-        <section
-          id="preview"
-          className="border-y border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] py-20"
-        >
-          <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-            <div className="lg:col-span-5 space-y-5">
-              <p className="text-xs font-medium uppercase tracking-[0.14em] text-[#E5482E] dark:text-[#F06047]">
-                Make it yours
-              </p>
-              <h2
-                className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.02em] text-[#141413] dark:text-[#F5F4F0] leading-tight"
-                style={{ textWrap: 'balance' }}
-              >
-                Every thread carries its own tone and palette.
-              </h2>
-              <p className="text-sm sm:text-base text-[#575652] dark:text-[#B4B3AC] leading-relaxed">
-                Switch between six refined conversation themes, customize quick reaction emojis,
-                pin important updates, and listen to voice notes at your own pace.
-              </p>
-
-              <div className="pt-2 flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-1.5">
                 {Object.values(CHAT_THEMES).map((t) => {
                   const selected = t.id === previewThemeId;
                   return (
                     <button
                       key={t.id}
                       type="button"
+                      title={`Theme: ${t.name}`}
                       onClick={() => setPreviewThemeId(t.id)}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                        selected
-                          ? 'border-[#141413] dark:border-[#F5F4F0] bg-[#EFEFEC] dark:bg-[#282825] text-[#141413] dark:text-[#F5F4F0]'
-                          : 'border-[#E4E4E0] dark:border-[#282825] text-[#575652] dark:text-[#B4B3AC] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                      style={{ backgroundColor: t.swatch }}
+                      className={`w-4 h-4 rounded-full flex items-center justify-center cursor-pointer transition-transform ${
+                        selected ? 'scale-125 ring-2 ring-offset-1 ring-[#141413] dark:ring-white dark:ring-offset-[#141413]' : 'opacity-70 hover:opacity-100'
                       }`}
                     >
-                      <span
-                        className="w-3 h-3 rounded-full flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: t.swatch }}
-                      >
-                        {selected && <Check className="w-2 h-2 text-white" />}
-                      </span>
-                      {t.name}
+                      {selected && <Check className="w-2.5 h-2.5 text-white" />}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div className="lg:col-span-7">
-              <div className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] overflow-hidden chat-canvas-bg p-6 sm:p-8 space-y-5">
-                <div className="flex items-center justify-between pb-4 border-b border-[#E4E4E0] dark:border-[#282825]">
-                  <div>
-                    <p className="font-display font-semibold text-base text-[#141413] dark:text-[#F5F4F0]">
-                      Design &amp; Launch Sync
-                    </p>
-                    <p className="text-xs text-[#85847E] dark:text-[#7F7E77] font-mono tabular-nums">
-                      4 members · active now
-                    </p>
-                  </div>
-                  <span className="text-xs font-mono text-[#85847E] dark:text-[#7F7E77]">
-                    {activePreviewTheme.name}
+            {/* Mock Dual Floating Panes */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2">
+              {/* Mock Inbox Card */}
+              <div className="lg:col-span-4 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between px-1 pb-1">
+                  <span className="font-display text-sm font-semibold">Inbox</span>
+                  <span className="font-mono text-[11px] text-[#9A9A92]">3 active</span>
+                </div>
+                <div className="space-y-1">
+                  {(Object.keys(MOCK_THREADS) as MockThreadId[]).map((id) => {
+                    const t = MOCK_THREADS[id];
+                    const selected = activeThreadId === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setActiveThreadId(id)}
+                        className={`relative w-full flex items-center gap-3 p-2.5 rounded-xl text-left transition-all cursor-pointer ${
+                          selected
+                            ? 'bg-[#F4F4F1] dark:bg-[#232320] ring-1 ring-[#E4E4E0] dark:ring-[#32322D]'
+                            : 'hover:bg-[#F7F7F5] dark:hover:bg-[#1B1B19]'
+                        }`}
+                      >
+                        {selected && (
+                          <span className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-5 rounded-full bg-[#E5482E] dark:bg-[#F06047]" />
+                        )}
+                        <div
+                          className={`w-9 h-9 rounded-[11px] flex items-center justify-center text-xs font-display font-semibold shrink-0 ${
+                            selected ? 'ml-1.5 ' : ''
+                          }${t.color}`}
+                        >
+                          {t.initials}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold truncate">{t.name}</span>
+                            <span className="font-mono text-[10px] text-[#9A9A92] tabular-nums">
+                              {t.time}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 mt-0.5">
+                            <span className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92] truncate">
+                              {t.preview}
+                            </span>
+                            {t.unread && !selected && (
+                              <span className="min-w-4 h-4 px-1 rounded-full bg-[#E5482E] text-white font-mono text-[9px] font-semibold flex items-center justify-center tabular-nums">
+                                {t.unread}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-auto pt-3 border-t border-[#EFEFEC] dark:border-[#232320] grid grid-cols-2 gap-1.5">
+                  <span className="py-1.5 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] text-white dark:text-[#141413] text-[11px] font-semibold text-center">
+                    New chat
+                  </span>
+                  <span className="py-1.5 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-[11px] font-semibold text-center flex items-center justify-center gap-1">
+                    <Users className="w-3 h-3" /> Group
                   </span>
                 </div>
+              </div>
 
-                <div className="flex items-end gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#141413] dark:bg-[#282825] text-white text-xs font-display font-semibold flex items-center justify-center shrink-0">
-                    ML
+              {/* Mock Chat Stage Card */}
+              <div className="lg:col-span-8 rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#F7F7F5] dark:bg-[#111110] chat-canvas-bg overflow-hidden flex flex-col justify-between min-h-[380px]">
+                {/* Glass header */}
+                <div className="px-4 py-2.5 bg-[#FFFFFF]/90 dark:bg-[#141413]/90 border-b border-[#E4E4E0] dark:border-[#242421] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className={`w-8 h-8 rounded-[10px] flex items-center justify-center text-xs font-display font-semibold shrink-0 ${activeThread.color}`}
+                    >
+                      {activeThread.initials}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-display text-sm font-semibold truncate">
+                        {activeThread.name}
+                      </p>
+                      <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92] truncate">
+                        {activeThread.status}
+                      </p>
+                    </div>
                   </div>
-                  <div className="max-w-[78%] rounded-2xl rounded-bl-sm bg-white dark:bg-[#181816] border border-[#E4E4E0] dark:border-[#282825] px-4 py-3">
-                    <p className="text-xs font-medium text-[#85847E] dark:text-[#7F7E77] mb-1">
-                      Minh Lam · 14:12
-                    </p>
-                    <p className="text-sm text-[#141413] dark:text-[#F5F4F0] leading-relaxed">
-                      Uploaded the updated layouts and dropped a short voice note below. Ready to lock?
-                    </p>
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] border border-[#E4E4E0] dark:border-[#242421]">
+                    <span className="p-1.5 text-[#141413] dark:text-[#F5F4F0]">
+                      <Phone className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="p-1.5 text-[#141413] dark:text-[#F5F4F0]">
+                      <Video className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="p-1.5 text-[#6E6E68] dark:text-[#9A9A92]">
+                      <Search className="w-3.5 h-3.5" />
+                    </span>
                   </div>
                 </div>
 
-                <div className="flex flex-col items-end">
-                  <div
-                    className={`max-w-[85%] rounded-2xl rounded-br-sm px-4 py-3 text-white transition-colors ${activePreviewTheme.bubbleBg}`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-                        <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
-                      </span>
-                      <div className="flex items-end gap-[3px] h-6">
-                        {HERO_WAVE_BARS.map((height, idx) => (
-                          <span
-                            key={idx}
-                            className={`w-[3px] rounded-full ${idx < 10 ? 'bg-white' : 'bg-white/40'}`}
-                            style={{ height: `${Math.round((height / 100) * 22)}px` }}
-                          />
-                        ))}
-                      </div>
-                      <span className="font-mono text-[11px] tabular-nums text-white/90 shrink-0">
-                        0:18 · 1.5x
-                      </span>
+                {/* Messages */}
+                <div className="p-4 sm:p-5 space-y-4 flex-1">
+                  <div className="flex items-end gap-2.5">
+                    <div
+                      className={`w-7 h-7 rounded-[9px] flex items-center justify-center text-[10px] font-semibold shrink-0 ${activeThread.color}`}
+                    >
+                      {activeThread.initials}
+                    </div>
+                    <div className="max-w-[78%] rounded-2xl rounded-bl-sm bg-[#FFFFFF] dark:bg-[#181816] border border-[#E4E4E0] dark:border-[#282825] px-4 py-2.5 text-left">
+                      <p className="text-[10.5px] font-mono text-[#9A9A92] mb-1">
+                        {activeThread.incomingMeta}
+                      </p>
+                      <p className="text-xs sm:text-sm leading-relaxed">{activeThread.incoming}</p>
                     </div>
                   </div>
-                  <div className="mt-2 flex items-center gap-2">
+
+                  {/* Interactive Voice Note */}
+                  <div className="flex justify-end">
                     <button
                       type="button"
-                      onClick={() => setLikedPreview((prev) => !prev)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-colors cursor-pointer ${
-                        likedPreview
-                          ? 'border-[#E5482E]/40 bg-[#E5482E]/10 text-[#E5482E] dark:text-[#F06047] font-semibold'
-                          : 'border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] text-[#575652] dark:text-[#B4B3AC]'
-                      }`}
+                      onClick={() => setPlayingVoice((p) => !p)}
+                      className={`rounded-2xl rounded-br-sm px-4 py-2.5 text-white transition-colors cursor-pointer ${activePreviewTheme.bubbleBg}`}
                     >
-                      <span>👍</span>
-                      <span className="font-mono tabular-nums">{likedPreview ? 3 : 2}</span>
+                      <div className="flex items-center gap-3">
+                        <span className="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+                          {playingVoice ? (
+                            <Pause className="w-3.5 h-3.5 fill-white" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
+                          )}
+                        </span>
+                        <div className="flex items-end gap-[3px] h-5">
+                          {HERO_WAVE_BARS.map((h, i) => (
+                            <span
+                              key={i}
+                              className={`w-[3px] rounded-full transition-colors ${
+                                playingVoice
+                                  ? i < 13
+                                    ? 'bg-white'
+                                    : 'bg-white/40'
+                                  : i < 8
+                                    ? 'bg-white'
+                                    : 'bg-white/40'
+                              }`}
+                              style={{ height: `${Math.round((h / 100) * 18)}px` }}
+                            />
+                          ))}
+                        </div>
+                        <span className="font-mono text-[10.5px] tabular-nums text-white/90">
+                          0:18
+                        </span>
+                      </div>
                     </button>
-                    <span className="text-[11px] text-[#85847E] dark:text-[#7F7E77]">
-                      14:13 · Seen
+                  </div>
+
+                  {/* Interactive Poll on Design thread */}
+                  {activeThread.pollQuestion && activeThread.pollOptions && (
+                    <div className="max-w-xs rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] p-3.5 text-left ml-9">
+                      <p className="font-display text-xs font-semibold mb-2.5">
+                        {activeThread.pollQuestion}
+                      </p>
+                      <div className="space-y-1.5">
+                        {activeThread.pollOptions.map((opt) => {
+                          const active = selectedVote === opt.id;
+                          const votes = opt.baseVotes + (active ? 1 : 0);
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setSelectedVote(opt.id)}
+                              className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl border text-[11px] font-medium transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-[#E5482E]/45 bg-[#E5482E]/10 text-[#E5482E] dark:text-[#F06047]'
+                                  : 'border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#D5D4CE]'
+                              }`}
+                            >
+                              <span>{opt.label}</span>
+                              <span className="font-mono tabular-nums">{votes}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Detached Mock Composer Dock */}
+                <div className="px-3 pb-3">
+                  <div className="rounded-2xl border border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] px-3 py-2 flex items-center gap-2 shadow-[0_6px_18px_rgba(20,20,19,0.05)]">
+                    <Sparkles className="w-4 h-4 text-[#9A9A92] shrink-0" />
+                    <Mic className="w-4 h-4 text-[#9A9A92] shrink-0" />
+                    <span className="flex-1 text-xs text-[#9A9A92] text-left truncate">
+                      Write a message or paste an image...
+                    </span>
+                    <span
+                      className={`p-1.5 rounded-xl text-white shrink-0 ${activePreviewTheme.bubbleBg}`}
+                    >
+                      <Send className="w-3.5 h-3.5" />
                     </span>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
+          </motion.div>
         </section>
 
-        {/* Asymmetric Capabilities Bento */}
-        <section id="features" className="max-w-7xl mx-auto px-6 py-20">
-          <div className="max-w-xl mb-12">
-            <p className="text-xs font-medium uppercase tracking-[0.14em] text-[#E5482E] dark:text-[#F06047] mb-3">
-              Core capabilities
-            </p>
-            <h2
-              className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.02em] text-[#141413] dark:text-[#F5F4F0]"
-              style={{ textWrap: 'balance' }}
-            >
-              Everything needed for everyday messaging.
-            </h2>
-          </div>
+        {/* Editorial Alternating Feature Rows */}
+        <section id="features" className="bg-[#FFFFFF] dark:bg-[#111110] border-y border-[#E4E4E0] dark:border-[#242421] py-20">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-24">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+              <div className="lg:col-span-6 rounded-3xl overflow-hidden border border-[#E4E4E0] dark:border-[#242421] bg-[#EFEFEC] dark:bg-[#181816] aspect-[16/10]">
+                {!heroImgFailed ? (
+                  <img
+                    src="/src/assets/images/hero_chatly_editorial_1797639880974.jpg"
+                    alt="People collaborating effortlessly with Chatly"
+                    referrerPolicy="no-referrer"
+                    onError={() => setHeroImgFailed(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center paper-grid-bg">
+                    <ChatlyLogo size="lg" />
+                  </div>
+                )}
+              </div>
+              <div className="lg:col-span-6 space-y-4">
+                <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#E5482E] dark:text-[#F06047]">
+                  Built for real rhythm
+                </p>
+                <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.025em] leading-tight">
+                  One calm stage for threads, voice, and live decisions.
+                </h2>
+                <p className="text-sm sm:text-base text-[#575652] dark:text-[#B4B3AC] leading-relaxed">
+                  Keep your inbox clear with floating panes, collapsible thread inspectors, 24-hour
+                  notes, inline replies, edits, pinning, and crisp full-resolution media sharing
+                  that stays stored permanently in the cloud.
+                </p>
+              </div>
+            </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {CAPABILITIES.map((cap) => (
-              <div
-                key={cap.index}
-                className={`${cap.span} rounded-2xl border border-[#E4E4E0] dark:border-[#282825] p-8 flex flex-col justify-between min-h-[210px] ${
-                  cap.tone === 'surface'
-                    ? 'bg-white dark:bg-[#181816]'
-                    : 'bg-[#EFEFEC] dark:bg-[#151513]'
-                }`}
-              >
-                <span className="font-mono text-xs text-[#85847E] dark:text-[#7F7E77] tabular-nums">
-                  {cap.index}
-                </span>
-                <div className="mt-8">
-                  <h3 className="font-display text-xl font-bold tracking-tight text-[#141413] dark:text-[#F5F4F0] mb-2">
-                    {cap.title}
-                  </h3>
-                  <p className="text-sm text-[#575652] dark:text-[#B4B3AC] leading-relaxed max-w-lg">
-                    {cap.body}
-                  </p>
+            <div
+              id="privacy"
+              className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center"
+            >
+              <div className="lg:col-span-6 order-2 lg:order-1 space-y-4">
+                <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#E5482E] dark:text-[#F06047]">
+                  Private &amp; cross-device
+                </p>
+                <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.025em] leading-tight">
+                  Your email stays hidden behind your @username.
+                </h2>
+                <p className="text-sm sm:text-base text-[#575652] dark:text-[#B4B3AC] leading-relaxed">
+                  Sign in with verified 6-digit OTP or Google Sign-In. Manage online presence,
+                  last-seen visibility, read receipts, blocked accounts, and active device sessions
+                  across web and Electron desktop.
+                </p>
+                <div className="pt-4 grid grid-cols-3 gap-6 border-t border-[#E4E4E0] dark:border-[#242421]">
+                  <div>
+                    <p className="font-display font-bold text-xl tabular-nums">OTP</p>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">Email verified</p>
+                  </div>
+                  <div>
+                    <p className="font-display font-bold text-xl">WebRTC</p>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">Direct HD calls</p>
+                  </div>
+                  <div>
+                    <p className="font-display font-bold text-xl">Electron</p>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">Desktop ready</p>
+                  </div>
                 </div>
               </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Privacy & Multi-device Section */}
-        <section
-          id="privacy"
-          className="border-t border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] py-20"
-        >
-          <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-            <div className="lg:col-span-6">
-              <div className="rounded-2xl overflow-hidden border border-[#E4E4E0] dark:border-[#282825] bg-[#EFEFEC] dark:bg-[#111110]">
+              <div className="lg:col-span-6 order-1 lg:order-2 rounded-3xl overflow-hidden border border-[#E4E4E0] dark:border-[#242421] bg-[#EFEFEC] dark:bg-[#181816] aspect-[16/10]">
                 {!syncImgFailed ? (
                   <img
                     src="/src/assets/images/feature_chatly_sync_1797305370015.jpg"
-                    alt="Laptop, tablet, and phone synchronized seamlessly"
+                    alt="Chatly synced across desktop, tablet, and phone"
                     referrerPolicy="no-referrer"
                     onError={() => setSyncImgFailed(true)}
-                    className="w-full h-auto object-cover"
+                    className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="aspect-[4/3] flex items-center justify-center paper-grid-bg">
+                  <div className="w-full h-full flex items-center justify-center paper-grid-bg">
                     <ChatlyLogo size="lg" />
                   </div>
                 )}
               </div>
             </div>
+          </div>
+        </section>
 
-            <div className="lg:col-span-6 space-y-6">
-              <p className="text-xs font-medium uppercase tracking-[0.14em] text-[#E5482E] dark:text-[#F06047]">
-                Privacy &amp; sync
-              </p>
-              <h2
-                className="font-display text-3xl font-bold tracking-[-0.02em] text-[#141413] dark:text-[#F5F4F0]"
-                style={{ textWrap: 'balance' }}
-              >
-                Your email stays private behind your @username.
+        {/* Dark Obsidian Contrast Callout */}
+        <section className="max-w-6xl mx-auto px-4 sm:px-6 py-16">
+          <div className="rounded-[28px] bg-[#141413] dark:bg-[#181816] border border-[#282825] px-8 py-12 sm:px-14 sm:py-16 flex flex-col md:flex-row items-start md:items-center justify-between gap-8 text-[#F5F4F0]">
+            <div className="max-w-xl">
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.025em] mb-3">
+                Ready to start talking?
               </h2>
-              <p className="text-sm sm:text-base text-[#575652] dark:text-[#B4B3AC] leading-relaxed">
-                Sign in with verified 6-digit email OTP or Google Sign-In with a custom password.
-                Control online presence, last-seen visibility, read receipts, blocked accounts, and
-                active device sessions from one calm dashboard.
+              <p className="text-sm sm:text-base text-[#B4B3AC]">
+                Create your @username in seconds and jump into the new floating Chatly workspace.
               </p>
-              <div className="pt-6 border-t border-[#E4E4E0] dark:border-[#282825] grid grid-cols-3 gap-6">
-                <div>
-                  <p className="font-display font-bold text-xl text-[#141413] dark:text-[#F5F4F0] tabular-nums">
-                    6-Digit OTP
-                  </p>
-                  <p className="text-xs text-[#85847E] dark:text-[#7F7E77] mt-1">
-                    Email verification
-                  </p>
-                </div>
-                <div>
-                  <p className="font-display font-bold text-xl text-[#141413] dark:text-[#F5F4F0]">
-                    WebRTC
-                  </p>
-                  <p className="text-xs text-[#85847E] dark:text-[#7F7E77] mt-1">
-                    Direct HD calls
-                  </p>
-                </div>
-                <div>
-                  <p className="font-display font-bold text-xl text-[#141413] dark:text-[#F5F4F0] tabular-nums">
-                    6 Themes
-                  </p>
-                  <p className="text-xs text-[#85847E] dark:text-[#7F7E77] mt-1">
-                    Per-chat palettes
-                  </p>
-                </div>
-              </div>
             </div>
+            <Link
+              to="/register"
+              className="inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-[#E5482E] hover:bg-[#F06047] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              Start chatting
+              <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
         </section>
       </main>
 
       {/* Quiet Footer */}
-      <footer className="border-t border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#111110] py-10">
-        <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-6">
+      <footer className="border-t border-[#DFDFDA] dark:border-[#242421] py-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-5">
           <div className="flex items-center gap-3">
             <ChatlyLogo size="sm" />
-            <span className="text-xs text-[#85847E] dark:text-[#7F7E77]">
+            <span className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
               Connect. Chat. Together.
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-6 text-sm text-[#575652] dark:text-[#B4B3AC]">
-            <button type="button" onClick={() => setInfoModal('about')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer">
+          <div className="flex flex-wrap items-center gap-6 text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+            <button type="button" onClick={() => setInfoModal('about')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer">
               About
             </button>
-            <button type="button" onClick={() => setInfoModal('privacy')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer">
+            <button type="button" onClick={() => setInfoModal('privacy')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer">
               Privacy
             </button>
-            <button type="button" onClick={() => setInfoModal('terms')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer">
+            <button type="button" onClick={() => setInfoModal('terms')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer">
               Terms
             </button>
-            <button type="button" onClick={() => setInfoModal('contact')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer">
+            <button type="button" onClick={() => setInfoModal('contact')} className="hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer">
               Contact
             </button>
           </div>
@@ -446,7 +577,7 @@ export default function LandingPage() {
 
       {infoModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/60 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
           onClick={() => setInfoModal(null)}
@@ -456,17 +587,17 @@ export default function LandingPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-display text-lg font-bold text-[#141413] dark:text-[#F5F4F0]">
-                {infoModal === 'about' && 'About CHATLY'}
+              <h3 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                {infoModal === 'about' && 'About Chatly'}
                 {infoModal === 'privacy' && 'Privacy Policy'}
                 {infoModal === 'terms' && 'Terms of Service'}
-                {infoModal === 'contact' && 'Contact CHATLY'}
+                {infoModal === 'contact' && 'Contact Chatly'}
               </h3>
               <button
                 type="button"
                 onClick={() => setInfoModal(null)}
                 aria-label="Close modal"
-                className="p-1.5 rounded-lg text-[#85847E] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
+                className="p-1.5 rounded-lg text-[#6E6E68] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -474,9 +605,9 @@ export default function LandingPage() {
             <div className="text-sm text-[#575652] dark:text-[#B4B3AC] leading-relaxed">
               {infoModal === 'about' && (
                 <p>
-                  CHATLY is a real-time messaging studio built for calm, direct conversations,
-                  organized group rooms, waveform voice notes, live polls, secure file sharing, and
-                  WebRTC HD voice and video calls.
+                  Chatly is a real-time messaging workspace built for calm, direct conversations,
+                  organized group rooms, waveform voice notes, live polls, permanent media storage,
+                  and WebRTC HD voice and video calls.
                 </p>
               )}
               {infoModal === 'privacy' && (
@@ -488,7 +619,7 @@ export default function LandingPage() {
               )}
               {infoModal === 'terms' && (
                 <p>
-                  By creating a CHATLY account, you agree to keep your credentials secure, respect
+                  By creating a Chatly account, you agree to keep your credentials secure, respect
                   group guidelines, and refrain from transmitting malicious files or spam.
                 </p>
               )}

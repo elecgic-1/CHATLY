@@ -257,10 +257,10 @@ export function ChatDetailsPanel({
     : (partner && conversation.nicknames?.[partner.uid]) || partner?.displayName || 'User';
 
   return (
-    <aside className="w-full lg:w-[308px] xl:w-[328px] shrink-0 h-full border-l border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] flex flex-col overflow-y-auto">
-      <div className="px-4 py-3.5 border-b border-[#E4E4E0] dark:border-[#282825] flex items-center justify-between shrink-0">
-        <h2 className="font-display text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
-          Details
+    <aside className="w-full lg:w-[308px] xl:w-[324px] shrink-0 h-full bg-[#FFFFFF] dark:bg-[#141413] flex flex-col overflow-y-auto">
+      <div className="px-4 py-3 border-b border-[#EFEFEC] dark:border-[#232320] flex items-center justify-between shrink-0">
+        <h2 className="font-display text-sm font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
+          Inspector
         </h2>
         <button
           type="button"
@@ -353,23 +353,27 @@ export function ChatDetailsPanel({
         )}
       </div>
 
-      {/* Quick Actions */}
-      <div className="p-3 grid grid-cols-2 gap-2 border-b border-[#E4E4E0] dark:border-[#282825]">
+      {/* Bento Quick Actions */}
+      <div className="p-3.5 grid grid-cols-2 gap-2 border-b border-[#EFEFEC] dark:border-[#232320]">
         <button
           type="button"
           onClick={handleToggleMute}
-          className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-xs font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors cursor-pointer whitespace-nowrap"
+          className="flex flex-col items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-[#F4F4F1] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-medium text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap"
         >
-          {isMuted ? <BellOff className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
-          {isMuted ? 'Unmute' : 'Mute'}
+          {isMuted ? (
+            <BellOff className="w-4 h-4 text-[#E5482E] dark:text-[#F06047]" />
+          ) : (
+            <Bell className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92]" />
+          )}
+          <span>{isMuted ? 'Unmute' : 'Mute'}</span>
         </button>
         <button
           type="button"
           onClick={onToggleSearchInChat}
-          className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-xs font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors cursor-pointer whitespace-nowrap"
+          className="flex flex-col items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-[#F4F4F1] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-medium text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap"
         >
-          <Search className="w-3.5 h-3.5" />
-          Search
+          <Search className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92]" />
+          <span>Search chat</span>
         </button>
       </div>
 

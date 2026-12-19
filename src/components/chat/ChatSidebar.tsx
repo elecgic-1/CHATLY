@@ -86,7 +86,7 @@ export function ChatSidebar({
       .slice(0, 12);
   }, [profilesMap, currentUser.uid]);
 
-  const totalUnreadCount = useMemo(
+  const totalUnreadThreads = useMemo(
     () => Object.values(unreadMap).reduce((sum, n) => sum + (n > 0 ? 1 : 0), 0),
     [unreadMap]
   );
@@ -109,53 +109,54 @@ export function ChatSidebar({
 
   if (collapsed) {
     return (
-      <aside className="hidden lg:flex flex-col items-center justify-between w-[72px] shrink-0 border-r border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] py-4">
-        <div className="flex flex-col items-center gap-3 w-full">
+      <aside className="hidden lg:flex flex-col items-center justify-between w-[68px] shrink-0 h-full rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] shadow-[0_1px_2px_rgba(20,20,19,0.03)] py-3">
+        <div className="flex flex-col items-center gap-2.5 w-full">
           <button
             type="button"
             onClick={onToggleCollapse}
-            title="Expand threads"
-            aria-label="Expand threads"
-            className="p-2.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
+            title="Expand inbox"
+            aria-label="Expand inbox"
+            className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
           >
-            <PanelLeftOpen className="w-5 h-5" />
+            <PanelLeftOpen className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => onOpenNewMessage()}
             title="New Message"
             aria-label="New Message"
-            className="p-2.5 rounded-xl bg-[#E5482E] dark:bg-[#F06047] text-white hover:opacity-90 transition-opacity cursor-pointer"
+            className="p-2.5 rounded-xl bg-[#E5482E] hover:bg-[#CF3A22] text-white transition-colors cursor-pointer"
           >
             <SquarePen className="w-4 h-4" />
           </button>
-          <div className="w-8 h-px bg-[#E4E4E0] dark:bg-[#282825] my-1" />
+          <div className="w-7 h-px bg-[#E4E4E0] dark:bg-[#282825] my-0.5" />
           <div className="flex flex-col items-center gap-2 overflow-y-auto max-h-[68vh] w-full px-2">
             {conversations.slice(0, 14).map((conv) => {
               const meta = getConversationMeta(conv);
               const unread = unreadMap[conv.id] || 0;
+              const isActive = activeConversationId === conv.id;
               return (
                 <button
                   key={conv.id}
                   type="button"
                   onClick={() => onSelectConversation(conv.id)}
                   title={meta.title}
-                  className={`relative p-1 rounded-full transition-colors cursor-pointer ${
-                    activeConversationId === conv.id
+                  className={`relative p-0.5 rounded-[14px] transition-all cursor-pointer ${
+                    isActive
                       ? 'ring-2 ring-[#E5482E] dark:ring-[#F06047]'
-                      : 'hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
+                      : 'opacity-85 hover:opacity-100'
                   }`}
                 >
                   <Avatar
                     src={meta.avatar}
                     name={meta.title}
-                    size="md"
+                    size="sm"
                     isOnline={meta.isOnline}
                     showPresence={meta.showPresence}
                     isGroup={conv.type === 'group'}
                   />
                   {unread > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-[#E5482E] dark:bg-[#F06047] text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums">
+                    <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[#E5482E] text-white text-[9px] font-mono font-semibold flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-[#141413]">
                       {unread > 9 ? '9+' : unread}
                     </span>
                   )}
@@ -169,63 +170,46 @@ export function ChatSidebar({
   }
 
   return (
-    <aside className="flex flex-col w-full lg:w-[320px] xl:w-[348px] shrink-0 h-full border-r border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816]">
-      {/* Header */}
-      <div className="px-4 pt-4 pb-3 border-b border-[#E4E4E0] dark:border-[#282825]">
-        <div className="flex items-center justify-between gap-2 mb-3.5">
+    <aside className="flex flex-col w-full lg:w-[304px] xl:w-[324px] shrink-0 h-full lg:rounded-2xl lg:border lg:border-[#DFDFDA] dark:lg:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] lg:shadow-[0_1px_2px_rgba(20,20,19,0.03)] overflow-hidden">
+      {/* Top Inbox Header */}
+      <div className="px-4 pt-3.5 pb-3 shrink-0 space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Link to="/chat" className="lg:hidden shrink-0">
               <ChatlyLogo size="sm" />
             </Link>
-            <h1 className="hidden lg:block font-display text-xl font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
-              Messages
+            <h1 className="hidden lg:flex items-baseline gap-2 font-display text-lg font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
+              Inbox
+              <span className="font-mono text-[11px] font-normal text-[#9A9A92] tabular-nums">
+                {conversations.length}
+              </span>
             </h1>
           </div>
-          <div className="flex items-center gap-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => onOpenNewMessage()}
-              title="Find People / New Message"
-              aria-label="Find People / New Message"
-              className="p-2 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
-            >
-              <SquarePen className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onOpenCreateGroup}
-              title="Create Group"
-              aria-label="Create Group"
-              className="p-2 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
-            >
-              <Users className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              title="Collapse sidebar"
-              aria-label="Collapse sidebar"
-              className="hidden lg:inline-flex p-2 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title="Collapse inbox"
+            aria-label="Collapse inbox"
+            className="hidden lg:inline-flex p-1.5 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Search Input */}
-        <div className="relative mb-3">
-          <Search className="w-4 h-4 text-[#9A9A92] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-[#9A9A92] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search conversations..."
-            className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-9 pr-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#E5482E] dark:focus:border-[#F06047] transition-colors"
+            placeholder="Filter threads..."
+            className="w-full rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] pl-8.5 pr-3 py-2 text-xs text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:ring-2 focus:ring-[#E5482E]/35 transition-shadow"
           />
         </div>
 
-        {/* Underline Filter Tabs */}
-        <div className="flex items-center gap-5 border-b border-transparent -mb-3">
+        {/* Segmented Control Switcher */}
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B]">
           {(['all', 'unread', 'groups'] as SidebarTab[]).map((item) => {
             const active = tab === item;
             return (
@@ -233,20 +217,17 @@ export function ChatSidebar({
                 key={item}
                 type="button"
                 onClick={() => setTab(item)}
-                className={`relative pb-2.5 text-xs font-medium capitalize transition-colors cursor-pointer whitespace-nowrap ${
+                className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold capitalize transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
                   active
-                    ? 'text-[#141413] dark:text-[#F5F4F0]'
+                    ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] shadow-[0_1px_2px_rgba(20,20,19,0.06)]'
                     : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
                 }`}
               >
                 <span>{item}</span>
-                {item === 'unread' && totalUnreadCount > 0 && (
-                  <span className="ml-1.5 text-[11px] font-mono tabular-nums text-[#E5482E] dark:text-[#F06047]">
-                    {totalUnreadCount}
+                {item === 'unread' && totalUnreadThreads > 0 && (
+                  <span className="font-mono text-[10px] text-[#E5482E] dark:text-[#F06047] tabular-nums">
+                    {totalUnreadThreads}
                   </span>
-                )}
-                {active && (
-                  <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#E5482E] dark:bg-[#F06047]" />
                 )}
               </button>
             );
@@ -254,43 +235,30 @@ export function ChatSidebar({
         </div>
       </div>
 
-      {/* 24h Status Notes & Active Now Strip */}
-      <div className="px-3 py-3 border-b border-[#E4E4E0] dark:border-[#282825]">
-        <div className="flex items-start gap-3 overflow-x-auto pb-0.5">
-          {/* Your Note */}
+      {/* Horizontal 24h Notes Story Strip */}
+      <div className="px-3 pb-3 pt-0.5 border-b border-[#EFEFEC] dark:border-[#232320] shrink-0">
+        <div className="flex items-start gap-2.5 overflow-x-auto pb-0.5">
           <button
             type="button"
             onClick={onOpenStatusNote}
-            className="flex flex-col items-center w-16 shrink-0 group cursor-pointer"
+            className="flex flex-col items-center w-[58px] shrink-0 group cursor-pointer"
           >
-            <div className="relative flex flex-col items-center">
-              <div
-                className={`mb-1.5 max-w-[64px] truncate rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
-                  myHasActiveNote
-                    ? 'border-[#E5482E]/35 bg-[#E5482E]/8 text-[#C83720] dark:text-[#F68875]'
-                    : 'border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] text-[#6E6E68] dark:text-[#9A9A92]'
-                }`}
-              >
-                {myHasActiveNote ? currentUser.statusNote : '+ Note'}
-              </div>
-              <div className="relative inline-block">
-                <Avatar
-                  src={currentUser.avatar}
-                  name={currentUser.displayName}
-                  size="md"
-                  hasNote={myHasActiveNote}
-                />
-                <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#E5482E] dark:bg-[#F06047] text-white flex items-center justify-center ring-2 ring-[#FFFFFF] dark:ring-[#181816]">
-                  <Plus className="w-2.5 h-2.5" />
-                </span>
-              </div>
+            <div className="relative">
+              <Avatar
+                src={currentUser.avatar}
+                name={currentUser.displayName}
+                size="md"
+                hasNote={myHasActiveNote}
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-md bg-[#E5482E] text-white flex items-center justify-center ring-2 ring-[#FFFFFF] dark:ring-[#141413]">
+                <Plus className="w-2.5 h-2.5" />
+              </span>
             </div>
-            <span className="mt-1.5 text-[11px] font-medium text-[#6E6E68] dark:text-[#9A9A92] truncate w-full text-center">
-              Your note
+            <span className="mt-1.5 text-[10px] font-medium text-[#6E6E68] dark:text-[#9A9A92] truncate w-full text-center">
+              {myHasActiveNote ? currentUser.statusNote : 'Note'}
             </span>
           </button>
 
-          {/* Active or Noted Contacts */}
           {activeOrNotedContacts.map((person) => {
             const hasNote = isStatusNoteActive(person);
             const showOnline = person.privacyOnlineStatus !== 'nobody' && person.isOnline;
@@ -304,27 +272,18 @@ export function ChatSidebar({
                     ? `${person.displayName}: "${person.statusNote}"`
                     : `Chat with ${person.displayName}`
                 }
-                className="flex flex-col items-center w-16 shrink-0 group cursor-pointer"
+                className="flex flex-col items-center w-[58px] shrink-0 group cursor-pointer"
               >
-                <div className="flex flex-col items-center">
-                  {hasNote ? (
-                    <div className="mb-1.5 max-w-[64px] truncate rounded-md border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-1.5 py-0.5 text-[10px] text-[#141413] dark:text-[#E5E4DE]">
-                      {person.statusNote}
-                    </div>
-                  ) : (
-                    <div className="h-[23px] mb-1.5" aria-hidden="true" />
-                  )}
-                  <Avatar
-                    src={person.avatar}
-                    name={person.displayName}
-                    size="md"
-                    isOnline={showOnline}
-                    showPresence
-                    hasNote={hasNote}
-                  />
-                </div>
-                <span className="mt-1.5 text-[11px] font-medium text-[#141413] dark:text-[#D5D4CE] truncate w-full text-center group-hover:text-[#E5482E] dark:group-hover:text-[#F06047] transition-colors">
-                  {person.displayName.split(' ')[0]}
+                <Avatar
+                  src={person.avatar}
+                  name={person.displayName}
+                  size="md"
+                  isOnline={showOnline}
+                  showPresence
+                  hasNote={hasNote}
+                />
+                <span className="mt-1.5 text-[10px] font-medium text-[#141413] dark:text-[#D5D4CE] truncate w-full text-center group-hover:text-[#E5482E] dark:group-hover:text-[#F06047] transition-colors">
+                  {hasNote ? person.statusNote : person.displayName.split(' ')[0]}
                 </span>
               </button>
             );
@@ -333,22 +292,24 @@ export function ChatSidebar({
       </div>
 
       {/* Conversation List */}
-      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
+      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-1">
         {filteredConversations.length === 0 ? (
-          <div className="py-14 px-4 text-center">
+          <div className="py-12 px-4 text-center">
             <p className="text-sm font-semibold font-display text-[#141413] dark:text-[#F5F4F0] mb-1">
-              {searchQuery ? 'No matching chats' : 'No conversations yet'}
+              {searchQuery ? 'No matching chats' : 'Inbox is quiet'}
             </p>
-            <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mb-4 max-w-[220px] mx-auto leading-relaxed">
-              Find people by username or display name to start a direct thread.
+            <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mb-4 max-w-[210px] mx-auto leading-relaxed">
+              Find someone by @username or start a new group room below.
             </p>
-            <button
-              type="button"
-              onClick={() => onOpenNewMessage(searchQuery.trim() || undefined)}
-              className="px-4 py-2 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#2A2A27] dark:hover:bg-[#E4E4DE] text-[#F7F7F5] dark:text-[#111110] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {searchQuery.trim() ? `Find "${searchQuery.trim()}"` : 'Find People'}
-            </button>
+            {searchQuery.trim() && (
+              <button
+                type="button"
+                onClick={() => onOpenNewMessage(searchQuery.trim())}
+                className="px-4 py-2 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] text-[#F7F7F5] dark:text-[#111110] text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Find &ldquo;{searchQuery.trim()}&rdquo;
+              </button>
+            )}
           </div>
         ) : (
           filteredConversations.map((conv) => {
@@ -362,25 +323,33 @@ export function ChatSidebar({
                 key={conv.id}
                 type="button"
                 onClick={() => onSelectConversation(conv.id)}
-                className={`w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                className={`relative w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-left transition-all cursor-pointer ${
                   isActive
-                    ? 'bg-[#EFEFEC] dark:bg-[#242421]'
-                    : 'hover:bg-[#F7F7F5] dark:hover:bg-[#1E1E1B]'
+                    ? 'bg-[#F4F4F1] dark:bg-[#232320] ring-1 ring-[#E4E4E0] dark:ring-[#32322D]'
+                    : 'hover:bg-[#F7F7F5] dark:hover:bg-[#1B1B19]'
                 }`}
               >
-                <Avatar
-                  src={meta.avatar}
-                  name={meta.title}
-                  size="md"
-                  isOnline={meta.isOnline}
-                  showPresence={meta.showPresence}
-                  isGroup={conv.type === 'group'}
-                />
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="w-1 h-6 rounded-full bg-[#E5482E] dark:bg-[#F06047] absolute left-1 top-1/2 -translate-y-1/2"
+                  />
+                )}
+                <div className={isActive ? 'pl-1.5' : ''}>
+                  <Avatar
+                    src={meta.avatar}
+                    name={meta.title}
+                    size="sm"
+                    isOnline={meta.isOnline}
+                    showPresence={meta.showPresence}
+                    isGroup={conv.type === 'group'}
+                  />
+                </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2 mb-0.5">
                     <span
-                      className={`text-sm truncate ${
-                        unread > 0
+                      className={`text-[13.5px] truncate ${
+                        unread > 0 || isActive
                           ? 'font-semibold text-[#141413] dark:text-[#F5F4F0]'
                           : 'font-medium text-[#141413] dark:text-[#F5F4F0]'
                       }`}
@@ -388,7 +357,7 @@ export function ChatSidebar({
                       {meta.title}
                     </span>
                     <span
-                      className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                      className={`text-[10.5px] font-mono tabular-nums shrink-0 ${
                         unread > 0
                           ? 'text-[#E5482E] dark:text-[#F06047] font-medium'
                           : 'text-[#9A9A92]'
@@ -409,7 +378,7 @@ export function ChatSidebar({
                       {conv.lastMessageText || 'Start a conversation'}
                     </p>
                     {unread > 0 && (
-                      <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#E5482E] dark:bg-[#F06047] text-white text-[11px] font-mono font-semibold flex items-center justify-center tabular-nums shrink-0">
+                      <span className="min-w-4.5 h-4.5 px-1.5 rounded-full bg-[#E5482E] dark:bg-[#F06047] text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums shrink-0">
                         {unread > 99 ? '99+' : unread}
                       </span>
                     )}
@@ -419,19 +388,26 @@ export function ChatSidebar({
             );
           })
         )}
+      </div>
 
-        {filteredConversations.length > 0 && searchQuery.trim() && (
-          <div className="pt-2 px-1">
-            <button
-              type="button"
-              onClick={() => onOpenNewMessage(searchQuery.trim())}
-              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-xs font-medium text-[#E5482E] dark:text-[#F06047] hover:bg-[#F7F7F5] dark:hover:bg-[#1E1E1B] transition-colors cursor-pointer"
-            >
-              <Search className="w-3.5 h-3.5" />
-              Find people matching &ldquo;{searchQuery.trim()}&rdquo;
-            </button>
-          </div>
-        )}
+      {/* Bottom Quick-Compose Footer */}
+      <div className="p-2.5 border-t border-[#EFEFEC] dark:border-[#232320] grid grid-cols-2 gap-2 shrink-0 bg-[#FAFAF8] dark:bg-[#111110]">
+        <button
+          type="button"
+          onClick={() => onOpenNewMessage()}
+          className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#E5482E] dark:hover:bg-[#F06047] text-white dark:text-[#141413] dark:hover:text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+        >
+          <SquarePen className="w-3.5 h-3.5" />
+          New chat
+        </button>
+        <button
+          type="button"
+          onClick={onOpenCreateGroup}
+          className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+        >
+          <Users className="w-3.5 h-3.5" />
+          New group
+        </button>
       </div>
     </aside>
   );

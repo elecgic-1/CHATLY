@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Monitor,
   Shield,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -23,7 +24,13 @@ import {
   formatBanDurationRemaining,
   type AdminUserDetail,
 } from '../../services/admin/adminService';
-import type { BannedUserRecord, Conversation, UserPublicProfile } from '../../types/chatly';
+import { formatDeletionRemaining } from '../../services/users/accountDeletionService';
+import type {
+  AccountDeletionRecord,
+  BannedUserRecord,
+  Conversation,
+  UserPublicProfile,
+} from '../../types/chatly';
 import type { Timestamp } from 'firebase/firestore';
 
 function formatDateTime(ts?: Timestamp | null, isVi = false): string {
@@ -52,6 +59,7 @@ function getConversationTitle(
 interface UserDetailModalProps {
   user: UserPublicProfile | null;
   banInfo?: BannedUserRecord;
+  deletionInfo?: AccountDeletionRecord;
   conversations: Conversation[];
   usersMap: Record<string, UserPublicProfile>;
   busy?: boolean;
@@ -60,12 +68,15 @@ interface UserDetailModalProps {
   onBan: (user: UserPublicProfile) => void;
   onUnban: (user: UserPublicProfile) => void;
   onClearNote: (user: UserPublicProfile) => void;
+  onDeleteAccount: (user: UserPublicProfile) => void;
+  onCancelDeletion: (user: UserPublicProfile) => void;
   onInspectConversation: (conv: Conversation) => void;
 }
 
 export function UserDetailModal({
   user,
   banInfo,
+  deletionInfo,
   conversations,
   usersMap,
   busy = false,
@@ -74,6 +85,8 @@ export function UserDetailModal({
   onBan,
   onUnban,
   onClearNote,
+  onDeleteAccount,
+  onCancelDeletion,
   onInspectConversation,
 }: UserDetailModalProps) {
   const { t, language } = useLanguage();
@@ -155,6 +168,14 @@ export function UserDetailModal({
                     </span>
                   </>
                 )}
+                {deletionInfo && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                      {t('admin.pendingDeleteBadge')} · {formatDeletionRemaining(deletionInfo, isVi)}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -182,6 +203,26 @@ export function UserDetailModal({
               </p>
               <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92] font-mono">
                 {formatDateTime(banInfo.bannedAt, isVi)}
+              </p>
+            </div>
+          )}
+
+          {/* Pending Deletion Notice */}
+          {deletionInfo && (
+            <div className="rounded-xl bg-amber-500/8 border border-amber-500/25 px-4 py-3 text-xs space-y-1">
+              <p className="font-semibold text-amber-700 dark:text-amber-400">
+                {deletionInfo.deletedBy === 'admin'
+                  ? t('del.popupTitleAdmin')
+                  : t('del.popupTitleSelf')}{' '}
+                · {formatDeletionRemaining(deletionInfo, isVi)}
+              </p>
+              {deletionInfo.reason?.trim() && (
+                <p className="text-[#454540] dark:text-[#C8C7C0] break-words">
+                  {t('del.adminMessageLabel')}: {deletionInfo.reason}
+                </p>
+              )}
+              <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92] font-mono">
+                {t('del.scheduledAtLabel')}: {formatDateTime(deletionInfo.scheduledDeleteAt, isVi)}
               </p>
             </div>
           )}
@@ -388,6 +429,26 @@ export function UserDetailModal({
               >
                 <Ban className="w-3.5 h-3.5" />
                 BAN
+              </button>
+            )}
+            {deletionInfo ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onCancelDeletion(user)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/18 text-amber-700 dark:text-amber-300 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {t('admin.cancelDeleteBtn')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onDeleteAccount(user)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {t('admin.deleteAccountBtn')}
               </button>
             )}
           </div>

@@ -62,7 +62,16 @@ import {
   sendBroadcastNotificationAdmin,
   unbanUserAdmin,
 } from '../../services/admin/adminService';
+import {
+  cancelAdminAccountDeletion,
+  fetchAllAccountDeletionsAdmin,
+  formatDeletionRemaining,
+  isDeletionExpired,
+  scheduleAdminAccountDeletion,
+  sweepExpiredDeletionsAdmin,
+} from '../../services/users/accountDeletionService';
 import type {
+  AccountDeletionRecord,
   AdminAppConfig,
   AdminAuditLog,
   BannedUserRecord,
@@ -106,6 +115,7 @@ export function AdminPage() {
 
   const [users, setUsers] = useState<UserPublicProfile[]>([]);
   const [banned, setBanned] = useState<BannedUserRecord[]>([]);
+  const [deletions, setDeletions] = useState<AccountDeletionRecord[]>([]);
   const [banTick, setBanTick] = useState(0);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [files, setFiles] = useState<UploadedFileRecord[]>([]);
@@ -147,6 +157,8 @@ export function AdminPage() {
   const [banTarget, setBanTarget] = useState<UserPublicProfile | null>(null);
   const [banReason, setBanReason] = useState('');
   const [banDuration, setBanDuration] = useState('0');
+  const [deleteUserTarget, setDeleteUserTarget] = useState<UserPublicProfile | null>(null);
+  const [deleteUserReason, setDeleteUserReason] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [deleteConvTarget, setDeleteConvTarget] = useState<Conversation | null>(null);
   const [deleteFileTarget, setDeleteFileTarget] = useState<UploadedFileRecord | null>(null);
@@ -159,7 +171,7 @@ export function AdminPage() {
     if (isManualRefresh) setRefreshing(true);
     else setLoading(true);
     try {
-      const [u, b, c, f, l, calls, cfg] = await Promise.all([
+      const [u, b, c, f, l, calls, cfg, dels] = await Promise.all([
         fetchAllUsersAdmin(150),
         fetchBannedUsersAdmin(),
         fetchConversationsAdmin(200),
@@ -167,15 +179,34 @@ export function AdminPage() {
         fetchAdminLogs(100),
         fetchCallsCountAdmin(),
         fetchAdminConfig(),
+        fetchAllAccountDeletionsAdmin(),
       ]);
       const activeBans = b.filter((rec) => isBanActive(rec));
       const expiredBans = b.filter((rec) => !isBanActive(rec));
       if (expiredBans.length > 0) {
         cleanupExpiredBansAdmin(expiredBans).catch(() => {});
       }
-      setUsers(u);
+
+      const actor = firebaseUser?.uid || '';
+      const activeDels = dels.filter((d) => !d.purged && !isDeletionExpired(d));
+      const expiredDels = dels.filter((d) => !d.purged && isDeletionExpired(d));
+      if (actor && expiredDels.length > 0) {
+        await sweepExpiredDeletionsAdmin(actor, expiredDels).catch(() => {});
+        const purgedSet = new Set([
+          ...dels.filter((d) => d.purged).map((d) => d.uid),
+          ...expiredDels.map((d) => d.uid),
+        ]);
+        const refreshedConvs = await fetchConversationsAdmin(200).catch(() => c);
+        setUsers(u.filter((user) => !purgedSet.has(user.uid)));
+        setConversations(refreshedConvs);
+      } else {
+        const purgedSet = new Set(dels.filter((d) => d.purged).map((d) => d.uid));
+        setUsers(u.filter((user) => !purgedSet.has(user.uid)));
+        setConversations(c);
+      }
+
       setBanned(activeBans);
-      setConversations(c);
+      setDeletions(activeDels);
       setFiles(f);
       setLogs(l);
       setCallsCount(calls);
@@ -187,15 +218,17 @@ export function AdminPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isAdmin, showToast, t]);
+  }, [firebaseUser?.uid, isAdmin, showToast, t]);
 
   useEffect(() => {
     loadAll(false);
   }, [loadAll]);
 
   const hasTimedBan = useMemo(
-    () => banned.some((b) => b.expiresAt && typeof b.expiresAt.toMillis === 'function'),
-    [banned]
+    () =>
+      banned.some((b) => b.expiresAt && typeof b.expiresAt.toMillis === 'function') ||
+      deletions.length > 0,
+    [banned, deletions]
   );
 
   useEffect(() => {
@@ -211,6 +244,17 @@ export function AdminPage() {
     cleanupExpiredBansAdmin(expiredNow).catch(() => {});
   }, [banTick, banned]);
 
+  useEffect(() => {
+    const actor = firebaseUser?.uid || '';
+    if (!actor) return;
+    const expiredNow = deletions.filter((d) => !d.purged && isDeletionExpired(d));
+    if (expiredNow.length === 0) return;
+    setDeletions((prev) => prev.filter((d) => !isDeletionExpired(d)));
+    sweepExpiredDeletionsAdmin(actor, expiredNow)
+      .then(() => loadAll(true))
+      .catch(() => {});
+  }, [banTick, deletions, firebaseUser?.uid, loadAll]);
+
   const bannedMap = useMemo(() => {
     const map: Record<string, BannedUserRecord> = {};
     banned.forEach((b) => {
@@ -220,6 +264,16 @@ export function AdminPage() {
     });
     return map;
   }, [banned, banTick]);
+
+  const deletionsMap = useMemo(() => {
+    const map: Record<string, AccountDeletionRecord> = {};
+    deletions.forEach((d) => {
+      if (!d.purged && !isDeletionExpired(d)) {
+        map[d.uid] = d;
+      }
+    });
+    return map;
+  }, [deletions, banTick]);
 
   const usersMap = useMemo(() => {
     const map: Record<string, UserPublicProfile> = {};
@@ -324,6 +378,47 @@ export function AdminPage() {
       await loadAll(true);
     } catch (err) {
       showToast(t('admin.unbanFailed'), 'error', err instanceof Error ? err.message : undefined);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteUser = async () => {
+    if (!deleteUserTarget || !actorUid) return;
+    setActionBusy(true);
+    try {
+      await scheduleAdminAccountDeletion(actorUid, deleteUserTarget, deleteUserReason);
+      showToast(
+        t('admin.deleteScheduledToast', { username: deleteUserTarget.username }),
+        'success'
+      );
+      setDeleteUserTarget(null);
+      setDeleteUserReason('');
+      await loadAll(true);
+    } catch (err) {
+      showToast(
+        t('admin.deleteScheduleFailed'),
+        'error',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleCancelUserDeletion = async (user: UserPublicProfile) => {
+    if (!actorUid) return;
+    setActionBusy(true);
+    try {
+      await cancelAdminAccountDeletion(actorUid, user);
+      showToast(t('admin.deleteCancelledToast', { username: user.username }), 'success');
+      await loadAll(true);
+    } catch (err) {
+      showToast(
+        t('admin.deleteScheduleFailed'),
+        'error',
+        err instanceof Error ? err.message : undefined
+      );
     } finally {
       setActionBusy(false);
     }
@@ -821,6 +916,7 @@ export function AdminPage() {
                       <div className="divide-y divide-[#EFEFEC] dark:divide-[#232320]">
                         {filteredUsers.map((u) => {
                           const banInfo = bannedMap[u.uid];
+                          const delInfo = deletionsMap[u.uid];
                           const isSelfAdmin = u.usernameLowercase === ADMIN_USERNAME;
                           return (
                             <div
@@ -866,13 +962,21 @@ export function AdminPage() {
                                         </span>
                                       </>
                                     )}
+                                    {delInfo && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                                          {t('admin.pendingDeleteBadge')} ({formatDeletionRemaining(delInfo, isVi)})
+                                        </span>
+                                      </>
+                                    )}
                                   </div>
                                 </div>
                               </div>
 
                               {!isSelfAdmin && (
                                 <div
-                                  className="flex items-center gap-2 shrink-0"
+                                  className="flex flex-wrap items-center gap-2 shrink-0"
                                   onClick={(e) => e.stopPropagation()}
                                 >
                                   <button
@@ -910,6 +1014,29 @@ export function AdminPage() {
                                     >
                                       <Ban className="w-3.5 h-3.5" />
                                       BAN
+                                    </button>
+                                  )}
+                                  {delInfo ? (
+                                    <button
+                                      type="button"
+                                      disabled={actionBusy}
+                                      onClick={() => handleCancelUserDeletion(u)}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-500/35 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                                    >
+                                      {t('admin.cancelDeleteBtn')}
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={actionBusy}
+                                      onClick={() => {
+                                        setDeleteUserTarget(u);
+                                        setDeleteUserReason('');
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-500/35 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      {t('admin.deleteAccountBtn')}
                                     </button>
                                   )}
                                 </div>
@@ -1385,6 +1512,7 @@ export function AdminPage() {
       <UserDetailModal
         user={selectedUser}
         banInfo={selectedUser ? bannedMap[selectedUser.uid] : undefined}
+        deletionInfo={selectedUser ? deletionsMap[selectedUser.uid] : undefined}
         conversations={conversations}
         usersMap={usersMap}
         busy={actionBusy}
@@ -1400,6 +1528,12 @@ export function AdminPage() {
         }}
         onUnban={handleUnban}
         onClearNote={handleClearNote}
+        onDeleteAccount={(u) => {
+          setSelectedUser(null);
+          setDeleteUserTarget(u);
+          setDeleteUserReason('');
+        }}
+        onCancelDeletion={handleCancelUserDeletion}
         onInspectConversation={openConversationAudit}
       />
 
@@ -1591,14 +1725,98 @@ export function AdminPage() {
           document.body
         )}
 
-      {/* Delete Conversation Modal */}
+      {/* Delete User Account Modal (24h Grace + Custom Message) */}
+      {deleteUserTarget &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl border border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#181816] p-5 sm:p-6 shadow-2xl space-y-4 animate-chatly-in"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-lg font-semibold">
+                    {t('admin.deleteAccountTitle', { username: deleteUserTarget.username })}
+                  </h2>
+                  <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-1 leading-relaxed">
+                    {t('admin.deleteAccountDesc')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeleteUserTarget(null)}
+                  disabled={actionBusy}
+                  aria-label={t('common.close')}
+                  className="p-1.5 rounded-lg text-[#85847E] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-1">
+                  {t('admin.deleteMessageLabel')}
+                </label>
+                <textarea
+                  rows={3}
+                  maxLength={400}
+                  value={deleteUserReason}
+                  onChange={(e) => setDeleteUserReason(e.target.value)}
+                  placeholder={t('admin.deleteMessagePlaceholder')}
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm focus:outline-none focus:border-rose-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => setDeleteUserTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] text-xs font-semibold hover:bg-[#F4F4F1] dark:hover:bg-[#232320] cursor-pointer"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={handleConfirmDeleteUser}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {actionBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {t('admin.confirmDeleteAccount')}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Delete Conversation / Group Modal */}
       <ConfirmModal
         open={Boolean(deleteConvTarget)}
-        title={t('admin.deleteConvTitle')}
-        description={t('admin.deleteConvDesc', {
-          name: deleteConvTarget?.groupName || deleteConvTarget?.id || '',
-        })}
-        confirmLabel={t('admin.deleteBtn')}
+        title={
+          deleteConvTarget?.type === 'group'
+            ? t('admin.deleteGroupTitle')
+            : t('admin.deleteConvTitle')
+        }
+        description={
+          deleteConvTarget?.type === 'group'
+            ? t('admin.deleteGroupDesc', {
+                name: deleteConvTarget?.groupName || deleteConvTarget?.id || '',
+              })
+            : t('admin.deleteConvDesc', {
+                name: deleteConvTarget?.groupName || deleteConvTarget?.id || '',
+              })
+        }
+        confirmLabel={
+          deleteConvTarget?.type === 'group'
+            ? t('admin.deleteGroupBtn')
+            : t('admin.deleteBtn')
+        }
         danger
         loading={actionBusy}
         onConfirm={handleDeleteConversation}

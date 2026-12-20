@@ -13,7 +13,13 @@ import {
   ChevronRight,
   Download,
   Globe,
+  Trash2,
+  AlertTriangle,
+  MailCheck,
+  Loader2,
+  X,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -28,17 +34,25 @@ import {
   updateUserSettings,
 } from '../../services/users/userService';
 import { requestPushNotificationsPermission } from '../../services/notifications/notificationService';
-import { logoutCurrentUser } from '../../services/auth/authService';
+import { logoutCurrentUser, requestRegistrationOtp } from '../../services/auth/authService';
 import { fetchPublicDesktopDownloadUrl } from '../../services/admin/adminService';
+import {
+  cancelSelfAccountDeletion,
+  formatDeletionRemaining,
+  isDeletionExpired,
+  scheduleSelfAccountDeletion,
+  verifyOwnEmailForDeletion,
+} from '../../services/users/accountDeletionService';
 import type { AppLanguage, DeviceSessionRecord, ThemeMode, UserSettings } from '../../types/chatly';
 import { formatConversationTime } from '../../utils/validation';
 
 export default function SettingsPage() {
   const navigate = useNavigate();
-  const { profile, privateInfo, isAdmin, refreshPrivateInfo } = useAuth();
+  const { firebaseUser, profile, privateInfo, isAdmin, deletionRecord, refreshPrivateInfo } = useAuth();
   const { theme, setTheme } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const { showToast } = useToast();
+  const isVi = language === 'vi';
 
   const [settings, setSettings] = useState<UserSettings>(
     privateInfo?.settings || DEFAULT_USER_SETTINGS
@@ -46,6 +60,16 @@ export default function SettingsPage() {
   const [sessions, setSessions] = useState<DeviceSessionRecord[]>([]);
   const [revoking, setRevoking] = useState(false);
   const [downloadUrl, setDownloadUrl] = useState('');
+
+  // Permanent account deletion modal state
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [otpError, setOtpError] = useState('');
+  const [cancellingDeletion, setCancellingDeletion] = useState(false);
 
   const isDesktopApp =
     typeof window !== 'undefined' && Boolean(window.chatlyDesktop?.isDesktop);
@@ -74,7 +98,86 @@ export default function SettingsPage() {
     return subscribeDeviceSessions(profile.uid, setSessions);
   }, [profile?.uid]);
 
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setOtpCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [otpCooldown]);
+
   if (!profile) return null;
+
+  const accountEmail = (privateInfo?.email || firebaseUser?.email || '').trim();
+  const hasPendingDeletion = Boolean(
+    deletionRecord && !deletionRecord.purged && !isDeletionExpired(deletionRecord)
+  );
+
+  const openDeleteModal = () => {
+    setOtpError('');
+    setOtpCode('');
+    setOtpSent(false);
+    setDeleteModalOpen(true);
+  };
+
+  const handleSendDeleteOtp = async () => {
+    if (!accountEmail || otpSending || otpCooldown > 0) return;
+    setOtpError('');
+    setOtpSending(true);
+    try {
+      const res = await requestRegistrationOtp({
+        email: accountEmail,
+        username: profile.username,
+        displayName: profile.displayName,
+        purpose: 'verify',
+      });
+      setOtpSent(true);
+      setOtpCooldown(res.cooldownSeconds || 120);
+      showToast(t('del.otpSentTitle'), 'success', t('del.otpSentDesc', { email: res.maskedEmail }));
+    } catch (err: unknown) {
+      const e = err as Error & { retryAfterSeconds?: number };
+      if (typeof e.retryAfterSeconds === 'number' && e.retryAfterSeconds > 0) {
+        setOtpCooldown(e.retryAfterSeconds);
+      }
+      setOtpError(e.message || t('del.otpSendFailed'));
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleConfirmSelfDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanOtp = otpCode.replace(/\D/g, '').slice(0, 6);
+    if (!accountEmail || cleanOtp.length !== 6 || otpVerifying) return;
+    setOtpError('');
+    setOtpVerifying(true);
+    try {
+      await verifyOwnEmailForDeletion({
+        email: accountEmail,
+        otp: cleanOtp,
+      });
+      await scheduleSelfAccountDeletion(profile.uid, profile);
+      setDeleteModalOpen(false);
+      showToast(t('del.scheduledSelfToast'), 'info', t('del.scheduledSelfDesc'));
+    } catch (err: unknown) {
+      setOtpError((err as Error).message || t('del.otpVerifyFailed'));
+    } finally {
+      setOtpVerifying(false);
+    }
+  };
+
+  const handleCancelSelfDelete = async () => {
+    if (cancellingDeletion) return;
+    setCancellingDeletion(true);
+    try {
+      await cancelSelfAccountDeletion(profile.uid);
+      showToast(t('del.cancelledToast'), 'success');
+    } catch (err: unknown) {
+      showToast(t('common.error'), 'error', (err as Error).message);
+    } finally {
+      setCancellingDeletion(false);
+    }
+  };
 
   const persistSettings = async (next: UserSettings) => {
     setSettings(next);
@@ -449,7 +552,180 @@ export default function SettingsPage() {
             </button>
           </div>
         </section>
+
+        {/* Danger Zone: Permanent Account Deletion */}
+        {!isAdmin && (
+          <section className="rounded-2xl border border-rose-500/30 bg-white dark:bg-[#181816] p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-display text-base font-semibold text-rose-600 dark:text-rose-400">
+                  {t('del.settingsTitle')}
+                </h2>
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-1 leading-relaxed">
+                  {t('del.settingsDesc')}
+                </p>
+              </div>
+            </div>
+
+            {hasPendingDeletion && deletionRecord ? (
+              <div className="rounded-xl border border-rose-500/25 bg-rose-500/6 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">
+                      {deletionRecord.deletedBy === 'admin'
+                        ? t('del.popupTitleAdmin')
+                        : t('del.popupTitleSelf')}
+                    </p>
+                    <p className="text-[11px] font-mono text-[#6E6E68] dark:text-[#9A9A92] mt-0.5">
+                      {t('del.scheduledAtLabel')}:{' '}
+                      {deletionRecord.scheduledDeleteAt?.toDate?.().toLocaleString(isVi ? 'vi-VN' : 'en-US')}
+                      {' · '}
+                      {formatDeletionRemaining(deletionRecord, isVi)}
+                    </p>
+                  </div>
+                  {deletionRecord.deletedBy === 'self' && (
+                    <button
+                      type="button"
+                      disabled={cancellingDeletion}
+                      onClick={handleCancelSelfDelete}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-white dark:bg-[#141413] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] cursor-pointer shrink-0 disabled:opacity-50"
+                    >
+                      {cancellingDeletion && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      {t('del.cancelDeletionBtn')}
+                    </button>
+                  )}
+                </div>
+                {deletionRecord.deletedBy === 'admin' && deletionRecord.reason && (
+                  <p className="text-xs text-[#141413] dark:text-[#F5F4F0] border-t border-rose-500/15 pt-2">
+                    <span className="font-semibold">{t('del.adminMessageLabel')}:</span>{' '}
+                    {deletionRecord.reason}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={openDeleteModal}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {t('del.settingsBtn')}
+                </button>
+              </div>
+            )}
+          </section>
+        )}
       </main>
+
+      {/* Email Verification Modal for Self Account Deletion */}
+      {deleteModalOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[130] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl border border-[#DFDFDA] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 shadow-2xl space-y-4 animate-chatly-in"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                    <MailCheck className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                      {t('del.modalTitle')}
+                    </h2>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                      {t('del.modalSubtitle')}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={otpSending || otpVerifying}
+                  onClick={() => setDeleteModalOpen(false)}
+                  aria-label={t('common.close')}
+                  className="p-1.5 rounded-lg text-[#85847E] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-xl bg-[#F7F7F5] dark:bg-[#0C0C0B] border border-[#E4E4E0] dark:border-[#282825] px-3.5 py-2.5 text-xs space-y-1">
+                <p className="text-[#6E6E68] dark:text-[#9A9A92]">{t('del.verifyEmailTarget')}</p>
+                <p className="font-mono font-semibold text-[#141413] dark:text-[#F5F4F0] break-all">
+                  {accountEmail || t('admin.unavailable')}
+                </p>
+              </div>
+
+              <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] leading-relaxed">
+                {t('del.consequenceDesc')}
+              </p>
+
+              <form onSubmit={handleConfirmSelfDelete} className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder={t('del.otpPlaceholder')}
+                    disabled={!otpSent || otpVerifying}
+                    className="flex-1 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm font-mono tracking-[0.22em] text-center text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-rose-500 disabled:opacity-50"
+                  />
+                  <button
+                    type="button"
+                    disabled={!accountEmail || otpSending || otpCooldown > 0}
+                    onClick={handleSendDeleteOtp}
+                    className="px-3.5 py-2.5 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  >
+                    {otpSending ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : otpCooldown > 0 ? (
+                      `${otpCooldown}s`
+                    ) : otpSent ? (
+                      t('del.resendCode')
+                    ) : (
+                      t('del.sendCode')
+                    )}
+                  </button>
+                </div>
+
+                {otpError && (
+                  <p className="text-xs text-rose-600 dark:text-rose-400 break-words">{otpError}</p>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    disabled={otpVerifying}
+                    onClick={() => setDeleteModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] text-xs font-semibold hover:bg-[#F4F4F1] dark:hover:bg-[#232320] cursor-pointer"
+                  >
+                    {t('common.cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!otpSent || otpCode.length !== 6 || otpVerifying}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {otpVerifying && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {t('del.confirmDeleteBtn')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

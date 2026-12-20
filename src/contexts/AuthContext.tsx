@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { auth } from '../services/firebase/config';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from '../services/firebase/config';
 import {
   getUserPrivateInfo,
   getUserPublicProfile,
@@ -11,6 +12,11 @@ import {
   subscribeUserProfile,
   getCurrentSessionId,
 } from '../services/users/userService';
+import {
+  executeExpiredAccountPurge,
+  isDeletionExpired,
+  subscribeOwnAccountDeletion,
+} from '../services/users/accountDeletionService';
 import {
   subscribeOneTimeSystemAlerts,
   triggerDesktopAlert,
@@ -23,6 +29,7 @@ import {
   verifyIsAdminUid,
 } from '../services/admin/adminService';
 import type {
+  AccountDeletionRecord,
   BannedUserRecord,
   BlockedUserRecord,
   CallSession,
@@ -40,6 +47,10 @@ interface AuthContextValue {
   privateInfo: UserPrivateInfo | null;
   isAdmin: boolean;
   banRecord: BannedUserRecord | null;
+  deletionRecord: AccountDeletionRecord | null;
+  deletionNoticeDismissed: boolean;
+  dismissDeletionNotice: () => void;
+  purgingDeletedAccount: boolean;
   needsProfileCompletion: boolean;
   blockedUsers: BlockedUserRecord[];
   incomingCall: CallSession | null;
@@ -55,6 +66,10 @@ const AuthContext = createContext<AuthContextValue>({
   privateInfo: null,
   isAdmin: false,
   banRecord: null,
+  deletionRecord: null,
+  deletionNoticeDismissed: false,
+  dismissDeletionNotice: () => {},
+  purgingDeletedAccount: false,
   needsProfileCompletion: false,
   blockedUsers: [],
   incomingCall: null,
@@ -70,6 +85,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [privateInfo, setPrivateInfo] = useState<UserPrivateInfo | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [banRecord, setBanRecord] = useState<BannedUserRecord | null>(null);
+  const [deletionRecord, setDeletionRecord] = useState<AccountDeletionRecord | null>(null);
+  const [deletionNoticeDismissed, setDeletionNoticeDismissed] = useState(false);
+  const [purgingDeletedAccount, setPurgingDeletedAccount] = useState(false);
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([]);
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
@@ -80,6 +98,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   setThemeRef.current = setTheme;
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
+  const purgeTriggeredRef = useRef<string | null>(null);
+  const prevDeletionIdRef = useRef<string | null>(null);
 
   const refreshPrivateInfo = async () => {
     if (!auth.currentUser) return;
@@ -90,14 +110,51 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const triggerAccountPurgeOnce = async (
+    uid: string,
+    usernameLowercase?: string
+  ) => {
+    if (purgeTriggeredRef.current === uid) return;
+    purgeTriggeredRef.current = uid;
+    setPurgingDeletedAccount(true);
+    try {
+      await executeExpiredAccountPurge(uid, {
+        mode: 'self',
+        usernameLowercase,
+      });
+      const isVi = (() => {
+        try {
+          return localStorage.getItem('chatly_language') === 'vi';
+        } catch {
+          return false;
+        }
+      })();
+      showToastRef.current(
+        isVi ? 'Tài khoản đã bị xóa vĩnh viễn' : 'Account permanently deleted',
+        'info',
+        isVi
+          ? 'Thời hạn 24 giờ đã kết thúc. Dữ liệu và đoạn chat đã được dọn dẹp.'
+          : 'The 24-hour notice window ended. Your profile and direct chats were removed.'
+      );
+    } finally {
+      setPurgingDeletedAccount(false);
+    }
+  };
+
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
+      setDeletionNoticeDismissed(false);
+      prevDeletionIdRef.current = null;
+
       if (!user) {
+        purgeTriggeredRef.current = null;
         setProfile(null);
         setPrivateInfo(null);
         setIsAdmin(false);
         setBanRecord(null);
+        setDeletionRecord(null);
+        setPurgingDeletedAccount(false);
         setBlockedUsers([]);
         setIncomingCall(null);
         setProfileLoaded(true);
@@ -107,16 +164,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setProfileLoaded(false);
       try {
-        const [pub, priv, adminFlag, banned] = await Promise.all([
+        const [pub, priv, adminFlag, banned, deletionSnap] = await Promise.all([
           getUserPublicProfile(user.uid),
           getUserPrivateInfo(user.uid),
           verifyIsAdminUid(user.uid),
           getBannedRecord(user.uid),
+          getDoc(doc(db, 'accountDeletions', user.uid)).catch(() => null),
         ]);
+
+        const delData =
+          deletionSnap && deletionSnap.exists()
+            ? (deletionSnap.data() as AccountDeletionRecord)
+            : null;
+
+        if (delData && (delData.purged || isDeletionExpired(delData))) {
+          setDeletionRecord(delData);
+          setProfile(null);
+          setPrivateInfo(null);
+          setIsAdmin(false);
+          setBanRecord(null);
+          setProfileLoaded(true);
+          setAuthReady(true);
+          await triggerAccountPurgeOnce(user.uid, delData.username || pub?.usernameLowercase);
+          return;
+        }
+
         setProfile(pub);
         setPrivateInfo(priv);
         setIsAdmin(adminFlag);
         setBanRecord(banned);
+        setDeletionRecord(delData);
         if (priv?.settings?.theme) {
           setThemeRef.current(priv.settings.theme);
         }
@@ -125,6 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setPrivateInfo(null);
         setIsAdmin(false);
         setBanRecord(null);
+        setDeletionRecord(null);
       } finally {
         setProfileLoaded(true);
         setAuthReady(true);
@@ -133,7 +211,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsubscribeAuth;
   }, []);
 
-  // Subscribe to profile, presence, blocked users, notifications, incoming calls, and device sessions
+  // Subscribe to profile, presence, blocked users, notifications, incoming calls, device sessions, and account deletion
   useEffect(() => {
     const uid = firebaseUser?.uid;
     if (!authReady || !uid) return;
@@ -143,8 +221,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfileLoaded(true);
     });
 
+    const unsubDeletion = subscribeOwnAccountDeletion(uid, (rec) => {
+      setDeletionRecord(rec);
+      if (rec && (rec.purged || isDeletionExpired(rec))) {
+        triggerAccountPurgeOnce(uid, rec.username || profile?.usernameLowercase);
+        return;
+      }
+      if (rec) {
+        const markerKey = `${rec.uid}:${rec.requestedAt?.toMillis?.() || 0}:${rec.deletedBy}`;
+        if (prevDeletionIdRef.current !== markerKey) {
+          prevDeletionIdRef.current = markerKey;
+          setDeletionNoticeDismissed(false);
+        }
+      } else {
+        prevDeletionIdRef.current = null;
+      }
+    });
+
     if (!profile) {
-      return () => unsubProfile();
+      return () => {
+        unsubProfile();
+        unsubDeletion();
+      };
     }
 
     setPresenceStatus(uid, true);
@@ -233,6 +331,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       unsubProfile();
+      unsubDeletion();
       unsubSessions();
       unsubKick();
       unsubBan();
@@ -246,7 +345,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [authReady, firebaseUser?.uid, Boolean(profile)]);
 
-  const needsProfileCompletion = Boolean(authReady && firebaseUser && profileLoaded && !profile);
+  // Automatically execute purge if 24-hour deadline elapses while user has an open session
+  useEffect(() => {
+    if (!firebaseUser?.uid || !deletionRecord || deletionRecord.purged) return;
+    const msLeft = (deletionRecord.scheduledDeleteAt?.toMillis?.() || 0) - Date.now();
+    if (msLeft <= 0) {
+      triggerAccountPurgeOnce(
+        firebaseUser.uid,
+        deletionRecord.username || profile?.usernameLowercase
+      );
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      triggerAccountPurgeOnce(
+        firebaseUser.uid,
+        deletionRecord.username || profile?.usernameLowercase
+      );
+    }, Math.min(msLeft, 2_147_483_000));
+    return () => window.clearTimeout(timer);
+  }, [firebaseUser?.uid, deletionRecord, profile?.usernameLowercase]);
+
+  const accountAlreadyExpired = Boolean(
+    purgingDeletedAccount || deletionRecord?.purged || isDeletionExpired(deletionRecord)
+  );
+  const needsProfileCompletion = Boolean(
+    authReady && firebaseUser && profileLoaded && !profile && !accountAlreadyExpired
+  );
 
   return (
     <AuthContext.Provider
@@ -257,6 +381,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         privateInfo,
         isAdmin,
         banRecord,
+        deletionRecord,
+        deletionNoticeDismissed,
+        dismissDeletionNotice: () => setDeletionNoticeDismissed(true),
+        purgingDeletedAccount,
         needsProfileCompletion,
         blockedUsers,
         incomingCall,

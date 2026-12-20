@@ -5,6 +5,8 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { ChatlyLogo } from '../components/common/ChatlyLogo';
 import { logoutCurrentUser } from '../services/auth/authService';
 import { formatBanDurationRemaining, isBanActive } from '../services/admin/adminService';
+import { isDeletionExpired } from '../services/users/accountDeletionService';
+import { DeletionNoticeModal } from '../components/common/DeletionNoticeModal';
 import type { BannedUserRecord } from '../types/chatly';
 
 const LandingPage = lazy(() => import('../pages/LandingPage/LandingPage'));
@@ -87,14 +89,36 @@ function BannedGate({
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { authReady, firebaseUser, needsProfileCompletion, banRecord, isAdmin } = useAuth();
-  if (!authReady) return <FullScreenLoader />;
+  const {
+    authReady,
+    firebaseUser,
+    needsProfileCompletion,
+    banRecord,
+    deletionRecord,
+    deletionNoticeDismissed,
+    dismissDeletionNotice,
+    purgingDeletedAccount,
+    isAdmin,
+  } = useAuth();
+  if (!authReady || purgingDeletedAccount) return <FullScreenLoader />;
   if (!firebaseUser) return <Navigate to="/login" replace />;
+  if (deletionRecord && (deletionRecord.purged || isDeletionExpired(deletionRecord))) {
+    return <FullScreenLoader />;
+  }
   if (needsProfileCompletion) return <Navigate to="/complete-profile" replace />;
   if (banRecord && isBanActive(banRecord) && !isAdmin) {
     return <BannedGate banRecord={banRecord}>{children}</BannedGate>;
   }
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      <DeletionNoticeModal
+        record={deletionRecord}
+        dismissed={deletionNoticeDismissed}
+        onDismiss={dismissDeletionNotice}
+      />
+    </>
+  );
 }
 
 function GuestOnlyRoute({ children }: { children: React.ReactNode }) {

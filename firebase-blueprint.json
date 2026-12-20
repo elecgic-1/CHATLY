@@ -98,6 +98,7 @@
         "lastMessageAt": { "type": "string", "format": "date-time" },
         "pinnedMessageId": { "type": "string", "maxLength": 128 },
         "pinnedMessageText": { "type": "string", "maxLength": 500 },
+        "lastPurgedUid": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -247,6 +248,34 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["actorUid", "action", "createdAt"]
+    },
+    "AccountDeletion": {
+      "title": "AccountDeletion",
+      "description": "24-hour scheduled permanent account deletion marker without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "maxLength": 24 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "deletedBy": { "type": "string", "enum": ["self", "admin"] },
+        "hasNotice": { "type": "boolean" },
+        "requestedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "scheduledDeleteAt": { "type": "string", "format": "date-time" },
+        "purged": { "type": "boolean" },
+        "purgedAt": { "type": ["string", "null"], "format": "date-time" }
+      },
+      "required": ["uid", "deletedBy", "requestedBy", "requestedAt", "scheduledDeleteAt", "purged"]
+    },
+    "AccountDeletionNotice": {
+      "title": "AccountDeletionNotice",
+      "description": "Private admin message attached to a scheduled account deletion.",
+      "type": "object",
+      "properties": {
+        "reason": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reason", "updatedAt"]
     }
   },
   "firestore": {
@@ -309,6 +338,14 @@
     "/adminLogs/{logId}": {
       "schema": { "$ref": "#/entities/AdminLog" },
       "description": "Immutable admin audit log entries."
+    },
+    "/accountDeletions/{uid}": {
+      "schema": { "$ref": "#/entities/AccountDeletion" },
+      "description": "Scheduled 24h permanent account deletions and purge status."
+    },
+    "/accountDeletions/{uid}/private/notice": {
+      "schema": { "$ref": "#/entities/AccountDeletionNotice" },
+      "description": "Owner and admin-only deletion message attached by admin."
     }
   }
 }

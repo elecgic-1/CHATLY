@@ -248,12 +248,25 @@ export async function removeGroupMember(conversationId: string, targetUid: strin
 
 export async function leaveGroup(conversationId: string, currentUid: string): Promise<void> {
   try {
-    await updateDoc(doc(db, 'conversations', conversationId), {
-      participants: arrayRemove(currentUid),
-      adminIds: arrayRemove(currentUid),
+    const convRef = doc(db, 'conversations', conversationId);
+    const snap = await getDoc(convRef);
+    if (!snap.exists()) return;
+    const conv = snap.data() as Omit<Conversation, 'id'>;
+    const remaining = (conv.participants || []).filter((id) => id !== currentUid);
+    if (remaining.length === 0) {
+      await deleteDoc(convRef);
+      return;
+    }
+    let remainingAdmins = (conv.adminIds || []).filter((id) => id !== currentUid);
+    if (remainingAdmins.length === 0) {
+      remainingAdmins = [remaining[0]];
+    }
+    await updateDoc(convRef, {
+      participants: remaining,
+      adminIds: remainingAdmins,
       updatedAt: serverTimestamp(),
     });
-    await deleteDoc(doc(db, 'conversations', conversationId, 'members', currentUid));
+    await deleteDoc(doc(db, 'conversations', conversationId, 'members', currentUid)).catch(() => {});
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}`);
   }

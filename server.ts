@@ -750,6 +750,57 @@ async function startServer() {
     res.json({ ok: true, email: entry.email });
   });
 
+  // Remove a permanently deleted account from username/email directory (owner or @elecgic admin only)
+  app.post('/api/auth/purge-directory', async (req, res) => {
+    const decoded = await verifyBearerToken(req);
+    if (!decoded) {
+      res.status(401).json({ message: 'Authentication required.' });
+      return;
+    }
+
+    const rawTarget = typeof req.body?.targetUid === 'string' ? req.body.targetUid.trim() : '';
+    const targetUid = rawTarget || decoded.uid;
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
+      res.status(400).json({ message: 'Invalid user ID.' });
+      return;
+    }
+
+    const dir = readDirectory();
+    if (targetUid !== decoded.uid) {
+      let isCallerAdmin = dir['elecgic']?.uid === decoded.uid;
+      if (!isCallerAdmin && firebaseConfig.projectId) {
+        try {
+          const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
+          const adminDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(dbId)}/documents/usernames/elecgic`;
+          const resp = await fetch(adminDocUrl);
+          if (resp.ok) {
+            const json = (await resp.json()) as { fields?: { uid?: { stringValue?: string } } };
+            isCallerAdmin = json?.fields?.uid?.stringValue === decoded.uid;
+          }
+        } catch {
+          // ignore lookup failure
+        }
+      }
+      if (!isCallerAdmin) {
+        res.status(403).json({ message: 'Only the account owner or administrator can purge this directory entry.' });
+        return;
+      }
+    }
+
+    let removedCount = 0;
+    for (const key of Object.keys(dir)) {
+      if (dir[key]?.uid === targetUid) {
+        delete dir[key];
+        removedCount += 1;
+      }
+    }
+    if (removedCount > 0) {
+      writeDirectory(dir);
+    }
+
+    res.json({ purged: true, removedCount });
+  });
+
   // WebRTC ICE server configuration (STUN + optional TURN)
   app.get('/api/rtc/ice-servers', async (req, res) => {
     const decoded = await verifyBearerToken(req);

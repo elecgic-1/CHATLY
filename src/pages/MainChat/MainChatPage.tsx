@@ -58,6 +58,7 @@ import {
 import { triggerDesktopAlert } from '../../services/notifications/notificationService';
 import { logoutCurrentUser } from '../../services/auth/authService';
 import { fetchPublicDesktopDownloadUrl } from '../../services/admin/adminService';
+import { sweepExpiredDeletionsForPartner } from '../../services/users/accountDeletionService';
 import { formatConversationTime, playChimeSound } from '../../utils/validation';
 import type {
   ChatMessage,
@@ -232,9 +233,12 @@ export default function MainChatPage() {
     });
   }, [profile?.uid, privateInfo?.settings?.messageNotifications, soundEnabled, mutedMap]);
 
-  // Fetch participant profiles for conversations
+  // Fetch participant profiles for conversations & sweep any expired-deleted partners
   useEffect(() => {
     if (!profile) return;
+    if (conversations.length > 0) {
+      sweepExpiredDeletionsForPartner(profile.uid, conversations).catch(() => {});
+    }
     const neededUids = new Set<string>();
     conversations.forEach((c) => {
       c.participants.forEach((uid) => {
@@ -883,6 +887,7 @@ export default function MainChatPage() {
               members={activeMembers}
               messages={messages}
               isBlocked={isBlocked}
+              isPlatformAdmin={isAdmin}
               onToggleSearchInChat={() => setShowSearchInChat(true)}
               onOpenLightbox={(url, title, kind) => setLightboxMedia({ url, title, kind })}
               onDeleted={() => navigate('/chat')}
@@ -907,6 +912,7 @@ export default function MainChatPage() {
               members={activeMembers}
               messages={messages}
               isBlocked={isBlocked}
+              isPlatformAdmin={isAdmin}
               onToggleSearchInChat={() => {
                 setDetailsOpen(false);
                 setShowSearchInChat(true);

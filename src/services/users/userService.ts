@@ -331,7 +331,22 @@ export async function searchUsers(searchTerm: string, currentUid: string): Promi
       }
     }
 
-    const candidates = Array.from(merged.values());
+    let expiredDeletionUids = new Set<string>();
+    try {
+      const delSnap = await getDocs(query(collection(db, 'accountDeletions'), limit(150)));
+      const nowMs = Date.now();
+      delSnap.docs.forEach((d) => {
+        const data = d.data();
+        const ms = data?.scheduledDeleteAt?.toMillis?.();
+        if (data?.purged || (typeof ms === 'number' && ms <= nowMs)) {
+          expiredDeletionUids.add(d.id);
+        }
+      });
+    } catch {
+      // non-blocking
+    }
+
+    const candidates = Array.from(merged.values()).filter((u) => !expiredDeletionUids.has(u.uid));
 
     if (!qLower) {
       return candidates

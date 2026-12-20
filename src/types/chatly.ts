@@ -249,3 +249,18 @@ export interface UploadedFileRecord {
   chunkCount: number;
   createdAt: Timestamp;
 }
+
+export interface AccountDeletionRecord {
+  uid: string;
+  username?: string;
+  displayName?: string;
+  deletedBy: 'self' | 'admin';
+  hasNotice?: boolean;
+  reason?: string;
+  requestedBy: string;
+  requestedAt: Timestamp | null;
+  scheduledDeleteAt: Timestamp;
+  purged: boolean;
+  purgedAt?: Timestamp | null;
+}
+

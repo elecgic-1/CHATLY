@@ -265,7 +265,7 @@ export function AdminChatViewer({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold transition-colors cursor-pointer shrink-0"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                {t('admin.deleteBtn')}
+                {selectedConv.type === 'group' ? t('admin.deleteGroupBtn') : t('admin.deleteBtn')}
               </button>
             </div>
 

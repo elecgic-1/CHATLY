@@ -57,6 +57,7 @@ interface ChatDetailsPanelProps {
   members: ConversationMember[];
   messages: ChatMessage[];
   isBlocked: boolean;
+  isPlatformAdmin?: boolean;
   onToggleSearchInChat: () => void;
   onOpenLightbox: (url: string, title?: string, kind?: 'image' | 'video') => void;
   onDeleted: () => void;
@@ -73,6 +74,7 @@ export function ChatDetailsPanel({
   members,
   messages,
   isBlocked,
+  isPlatformAdmin = false,
   onToggleSearchInChat,
   onOpenLightbox,
   onDeleted,
@@ -96,7 +98,9 @@ export function ChatDetailsPanel({
   const [busy, setBusy] = useState(false);
 
   const isGroup = conversation.type === 'group';
-  const isAdmin = conversation.adminIds.includes(currentUser.uid);
+  const isGroupAdmin = conversation.adminIds.includes(currentUser.uid);
+  const isGroupOwner = isGroup && conversation.createdBy === currentUser.uid;
+  const canDeleteGroup = isGroup && (isGroupOwner || isPlatformAdmin);
   const myMemberDoc = members.find((m) => m.uid === currentUser.uid);
   const isMuted = Boolean(myMemberDoc?.muted);
   const activeThemeId: ChatThemeId = conversation.themeId || 'signal';
@@ -231,7 +235,7 @@ export function ChatDetailsPanel({
     try {
       await deleteConversation(conversation.id);
       setConfirmDeleteOpen(false);
-      showToast(t('det.convDeleted'), 'info');
+      showToast(isGroup ? t('det.groupDeleted') : t('det.convDeleted'), 'info');
       onDeleted();
     } catch (err: unknown) {
       showToast(t('det.deleteConvFailed'), 'error', (err as Error).message);
@@ -283,7 +287,7 @@ export function ChatDetailsPanel({
             size="xl"
             isGroup={isGroup}
           />
-          {isGroup && isAdmin && (
+          {isGroup && isGroupAdmin && (
             <>
               <input
                 ref={groupAvatarInputRef}
@@ -341,7 +345,7 @@ export function ChatDetailsPanel({
           </p>
         )}
 
-        {isGroup && isAdmin && !editingGroupName && (
+        {isGroup && isGroupAdmin && !editingGroupName && (
           <button
             type="button"
             onClick={() => {
@@ -515,7 +519,7 @@ export function ChatDetailsPanel({
             <h4 className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
               {t('details.members')} ({conversation.participants.length})
             </h4>
-            {isAdmin && (
+            {isGroupAdmin && (
               <button
                 type="button"
                 onClick={() => {
@@ -531,7 +535,7 @@ export function ChatDetailsPanel({
             )}
           </div>
 
-          {showAddMember && isAdmin && (
+          {showAddMember && isGroupAdmin && (
             <div className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] p-2.5 space-y-2 bg-[#F7F7F5] dark:bg-[#0C0C0B]">
               <input
                 type="text"
@@ -591,7 +595,7 @@ export function ChatDetailsPanel({
                       </p>
                     </div>
                   </div>
-                  {isAdmin && uid !== currentUser.uid && (
+                  {isGroupAdmin && uid !== currentUser.uid && (
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
@@ -768,23 +772,23 @@ export function ChatDetailsPanel({
           </button>
         )}
 
-        {(!isGroup || isAdmin) && (
+        {(!isGroup || canDeleteGroup) && (
           <button
             type="button"
             onClick={() => setConfirmDeleteOpen(true)}
             className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
           >
             <Trash2 className="w-4 h-4" />
-            {t('details.deleteChat')}
+            {isGroup ? t('details.deleteGroup') : t('details.deleteChat')}
           </button>
         )}
       </div>
 
       <ConfirmModal
         open={confirmDeleteOpen}
-        title={t('details.deleteTitle')}
-        description={t('det.deleteConfirmDesc')}
-        confirmLabel={t('common.delete')}
+        title={isGroup ? t('details.deleteGroupTitle') : t('details.deleteTitle')}
+        description={isGroup ? t('details.deleteGroupDesc') : t('det.deleteConfirmDesc')}
+        confirmLabel={isGroup ? t('details.deleteGroup') : t('common.delete')}
         danger
         loading={busy}
         onConfirm={handleDelete}

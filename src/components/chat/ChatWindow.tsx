@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Phone,
   Video,
@@ -188,6 +188,7 @@ export function ChatWindow({
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const messageListRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const emojiContainerRef = useRef<HTMLDivElement | null>(null);
@@ -195,6 +196,9 @@ export function ChatWindow({
   const typingTimeoutRef = useRef<number | null>(null);
   const lastTypingEmitRef = useRef<number>(0);
   const isNearBottomRef = useRef(true);
+  const programmaticScrollUntilRef = useRef<number>(0);
+  const lastScrolledConvRef = useRef<string>('');
+  const prevLastMsgIdRef = useRef<string | null>(null);
 
   const theme = getChatTheme(conversation.themeId);
   const quickEmoji = conversation.quickEmoji || '👍';
@@ -233,6 +237,9 @@ export function ChatWindow({
     setIsRecordingVoice(false);
     setShowMobileActions(false);
     isNearBottomRef.current = true;
+    lastScrolledConvRef.current = '';
+    prevLastMsgIdRef.current = null;
+    programmaticScrollUntilRef.current = 0;
     setShowScrollBottom(false);
   }, [conversation.id]);
 
@@ -309,12 +316,61 @@ export function ChatWindow({
     }
   };
 
-  // Auto-scroll when near bottom or switching threads
-  useEffect(() => {
-    if (!loadingOlder && isNearBottomRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    isNearBottomRef.current = true;
+    setShowScrollBottom(false);
+    if (behavior === 'auto') {
+      programmaticScrollUntilRef.current = Date.now() + 120;
+      el.scrollTop = el.scrollHeight;
+    } else {
+      programmaticScrollUntilRef.current = Date.now() + 700;
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     }
-  }, [nonDeletedMessages.length, conversation.id, loadingOlder]);
+  }, []);
+
+  // Snap to bottom when opening a conversation or finishing initial message load
+  useEffect(() => {
+    if (loadingMessages) return;
+    if (lastScrolledConvRef.current !== conversation.id) {
+      lastScrolledConvRef.current = conversation.id;
+      const last = nonDeletedMessages[nonDeletedMessages.length - 1];
+      prevLastMsgIdRef.current = last?.id ?? null;
+      requestAnimationFrame(() => scrollToBottom('auto'));
+    }
+  }, [conversation.id, loadingMessages, nonDeletedMessages, scrollToBottom]);
+
+  // Auto-scroll when a new message arrives (or user sends a message) while near bottom
+  useEffect(() => {
+    if (loadingMessages || loadingOlder) return;
+    const lastMsg = nonDeletedMessages[nonDeletedMessages.length - 1];
+    const lastId = lastMsg?.id ?? null;
+    if (lastId && lastId !== prevLastMsgIdRef.current) {
+      const isMineNew = lastMsg.senderId === currentUser.uid;
+      if (isNearBottomRef.current || isMineNew) {
+        requestAnimationFrame(() => scrollToBottom('smooth'));
+      }
+    }
+    prevLastMsgIdRef.current = lastId;
+  }, [nonDeletedMessages, currentUser.uid, loadingMessages, loadingOlder, scrollToBottom]);
+
+  // Keep pinned to bottom when async images/videos/typing resize the feed
+  useEffect(() => {
+    const listEl = messageListRef.current;
+    if (!listEl || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (!loadingOlder && isNearBottomRef.current) {
+        const container = scrollContainerRef.current;
+        if (container) {
+          programmaticScrollUntilRef.current = Date.now() + 100;
+          container.scrollTop = container.scrollHeight;
+        }
+      }
+    });
+    observer.observe(listEl);
+    return () => observer.disconnect();
+  }, [loadingOlder, conversation.id]);
 
   // Map latest message index seen by each other participant (Messenger-style mini Seen avatars)
   const latestSeenByMap = useMemo(() => {
@@ -338,7 +394,10 @@ export function ChatWindow({
     const el = scrollContainerRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const near = distanceFromBottom < 140;
+    const near = distanceFromBottom < 220;
+    if (!near && Date.now() < programmaticScrollUntilRef.current) {
+      return;
+    }
     isNearBottomRef.current = near;
     setShowScrollBottom(!near);
   };
@@ -416,6 +475,7 @@ export function ChatWindow({
       durationSec,
     });
     const attachment = await handle.promise;
+    isNearBottomRef.current = true;
     await sendMessage({
       conversationId: conversation.id,
       senderId: currentUser.uid,
@@ -744,10 +804,16 @@ export function ChatWindow({
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
+        onWheel={() => {
+          programmaticScrollUntilRef.current = 0;
+        }}
+        onTouchMove={() => {
+          programmaticScrollUntilRef.current = 0;
+        }}
         onClick={() => setReactingMessageId(null)}
         className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-4 sm:py-5"
       >
-        <div className="max-w-[820px] mx-auto w-full space-y-1.5">
+        <div ref={messageListRef} className="max-w-[820px] mx-auto w-full space-y-1.5">
         {hasMoreMessages && !loadingMessages && (
           <div className="flex justify-center pb-3">
             <button
@@ -1356,10 +1422,7 @@ export function ChatWindow({
       {showScrollBottom && (
         <button
           type="button"
-          onClick={() => {
-            isNearBottomRef.current = true;
-            messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-          }}
+          onClick={() => scrollToBottom('smooth')}
           aria-label={t('cw.scrollLatest')}
           className="absolute bottom-24 right-3 sm:bottom-28 sm:right-6 z-30 p-2.5 rounded-full border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] shadow-lg hover:scale-105 transition-transform cursor-pointer"
         >

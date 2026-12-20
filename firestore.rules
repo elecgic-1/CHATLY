@@ -127,7 +127,8 @@ service cloud.firestore {
           'type', 'directKey', 'participants', 'adminIds', 'groupName', 'groupAvatar',
           'themeId', 'quickEmoji', 'nicknames',
           'createdBy', 'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
-          'lastMessageAt', 'pinnedMessageId', 'pinnedMessageText', 'createdAt', 'updatedAt'
+          'lastMessageAt', 'pinnedMessageId', 'pinnedMessageText', 'lastPurgedUid',
+          'createdAt', 'updatedAt'
         ])
         && data.type in ['direct', 'group']
         && data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 50
@@ -148,7 +149,8 @@ service cloud.firestore {
         && (!('lastMessageSenderId' in data) || (data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128))
         && (!('lastMessageAt' in data) || data.lastMessageAt is timestamp)
         && (!('pinnedMessageId' in data) || (data.pinnedMessageId is string && data.pinnedMessageId.size() <= 128))
-        && (!('pinnedMessageText' in data) || (data.pinnedMessageText is string && data.pinnedMessageText.size() <= 500));
+        && (!('pinnedMessageText' in data) || (data.pinnedMessageText is string && data.pinnedMessageText.size() <= 500))
+        && (!('lastPurgedUid' in data) || isValidId(data.lastPurgedUid));
     }
 
     function isValidConversationMember(data, uid) {
@@ -344,6 +346,39 @@ service cloud.firestore {
         && (!('details' in data) || (data.details is string && data.details.size() <= 400));
     }
 
+    function isValidAccountDeletion(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'deletedBy', 'requestedBy', 'requestedAt', 'scheduledDeleteAt', 'purged'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'displayName', 'deletedBy', 'hasNotice',
+          'requestedBy', 'requestedAt', 'scheduledDeleteAt', 'purged', 'purgedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && data.deletedBy in ['self', 'admin']
+        && isValidId(data.requestedBy)
+        && data.requestedAt is timestamp
+        && data.scheduledDeleteAt is timestamp
+        && data.purged is bool
+        && (!('username' in data) || (data.username is string && data.username.size() <= 24))
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 60))
+        && (!('hasNotice' in data) || data.hasNotice is bool)
+        && (!('purgedAt' in data) || data.purgedAt == null || data.purgedAt is timestamp);
+    }
+
+    function isValidAccountDeletionNotice(data) {
+      return data.keys().hasAll(['reason', 'updatedAt'])
+        && data.keys().hasOnly(['reason', 'updatedAt'])
+        && data.reason is string && data.reason.size() <= 400
+        && data.updatedAt is timestamp;
+    }
+
+    function isExpiredDeletion(uid) {
+      return exists(/databases/$(database)/documents/accountDeletions/$(uid))
+        && request.time >= get(/databases/$(database)/documents/accountDeletions/$(uid)).data.scheduledDeleteAt;
+    }
+
     // --- Collection Rules ---
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid);
@@ -377,7 +412,7 @@ service cloud.firestore {
         && (!('bio' in incoming()) || (incoming().bio is string && incoming().bio.size() <= 240))
         && (!('statusNote' in incoming()) || (incoming().statusNote is string && incoming().statusNote.size() <= 80))
       );
-      allow delete: if false;
+      allow delete: if (isOwner(uid) || isAdmin()) && isValidId(uid);
 
       match /private/info {
         allow get: if (isOwner(uid) || isAdmin()) && isValidId(uid);
@@ -394,7 +429,7 @@ service cloud.firestore {
           && incoming().emailVerified == existing().emailVerified
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'settings', 'fcmTokens', 'updatedAt']);
-        allow delete: if false;
+        allow delete: if (isOwner(uid) || isAdmin()) && isValidId(uid);
       }
 
       match /blockedUsers/{targetUid} {
@@ -405,7 +440,7 @@ service cloud.firestore {
           && isValidBlockedUser(incoming())
           && incoming().targetUid == targetUid
           && incoming().createdAt == request.time;
-        allow delete: if isOwner(uid) && isValidId(uid) && isValidId(targetUid);
+        allow delete: if (isOwner(uid) || isAdmin()) && isValidId(uid) && isValidId(targetUid);
       }
 
       match /sessions/{sessionId} {
@@ -444,7 +479,7 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isSignedIn()
         && isValidLowerUsername(usernameLowercase)
-        && existing().uid == request.auth.uid;
+        && (existing().uid == request.auth.uid || isAdmin());
     }
 
     match /conversations/{conversationId} {
@@ -468,28 +503,52 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().type == existing().type
         && incoming().updatedAt == request.time
-        && request.auth.uid in existing().participants
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
-            'lastMessageAt', 'pinnedMessageId', 'pinnedMessageText',
-            'themeId', 'quickEmoji', 'nicknames', 'updatedAt'
-          ])
-          ||
           (
-            existing().type == 'group'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'adminIds', 'updatedAt'])
-            && !(request.auth.uid in incoming().participants)
-            && existing().participants.hasAll(incoming().participants)
-            && incoming().participants.size() == existing().participants.size() - 1
+            request.auth.uid in existing().participants
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
+                'lastMessageAt', 'pinnedMessageId', 'pinnedMessageText',
+                'themeId', 'quickEmoji', 'nicknames', 'updatedAt'
+              ])
+              ||
+              (
+                existing().type == 'group'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'adminIds', 'updatedAt'])
+                && !(request.auth.uid in incoming().participants)
+                && existing().participants.hasAll(incoming().participants)
+                && incoming().participants.size() == existing().participants.size() - 1
+              )
+              ||
+              (
+                existing().type == 'group'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'adminIds', 'lastPurgedUid', 'updatedAt'])
+                && 'lastPurgedUid' in incoming()
+                && isExpiredDeletion(incoming().lastPurgedUid)
+                && incoming().lastPurgedUid in existing().participants
+                && !(incoming().lastPurgedUid in incoming().participants)
+                && !(incoming().lastPurgedUid in incoming().adminIds)
+                && existing().participants.hasAll(incoming().participants)
+                && incoming().participants.size() == existing().participants.size() - 1
+              )
+              ||
+              (
+                existing().type == 'group'
+                && request.auth.uid in existing().adminIds
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'participants', 'adminIds', 'groupName', 'groupAvatar', 'updatedAt'
+                ])
+              )
+            )
           )
           ||
           (
-            existing().type == 'group'
-            && request.auth.uid in existing().adminIds
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'participants', 'adminIds', 'groupName', 'groupAvatar', 'updatedAt'
-            ])
+            isAdmin()
+            && existing().type == 'group'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'adminIds', 'lastPurgedUid', 'updatedAt'])
+            && existing().participants.hasAll(incoming().participants)
+            && incoming().participants.size() == existing().participants.size() - 1
           )
         );
       allow delete: if isSignedIn()
@@ -498,7 +557,11 @@ service cloud.firestore {
           isAdmin()
           || (
             request.auth.uid in existing().participants
-            && (existing().type == 'direct' || request.auth.uid in existing().adminIds)
+            && (
+              existing().type == 'direct'
+              || existing().createdBy == request.auth.uid
+              || existing().participants.size() <= 1
+            )
           )
         );
 
@@ -533,6 +596,7 @@ service cloud.firestore {
             isOwner(uid)
             || isAdmin()
             || request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.adminIds
+            || (isConversationParticipant(conversationId) && isExpiredDeletion(uid))
           );
       }
 
@@ -728,6 +792,57 @@ service cloud.firestore {
         && isValidAdminLog(incoming())
         && incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    match /accountDeletions/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 150;
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isValidAccountDeletion(incoming(), uid)
+        && incoming().requestedAt == request.time
+        && incoming().purged == false
+        && incoming().scheduledDeleteAt > request.time
+        && (
+          (isOwner(uid) && incoming().deletedBy == 'self' && incoming().requestedBy == request.auth.uid)
+          || (isAdmin() && incoming().deletedBy == 'admin' && incoming().requestedBy == request.auth.uid)
+        );
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidAccountDeletion(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().requestedAt == existing().requestedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'purged', 'purgedAt', 'deletedBy', 'hasNotice', 'requestedBy', 'scheduledDeleteAt'
+        ])
+        && (
+          isAdmin()
+          || (
+            isOwner(uid)
+            && isExpiredDeletion(uid)
+            && incoming().purged == true
+            && incoming().purgedAt == request.time
+            && incoming().deletedBy == existing().deletedBy
+            && incoming().requestedBy == existing().requestedBy
+            && incoming().scheduledDeleteAt == existing().scheduledDeleteAt
+          )
+        );
+      allow delete: if isSignedIn()
+        && isValidId(uid)
+        && (
+          isAdmin()
+          || (isOwner(uid) && existing().deletedBy == 'self' && !existing().purged)
+        );
+
+      match /private/notice {
+        allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+        allow create, update: if isAdmin()
+          && isValidId(uid)
+          && isValidAccountDeletionNotice(incoming())
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      }
     }
   }
 }

@@ -2,15 +2,19 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { CallModal } from '../components/chat/CallModal';
 import { useAuth } from './AuthContext';
 import { useLanguage } from './LanguageContext';
+import { useToast } from './ToastContext';
 import { sendCallLogMessage } from '../services/messages/messageService';
 import { triggerDesktopAlert } from '../services/notifications/notificationService';
-import type { CallSession, CallType } from '../types/chatly';
+import { evaluateInteractionPermission } from '../services/friends/friendService';
+import { getUserPublicProfile } from '../services/users/userService';
+import type { CallSession, CallType, PrivacyScope } from '../types/chatly';
 
 export interface OutgoingCallTarget {
   conversationId: string;
   calleeId: string;
   calleeName: string;
   calleeAvatar?: string;
+  calleePrivacyAllowCalls?: PrivacyScope;
   participantIds: string[];
   callType: CallType;
 }
@@ -77,8 +81,9 @@ function openSeparateCallPopup(routePath: string, callType: CallType): Window | 
 }
 
 export function CallProvider({ children }: { children: React.ReactNode }) {
-  const { profile, privateInfo, incomingCall } = useAuth();
+  const { profile, privateInfo, incomingCall, friendIds, blockedUsers } = useAuth();
   const { t } = useLanguage();
+  const { showToast } = useToast();
   const [outgoingCallTarget, setOutgoingCallTarget] = useState<OutgoingCallTarget | null>(null);
   const [latchedIncomingCall, setLatchedIncomingCall] = useState<CallSession | null>(null);
   const [dismissedCallId, setDismissedCallId] = useState<string | null>(null);
@@ -213,10 +218,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     t,
   ]);
 
-  const startCall = useCallback(
+  const launchCallWindow = useCallback(
     (target: OutgoingCallTarget) => {
-      if (!profile || isCallRoute) return;
-
       if (canOpenDesktopCallWindow && window.chatlyDesktop?.openCallWindow) {
         if (desktopCallOpen) {
           window.chatlyDesktop.focusCallWindow?.().catch(() => {});
@@ -247,14 +250,67 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       if (outgoingCallTarget || latchedIncomingCall) return;
       setOutgoingCallTarget(target);
     },
-    [
-      profile,
-      isCallRoute,
-      canOpenDesktopCallWindow,
-      desktopCallOpen,
-      outgoingCallTarget,
-      latchedIncomingCall,
-    ]
+    [canOpenDesktopCallWindow, desktopCallOpen, outgoingCallTarget, latchedIncomingCall]
+  );
+
+  const startCall = useCallback(
+    (target: OutgoingCallTarget) => {
+      if (!profile || isCallRoute) return;
+
+      const isFriend = friendIds.has(target.calleeId);
+      const isBlockedByMe = blockedUsers.some((b) => b.targetUid === target.calleeId);
+      const notifyDenied = (reason?: 'blocked' | 'friends_only' | 'nobody') => {
+        const desc =
+          reason === 'blocked'
+            ? t('friends.callBlocked')
+            : reason === 'nobody'
+              ? t('friends.callNobody', { name: target.calleeName })
+              : t('friends.callFriendsOnly', { name: target.calleeName });
+        showToast(t('friends.callsDisabledBtn'), 'error', desc);
+      };
+
+      if (isBlockedByMe) {
+        notifyDenied('blocked');
+        return;
+      }
+
+      if (target.calleePrivacyAllowCalls !== undefined) {
+        const perm = evaluateInteractionPermission({
+          action: 'call',
+          targetProfile: { privacyAllowCalls: target.calleePrivacyAllowCalls },
+          isFriend,
+          isBlockedByMe,
+        });
+        if (!perm.allowed) {
+          notifyDenied(perm.reason);
+          return;
+        }
+        launchCallWindow(target);
+        return;
+      }
+
+      getUserPublicProfile(target.calleeId)
+        .then((calleeProfile) => {
+          const perm = evaluateInteractionPermission({
+            action: 'call',
+            targetProfile: calleeProfile,
+            isFriend,
+            isBlockedByMe,
+          });
+          if (!perm.allowed) {
+            notifyDenied(perm.reason);
+            return;
+          }
+          launchCallWindow({
+            ...target,
+            calleePrivacyAllowCalls: calleeProfile?.privacyAllowCalls,
+          });
+        })
+        .catch(() => {
+          launchCallWindow(target);
+        });
+    },
+    [profile, isCallRoute, friendIds, blockedUsers, showToast, t, launchCallWindow]
   );
 
   const activeIncomingCall = isCallRoute ? null : latchedIncomingCall;

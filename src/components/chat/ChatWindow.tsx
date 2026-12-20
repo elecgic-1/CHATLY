@@ -31,6 +31,8 @@ import {
   PhoneCall,
   Plus,
   LogOut,
+  Lock,
+  UserPlus,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { ConfirmModal } from '../common/ConfirmModal';
@@ -78,6 +80,15 @@ import type {
   TypingState,
   UserPublicProfile,
 } from '../../types/chatly';
+import {
+  acceptFriendRequest,
+  canSeeLastSeen,
+  canSeePresence,
+  evaluateInteractionPermission,
+  getFriendRelationStatus,
+  sendFriendRequest,
+} from '../../services/friends/friendService';
+import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 
@@ -159,6 +170,8 @@ export function ChatWindow({
 }: ChatWindowProps) {
   const { showToast } = useToast();
   const { t } = useLanguage();
+  const { friendIds, friendRequests } = useAuth();
+  const [friendActionBusy, setFriendActionBusy] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [ownerLeaveModalOpen, setOwnerLeaveModalOpen] = useState(false);
   const [leavingGroup, setLeavingGroup] = useState(false);
@@ -213,14 +226,107 @@ export function ChatWindow({
     ? conversation.groupName || t('chat.groupChat')
     : getDisplayName(partner?.uid || '', partner?.displayName || t('chat.chatlyUser'));
 
-  const partnerOnline = Boolean(
-    !isGroup && partner && partner.privacyOnlineStatus !== 'nobody' && partner.isOnline
-  );
+  const isPartnerFriend = Boolean(!isGroup && partner && friendIds.has(partner.uid));
+  const friendRelation = useMemo(() => {
+    if (isGroup || !partner) return { status: 'none' as const, request: null };
+    return getFriendRelationStatus({
+      targetUid: partner.uid,
+      currentUid: currentUser.uid,
+      friendIds,
+      friendRequests,
+    });
+  }, [isGroup, partner, currentUser.uid, friendIds, friendRequests]);
+
+  const msgPerm = useMemo(() => {
+    if (isGroup || !partner) return { allowed: true as const };
+    return evaluateInteractionPermission({
+      action: 'message',
+      targetProfile: partner,
+      isFriend: isPartnerFriend,
+      isBlockedByMe: isBlocked,
+    });
+  }, [isGroup, partner, isPartnerFriend, isBlocked]);
+
+  const callPerm = useMemo(() => {
+    if (isGroup || !partner) return { allowed: true as const };
+    return evaluateInteractionPermission({
+      action: 'call',
+      targetProfile: partner,
+      isFriend: isPartnerFriend,
+      isBlockedByMe: isBlocked,
+    });
+  }, [isGroup, partner, isPartnerFriend, isBlocked]);
+
+  const friendReqPerm = useMemo(() => {
+    if (isGroup || !partner) return { allowed: true as const };
+    return evaluateInteractionPermission({
+      action: 'friend_request',
+      targetProfile: partner,
+      isFriend: isPartnerFriend,
+      isBlockedByMe: isBlocked,
+    });
+  }, [isGroup, partner, isPartnerFriend, isBlocked]);
+
+  const isMessageRestricted = Boolean(!isGroup && partner && !isBlocked && !msgPerm.allowed);
+
+  const handleQuickAddFriend = async () => {
+    if (!partner || friendActionBusy) return;
+    setFriendActionBusy(true);
+    try {
+      await sendFriendRequest({
+        fromUser: currentUser,
+        toUser: partner,
+        existingRequest: friendRelation.request,
+      });
+      showToast(t('friends.requestSentToast', { name: partner.displayName }), 'success');
+    } catch (err: unknown) {
+      const code = err instanceof Error ? err.message : '';
+      showToast(
+        t('friends.actionFailed'),
+        'error',
+        code === 'FRIEND_REQUESTS_DISABLED'
+          ? t('friends.requestsDisabledDesc', { name: partner.displayName })
+          : t('friends.requestBlockedDesc')
+      );
+    } finally {
+      setFriendActionBusy(false);
+    }
+  };
+
+  const handleQuickAcceptFriend = async () => {
+    if (!partner || !friendRelation.request || friendActionBusy) return;
+    setFriendActionBusy(true);
+    try {
+      await acceptFriendRequest(friendRelation.request, currentUser.uid);
+      showToast(t('friends.acceptedToast', { name: partner.displayName }), 'success');
+    } catch (err: unknown) {
+      showToast(t('friends.actionFailed'), 'error', (err as Error).message);
+    } finally {
+      setFriendActionBusy(false);
+    }
+  };
+
+  const handleCallClick = (callType: CallType) => {
+    if (!partner) return;
+    if (!callPerm.allowed) {
+      const desc =
+        callPerm.reason === 'blocked'
+          ? t('friends.callBlocked')
+          : callPerm.reason === 'nobody'
+            ? t('friends.callNobody', { name: partner.displayName })
+            : t('friends.callFriendsOnly', { name: partner.displayName });
+      showToast(t('friends.callsDisabledBtn'), 'error', desc);
+      return;
+    }
+    onStartCall(callType);
+  };
+
+  const partnerOnline = Boolean(!isGroup && partner && canSeePresence(partner, isPartnerFriend));
   const partnerSubtitle = isGroup
     ? t('chat.membersCount', { count: conversation.participants.length })
     : partnerOnline
       ? t('chat.activeNow')
-      : partner?.privacyLastSeen === 'nobody'
+      : !canSeeLastSeen(partner, isPartnerFriend)
         ? `@${partner?.username || 'user'}`
         : `${formatLastSeen(partner?.lastSeen)} · @${partner?.username || 'user'}`;
 
@@ -577,7 +683,7 @@ export function ChatWindow({
   };
 
   const handleQuickEmoji = async () => {
-    if (isBlocked || sending) return;
+    if (isBlocked || isMessageRestricted || sending) return;
     isNearBottomRef.current = true;
     try {
       await sendMessage({
@@ -595,7 +701,7 @@ export function ChatWindow({
   };
 
   const handleSend = async () => {
-    if (isBlocked) return;
+    if (isBlocked || isMessageRestricted) return;
     if (editingMsg) {
       if (!draft.trim()) return;
       setSending(true);
@@ -722,7 +828,7 @@ export function ChatWindow({
     <section
       onDragOver={(e) => {
         e.preventDefault();
-        if (!isBlocked) setIsDraggingOver(true);
+        if (!isBlocked && !isMessageRestricted) setIsDraggingOver(true);
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) {
@@ -732,7 +838,7 @@ export function ChatWindow({
       onDrop={(e) => {
         e.preventDefault();
         setIsDraggingOver(false);
-        if (!isBlocked && e.dataTransfer?.files?.length) {
+        if (!isBlocked && !isMessageRestricted && e.dataTransfer?.files?.length) {
           handleFilesSelected(e.dataTransfer.files);
         }
       }}
@@ -786,19 +892,27 @@ export function ChatWindow({
             <>
               <button
                 type="button"
-                onClick={() => onStartCall('voice')}
-                title={t('chat.voiceCall')}
-                aria-label={t('chat.voiceCall')}
-                className="p-1.5 sm:p-2 rounded-lg text-[#141413] dark:text-[#F5F4F0] hover:bg-[#FFFFFF] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+                onClick={() => handleCallClick('voice')}
+                title={callPerm.allowed ? t('chat.voiceCall') : t('friends.callsDisabledBtn')}
+                aria-label={callPerm.allowed ? t('chat.voiceCall') : t('friends.callsDisabledBtn')}
+                className={`p-1.5 sm:p-2 rounded-lg transition-colors cursor-pointer ${
+                  callPerm.allowed
+                    ? 'text-[#141413] dark:text-[#F5F4F0] hover:bg-[#FFFFFF] dark:hover:bg-[#232320]'
+                    : 'text-[#9A9A92] opacity-55 hover:bg-[#FFFFFF]/60 dark:hover:bg-[#232320]/60'
+                }`}
               >
                 <Phone className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => onStartCall('video')}
-                title={t('chat.videoCall')}
-                aria-label={t('chat.videoCall')}
-                className="p-1.5 sm:p-2 rounded-lg text-[#141413] dark:text-[#F5F4F0] hover:bg-[#FFFFFF] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+                onClick={() => handleCallClick('video')}
+                title={callPerm.allowed ? t('chat.videoCall') : t('friends.callsDisabledBtn')}
+                aria-label={callPerm.allowed ? t('chat.videoCall') : t('friends.callsDisabledBtn')}
+                className={`p-1.5 sm:p-2 rounded-lg transition-colors cursor-pointer ${
+                  callPerm.allowed
+                    ? 'text-[#141413] dark:text-[#F5F4F0] hover:bg-[#FFFFFF] dark:hover:bg-[#232320]'
+                    : 'text-[#9A9A92] opacity-55 hover:bg-[#FFFFFF]/60 dark:hover:bg-[#232320]/60'
+                }`}
               >
                 <Video className="w-4 h-4" />
               </button>
@@ -1636,6 +1750,43 @@ export function ChatWindow({
             >
               {t('chat.unblock')}
             </button>
+          </div>
+        ) : isMessageRestricted && partner ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] px-4 py-3 text-xs text-[#6E6E68] dark:text-[#D5D4CE]">
+            <div className="flex items-center gap-2 min-w-0">
+              <Lock className="w-4 h-4 text-[#85847E] dark:text-[#9A9A92] shrink-0" />
+              <span>
+                {msgPerm.reason === 'nobody'
+                  ? t('friends.messageNobody', { name: partner.displayName })
+                  : t('friends.messageFriendsOnly', { name: partner.displayName })}
+              </span>
+            </div>
+            {msgPerm.reason === 'friends_only' && friendRelation.status === 'incoming' ? (
+              <button
+                type="button"
+                disabled={friendActionBusy}
+                onClick={handleQuickAcceptFriend}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <Check className="w-3.5 h-3.5" />
+                {t('friends.accept')}
+              </button>
+            ) : msgPerm.reason === 'friends_only' && friendRelation.status === 'outgoing' ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FFFFFF] dark:bg-[#181816] border border-[#DFDFDA] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] font-medium shrink-0">
+                <Clock className="w-3.5 h-3.5" />
+                {t('friends.pendingBadge')}
+              </span>
+            ) : msgPerm.reason === 'friends_only' && friendReqPerm.allowed ? (
+              <button
+                type="button"
+                disabled={friendActionBusy}
+                onClick={handleQuickAddFriend}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                {t('friends.addFriend')}
+              </button>
+            ) : null}
           </div>
         ) : isRecordingVoice ? (
           <VoiceRecorderBar

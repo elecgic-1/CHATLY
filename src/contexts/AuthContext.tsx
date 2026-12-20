@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../services/firebase/config';
@@ -12,6 +12,10 @@ import {
   subscribeUserProfile,
   getCurrentSessionId,
 } from '../services/users/userService';
+import {
+  subscribeFriendRequests,
+  subscribeFriends,
+} from '../services/friends/friendService';
 import {
   executeExpiredAccountPurge,
   isDeletionExpired,
@@ -35,6 +39,8 @@ import type {
   BannedUserRecord,
   BlockedUserRecord,
   CallSession,
+  FriendRecord,
+  FriendRequestRecord,
   PendingRegistrationData,
   UserPrivateInfo,
   UserPublicProfile,
@@ -55,12 +61,18 @@ interface AuthContextValue {
   purgingDeletedAccount: boolean;
   needsProfileCompletion: boolean;
   blockedUsers: BlockedUserRecord[];
+  friends: FriendRecord[];
+  friendIds: Set<string>;
+  friendRequests: FriendRequestRecord[];
+  incomingFriendRequestsCount: number;
   incomingCall: CallSession | null;
   appConfig: AdminAppConfig | null;
   pendingRegistration: PendingRegistrationData | null;
   setPendingRegistration: (data: PendingRegistrationData | null) => void;
   refreshPrivateInfo: () => Promise<void>;
 }
+
+const EMPTY_FRIEND_IDS = new Set<string>();
 
 const AuthContext = createContext<AuthContextValue>({
   authReady: false,
@@ -75,6 +87,10 @@ const AuthContext = createContext<AuthContextValue>({
   purgingDeletedAccount: false,
   needsProfileCompletion: false,
   blockedUsers: [],
+  friends: [],
+  friendIds: EMPTY_FRIEND_IDS,
+  friendRequests: [],
+  incomingFriendRequestsCount: 0,
   incomingCall: null,
   appConfig: null,
   pendingRegistration: null,
@@ -94,6 +110,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [purgingDeletedAccount, setPurgingDeletedAccount] = useState(false);
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([]);
+  const [friends, setFriends] = useState<FriendRecord[]>([]);
+  const [friendRequests, setFriendRequests] = useState<FriendRequestRecord[]>([]);
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
   const [appConfig, setAppConfig] = useState<AdminAppConfig | null>(null);
   const [pendingRegistration, setPendingRegistration] = useState<PendingRegistrationData | null>(null);
@@ -166,6 +184,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setDeletionRecord(null);
         setPurgingDeletedAccount(false);
         setBlockedUsers([]);
+        setFriends([]);
+        setFriendRequests([]);
         setIncomingCall(null);
         setProfileLoaded(true);
         setAuthReady(true);
@@ -312,8 +332,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     const unsubBlocked = subscribeBlockedUsers(uid, setBlockedUsers);
+    const unsubFriends = subscribeFriends(uid, setFriends);
+    const unsubFriendRequests = subscribeFriendRequests(uid, setFriendRequests);
     const unsubSystemAlerts = subscribeOneTimeSystemAlerts(uid, (alert) => {
-      const openMentionChat =
+      const openTarget =
         alert.type === 'mention' && alert.conversationId
           ? () => {
               window.dispatchEvent(
@@ -322,7 +344,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 })
               );
             }
-          : undefined;
+          : alert.type === 'friend_request' || alert.type === 'friend_accepted'
+            ? () => {
+                window.dispatchEvent(
+                  new CustomEvent('chatly:navigate', {
+                    detail: {
+                      path: alert.type === 'friend_request' ? '/friends?tab=requests' : '/friends',
+                    },
+                  })
+                );
+              }
+            : undefined;
       const isVi = (() => {
         try {
           return localStorage.getItem('chatly_language') === 'vi';
@@ -335,14 +367,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ? isVi
             ? `${alert.title || 'Thành viên'} đã nhắc đến bạn`
             : `${alert.title || 'Someone'} mentioned you`
-          : alert.title || 'Chatly';
+          : alert.type === 'friend_request'
+            ? isVi
+              ? `${alert.title || 'Ai đó'} đã gửi lời mời kết bạn`
+              : `${alert.title || 'Someone'} sent you a friend request`
+            : alert.type === 'friend_accepted'
+              ? isVi
+                ? `${alert.title || 'Ai đó'} đã chấp nhận lời mời kết bạn`
+                : `${alert.title || 'Someone'} accepted your friend request`
+              : alert.title || 'Chatly';
 
       showToastRef.current(toastTitle, 'info', alert.content || undefined, {
-        onClick: openMentionChat,
+        onClick: openTarget,
       });
       triggerDesktopAlert(toastTitle, alert.content || '', {
-        tag: alert.type === 'mention' ? `mention_${alert.conversationId || uid}` : undefined,
-        onClick: openMentionChat,
+        tag:
+          alert.type === 'mention'
+            ? `mention_${alert.conversationId || uid}`
+            : alert.type === 'friend_request' || alert.type === 'friend_accepted'
+              ? `friend_${alert.senderId}`
+              : undefined,
+        onClick: openTarget,
       });
     });
     const unsubCalls = subscribeIncomingCalls(uid, setIncomingCall);
@@ -375,6 +420,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubKick();
       unsubBan();
       unsubBlocked();
+      unsubFriends();
+      unsubFriendRequests();
       unsubSystemAlerts();
       unsubCalls();
       window.clearInterval(heartbeat);
@@ -411,6 +458,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     authReady && firebaseUser && profileLoaded && !profile && !accountAlreadyExpired
   );
 
+  const friendIds = useMemo(() => new Set(friends.map((f) => f.uid)), [friends]);
+  const incomingFriendRequestsCount = useMemo(
+    () =>
+      firebaseUser?.uid
+        ? friendRequests.filter((r) => r.status === 'pending' && r.toUid === firebaseUser.uid)
+            .length
+        : 0,
+    [friendRequests, firebaseUser?.uid]
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -426,6 +483,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         purgingDeletedAccount,
         needsProfileCompletion,
         blockedUsers,
+        friends,
+        friendIds,
+        friendRequests,
+        incomingFriendRequestsCount,
         incomingCall,
         appConfig,
         pendingRegistration,

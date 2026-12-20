@@ -27,6 +27,7 @@ import type {
   BlockedUserRecord,
   DeviceSessionRecord,
   PrivacyScope,
+  FriendRequestScope,
 } from '../../types/chatly';
 import { LIMITS } from '../../utils/validation';
 
@@ -123,6 +124,9 @@ export async function createCompleteUserProfile(params: {
     privacyOnlineStatus: 'everyone',
     privacyLastSeen: 'everyone',
     privacyReadReceipts: true,
+    privacyAllowMessages: 'everyone',
+    privacyAllowCalls: 'everyone',
+    privacyFriendRequests: 'everyone',
     createdAt: now,
     updatedAt: now,
   };
@@ -179,6 +183,9 @@ export async function updateUserProfile(params: {
   privacyOnlineStatus?: PrivacyScope;
   privacyLastSeen?: PrivacyScope;
   privacyReadReceipts?: boolean;
+  privacyAllowMessages?: PrivacyScope;
+  privacyAllowCalls?: PrivacyScope;
+  privacyFriendRequests?: FriendRequestScope;
 }): Promise<void> {
   const updates: Record<string, unknown> = {
     updatedAt: serverTimestamp(),
@@ -203,6 +210,15 @@ export async function updateUserProfile(params: {
   }
   if (typeof params.privacyReadReceipts === 'boolean') {
     updates.privacyReadReceipts = params.privacyReadReceipts;
+  }
+  if (params.privacyAllowMessages) {
+    updates.privacyAllowMessages = params.privacyAllowMessages;
+  }
+  if (params.privacyAllowCalls) {
+    updates.privacyAllowCalls = params.privacyAllowCalls;
+  }
+  if (params.privacyFriendRequests) {
+    updates.privacyFriendRequests = params.privacyFriendRequests;
   }
 
   const nextUsername = params.username?.trim();
@@ -456,6 +472,16 @@ export async function blockUser(
       username: targetUser.username,
       createdAt: serverTimestamp(),
     });
+    // Also remove any existing friendship or pending friend request between the two users
+    const pairId =
+      currentUid < targetUser.uid
+        ? `${currentUid}_${targetUser.uid}`
+        : `${targetUser.uid}_${currentUid}`;
+    const cleanup = writeBatch(db);
+    cleanup.delete(doc(db, 'users', currentUid, 'friends', targetUser.uid));
+    cleanup.delete(doc(db, 'users', targetUser.uid, 'friends', currentUid));
+    await cleanup.commit().catch(() => {});
+    await deleteDoc(doc(db, 'friendRequests', pairId)).catch(() => {});
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }

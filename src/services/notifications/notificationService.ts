@@ -41,7 +41,13 @@ export function subscribeOneTimeSystemAlerts(
         seenIds.add(d.id);
 
         const data = d.data() as Omit<AppNotification, 'id'>;
-        if ((data.type === 'system' || data.type === 'mention') && !data.isRead) {
+        if (
+          (data.type === 'system' ||
+            data.type === 'mention' ||
+            data.type === 'friend_request' ||
+            data.type === 'friend_accepted') &&
+          !data.isRead
+        ) {
           onAlert({ ...data, id: d.id });
         }
         // Delete immediately so no notifications persist in Firestore

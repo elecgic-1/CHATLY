@@ -3,6 +3,8 @@ import type { Timestamp } from 'firebase/firestore';
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type AppLanguage = 'en' | 'vi';
 export type PrivacyScope = 'everyone' | 'contacts' | 'nobody';
+export type FriendRequestScope = 'everyone' | 'nobody';
+export type FriendRequestStatus = 'pending' | 'accepted' | 'declined' | 'cancelled';
 
 export interface UserSettings {
   theme: ThemeMode;
@@ -30,6 +32,9 @@ export interface UserPublicProfile {
   privacyOnlineStatus?: PrivacyScope;
   privacyLastSeen?: PrivacyScope;
   privacyReadReceipts?: boolean;
+  privacyAllowMessages?: PrivacyScope;
+  privacyAllowCalls?: PrivacyScope;
+  privacyFriendRequests?: FriendRequestScope;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -50,6 +55,31 @@ export interface BlockedUserRecord {
   displayName?: string;
   username?: string;
   createdAt: Timestamp;
+}
+
+export interface FriendRecord {
+  uid: string;
+  ownerUid: string;
+  displayName: string;
+  username: string;
+  avatar?: string;
+  createdAt: Timestamp;
+}
+
+export interface FriendRequestRecord {
+  id: string;
+  fromUid: string;
+  toUid: string;
+  participants: [string, string];
+  fromDisplayName: string;
+  fromUsername: string;
+  fromAvatar?: string;
+  toDisplayName: string;
+  toUsername: string;
+  toAvatar?: string;
+  status: FriendRequestStatus;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
 }
 
 export interface DeviceSessionRecord {
@@ -167,6 +197,8 @@ export type NotificationType =
   | 'group_invite'
   | 'group_added'
   | 'incoming_call'
+  | 'friend_request'
+  | 'friend_accepted'
   | 'system';
 
 export interface AppNotification {

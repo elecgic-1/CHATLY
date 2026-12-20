@@ -16,6 +16,7 @@ import {
   ArrowUpRight,
   Plus,
   Shield,
+  UserPlus,
 } from 'lucide-react';
 import { db } from '../../services/firebase/config';
 import { useAuth } from '../../contexts/AuthContext';
@@ -61,6 +62,10 @@ import { triggerDesktopAlert } from '../../services/notifications/notificationSe
 import { logoutCurrentUser } from '../../services/auth/authService';
 import { fetchPublicDesktopDownloadUrl } from '../../services/admin/adminService';
 import { sweepExpiredDeletionsForPartner } from '../../services/users/accountDeletionService';
+import {
+  canSeePresence,
+  evaluateInteractionPermission,
+} from '../../services/friends/friendService';
 import { formatConversationTime, playChimeSound } from '../../utils/validation';
 import type {
   ChatMessage,
@@ -78,6 +83,8 @@ export default function MainChatPage() {
     profile,
     privateInfo,
     blockedUsers,
+    friendIds,
+    incomingFriendRequestsCount,
     isAdmin,
     refreshPrivateInfo,
   } = useAuth();
@@ -388,7 +395,7 @@ export default function MainChatPage() {
   const firstName = fullName.split(/\s+/)[0];
 
   const activeContactsCount = Object.values(profilesMap).filter(
-    (u) => u.uid !== profile.uid && u.privacyOnlineStatus !== 'nobody' && u.isOnline
+    (u) => u.uid !== profile.uid && canSeePresence(u, friendIds.has(u.uid))
   ).length;
   const groupCount = conversations.filter((c) => c.type === 'group').length;
   const recentConversations = conversations.slice(0, 3);
@@ -411,13 +418,41 @@ export default function MainChatPage() {
   };
 
   const handleStartDirectChat = async (target: UserPublicProfile) => {
+    const isBlockedTarget = blockedUsers.some((b) => b.targetUid === target.uid);
+    const perm = evaluateInteractionPermission({
+      action: 'message',
+      targetProfile: target,
+      isFriend: friendIds.has(target.uid),
+      isBlockedByMe: isBlockedTarget,
+    });
+    if (!perm.allowed) {
+      const desc =
+        perm.reason === 'blocked'
+          ? t('friends.messageBlocked')
+          : perm.reason === 'nobody'
+            ? t('friends.messageNobody', { name: target.displayName })
+            : t('friends.messageFriendsOnly', { name: target.displayName });
+      showToast(t('friends.messagesRestrictedBtn'), 'error', desc);
+      return;
+    }
+
     try {
       setProfilesMap((prev) => ({ ...prev, [target.uid]: target }));
       const convId = await getOrCreateDirectConversation(profile.uid, target.uid);
       setShowNewMessageModal(false);
       navigate(`/chat/${convId}`);
     } catch (err: unknown) {
-      showToast(t('chat.couldNotOpen'), 'error', (err as Error).message);
+      const msg = err instanceof Error ? err.message : '';
+      const lower = msg.toLowerCase();
+      if (lower.includes('permission') || lower.includes('insufficient')) {
+        showToast(
+          t('friends.messagesRestrictedBtn'),
+          'error',
+          t('friends.messageFriendsOnly', { name: target.displayName })
+        );
+      } else {
+        showToast(t('chat.couldNotOpen'), 'error', msg);
+      }
     }
   };
 
@@ -461,7 +496,7 @@ export default function MainChatPage() {
       title: (uid && conv.nicknames?.[uid]) || p?.displayName || t('chat.chatlyUser'),
       avatar: p?.avatar,
       isGroup: false,
-      isOnline: Boolean(p && p.privacyOnlineStatus !== 'nobody' && p.isOnline),
+      isOnline: Boolean(p && canSeePresence(p, friendIds.has(p.uid))),
     };
   };
 
@@ -487,6 +522,18 @@ export default function MainChatPage() {
               {totalUnreadMessages > 0 && (
                 <span className="ml-0.5 font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-[#2563EB] text-white tabular-nums">
                   {totalUnreadMessages > 99 ? '99+' : totalUnreadMessages}
+                </span>
+              )}
+            </Link>
+            <Link
+              to="/friends"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#F7F7F5] dark:hover:bg-[#1E1E1B] text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              {t('nav.friends')}
+              {incomingFriendRequestsCount > 0 && (
+                <span className="ml-0.5 font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-[#2563EB] text-white tabular-nums">
+                  {incomingFriendRequestsCount > 99 ? '99+' : incomingFriendRequestsCount}
                 </span>
               )}
             </Link>
@@ -662,11 +709,11 @@ export default function MainChatPage() {
           {/* Mobile bottom navigation */}
           <nav
             aria-label={t('chat.mobileNav')}
-            className="lg:hidden border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#141413] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1 shrink-0"
+            className="lg:hidden border-t border-[#E4E4E0] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#141413] px-1 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-0.5 shrink-0"
           >
             <Link
               to="/chat"
-              className="flex flex-col items-center gap-0.5 py-0.5 text-[#2563EB] dark:text-[#60A5FA] text-[10.5px] font-medium whitespace-nowrap"
+              className="flex flex-col items-center gap-0.5 py-0.5 text-[#2563EB] dark:text-[#60A5FA] text-[10px] font-medium whitespace-nowrap"
             >
               <MessageSquare className="w-5 h-5" />
               <span>{t('nav.inbox')}</span>
@@ -677,21 +724,33 @@ export default function MainChatPage() {
                 setNewMessageInitialQuery('');
                 setShowNewMessageModal(true);
               }}
-              className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10.5px] font-medium whitespace-nowrap cursor-pointer"
+              className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10px] font-medium whitespace-nowrap cursor-pointer"
             >
               <UserSearch className="w-5 h-5" />
               <span>{t('nav.people')}</span>
             </button>
             <Link
+              to="/friends"
+              className="relative flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10px] font-medium whitespace-nowrap"
+            >
+              <UserPlus className="w-5 h-5" />
+              {incomingFriendRequestsCount > 0 && (
+                <span className="absolute top-0 right-[calc(50%-14px)] min-w-4 h-4 px-1 rounded-full bg-[#2563EB] text-white text-[9px] font-mono font-semibold flex items-center justify-center tabular-nums">
+                  {incomingFriendRequestsCount > 9 ? '9+' : incomingFriendRequestsCount}
+                </span>
+              )}
+              <span>{t('nav.friends')}</span>
+            </Link>
+            <Link
               to="/groups"
-              className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10.5px] font-medium whitespace-nowrap"
+              className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10px] font-medium whitespace-nowrap"
             >
               <Users className="w-5 h-5" />
               <span>{t('nav.groups')}</span>
             </Link>
             <Link
               to="/settings"
-              className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10.5px] font-medium whitespace-nowrap"
+              className="flex flex-col items-center gap-0.5 py-0.5 text-[#6E6E68] dark:text-[#9A9A92] text-[10px] font-medium whitespace-nowrap"
             >
               <Settings className="w-5 h-5" />
               <span>{t('common.settings')}</span>
@@ -725,11 +784,28 @@ export default function MainChatPage() {
               onLoadOlder={handleLoadOlder}
               onStartCall={(callType) => {
                 if (!partner) return;
+                const perm = evaluateInteractionPermission({
+                  action: 'call',
+                  targetProfile: partner,
+                  isFriend: friendIds.has(partner.uid),
+                  isBlockedByMe: isBlocked,
+                });
+                if (!perm.allowed) {
+                  const desc =
+                    perm.reason === 'blocked'
+                      ? t('friends.callBlocked')
+                      : perm.reason === 'nobody'
+                        ? t('friends.callNobody', { name: partner.displayName })
+                        : t('friends.callFriendsOnly', { name: partner.displayName });
+                  showToast(t('friends.callsDisabledBtn'), 'error', desc);
+                  return;
+                }
                 startCall({
                   conversationId: activeConversation.id,
                   calleeId: partner.uid,
                   calleeName: partner.displayName,
                   calleeAvatar: partner.avatar,
+                  calleePrivacyAllowCalls: partner.privacyAllowCalls || 'everyone',
                   participantIds: activeConversation.participants,
                   callType,
                 });

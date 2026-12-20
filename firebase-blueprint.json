@@ -19,6 +19,9 @@
         "privacyOnlineStatus": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
         "privacyLastSeen": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
         "privacyReadReceipts": { "type": "boolean" },
+        "privacyAllowMessages": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "privacyAllowCalls": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "privacyFriendRequests": { "type": "string", "enum": ["everyone", "nobody"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -51,6 +54,41 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["targetUid", "blockedBy", "createdAt"]
+    },
+    "Friend": {
+      "title": "Friend",
+      "description": "Accepted symmetric friend record stored under each user's friends subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "avatar": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "ownerUid", "displayName", "username", "createdAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Deterministic pair friend request between two users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participants": { "type": "array" },
+        "fromDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "fromUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "fromAvatar": { "type": "string", "maxLength": 1000 },
+        "toDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "toUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "toAvatar": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromUid", "toUid", "participants", "fromDisplayName", "fromUsername", "toDisplayName", "toUsername", "status", "createdAt", "updatedAt"]
     },
     "DeviceSession": {
       "title": "DeviceSession",
@@ -168,7 +206,7 @@
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["message", "mention", "group_invite", "group_added", "incoming_call", "system"] },
+        "type": { "type": "string", "enum": ["message", "mention", "group_invite", "group_added", "incoming_call", "friend_request", "friend_accepted", "system"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "content": { "type": "string", "minLength": 1, "maxLength": 400 },
         "conversationId": { "type": "string", "maxLength": 128 },
@@ -317,6 +355,14 @@
     "/users/{uid}/blockedUsers/{targetUid}": {
       "schema": { "$ref": "#/entities/BlockedUser" },
       "description": "Users blocked by uid."
+    },
+    "/users/{uid}/friends/{friendUid}": {
+      "schema": { "$ref": "#/entities/Friend" },
+      "description": "Symmetric accepted friends list owned by uid."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Deterministic pair friend requests."
     },
     "/users/{uid}/sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/DeviceSession" },

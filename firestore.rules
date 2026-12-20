@@ -54,6 +54,7 @@ service cloud.firestore {
           'usernameLowercase', 'avatar', 'bio', 'statusNote', 'statusNoteAt',
           'isOnline', 'lastSeen',
           'privacyOnlineStatus', 'privacyLastSeen', 'privacyReadReceipts',
+          'privacyAllowMessages', 'privacyAllowCalls', 'privacyFriendRequests',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
@@ -72,7 +73,10 @@ service cloud.firestore {
         && (!('lastSeen' in data) || data.lastSeen is timestamp)
         && (!('privacyOnlineStatus' in data) || data.privacyOnlineStatus in ['everyone', 'contacts', 'nobody'])
         && (!('privacyLastSeen' in data) || data.privacyLastSeen in ['everyone', 'contacts', 'nobody'])
-        && (!('privacyReadReceipts' in data) || data.privacyReadReceipts is bool);
+        && (!('privacyReadReceipts' in data) || data.privacyReadReceipts is bool)
+        && (!('privacyAllowMessages' in data) || data.privacyAllowMessages in ['everyone', 'contacts', 'nobody'])
+        && (!('privacyAllowCalls' in data) || data.privacyAllowCalls in ['everyone', 'contacts', 'nobody'])
+        && (!('privacyFriendRequests' in data) || data.privacyFriendRequests in ['everyone', 'nobody']);
     }
 
     function isValidPrivateInfo(data) {
@@ -97,6 +101,107 @@ service cloud.firestore {
         && data.createdAt is timestamp
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 60))
         && (!('username' in data) || (data.username is string && data.username.size() <= 24));
+    }
+
+    function friendPairId(a, b) {
+      return a < b ? a + '_' + b : b + '_' + a;
+    }
+
+    function isBlockedEitherWay(a, b) {
+      return exists(/databases/$(database)/documents/users/$(a)/blockedUsers/$(b))
+        || exists(/databases/$(database)/documents/users/$(b)/blockedUsers/$(a));
+    }
+
+    function isFriendOf(uid, otherUid) {
+      return exists(/databases/$(database)/documents/users/$(uid)/friends/$(otherUid));
+    }
+
+    function canMessageUser(senderUid, targetUid) {
+      return isAdmin()
+        || (
+          exists(/databases/$(database)/documents/users/$(targetUid))
+          && !isBlockedEitherWay(senderUid, targetUid)
+          && (
+            get(/databases/$(database)/documents/users/$(targetUid)).data.get('privacyAllowMessages', 'everyone') == 'everyone'
+            || (
+              get(/databases/$(database)/documents/users/$(targetUid)).data.get('privacyAllowMessages', 'everyone') == 'contacts'
+              && isFriendOf(targetUid, senderUid)
+            )
+          )
+        );
+    }
+
+    function canCallUser(callerUid, calleeUid) {
+      return isAdmin()
+        || (
+          exists(/databases/$(database)/documents/users/$(calleeUid))
+          && !isBlockedEitherWay(callerUid, calleeUid)
+          && (
+            get(/databases/$(database)/documents/users/$(calleeUid)).data.get('privacyAllowCalls', 'everyone') == 'everyone'
+            || (
+              get(/databases/$(database)/documents/users/$(calleeUid)).data.get('privacyAllowCalls', 'everyone') == 'contacts'
+              && isFriendOf(calleeUid, callerUid)
+            )
+          )
+        );
+    }
+
+    function canSendDirectInConversation(conversationId, senderUid) {
+      return get(/databases/$(database)/documents/conversations/$(conversationId)).data.type != 'direct'
+        || get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants.size() != 2
+        || canMessageUser(
+          senderUid,
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants[0] == senderUid
+            ? get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants[1]
+            : get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants[0]
+        );
+    }
+
+    function isValidFriendRecord(data, ownerUid, friendUid) {
+      return data.keys().hasAll(['uid', 'ownerUid', 'displayName', 'username', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'ownerUid', 'displayName', 'username', 'avatar', 'createdAt'])
+        && isValidId(data.uid)
+        && isValidId(data.ownerUid)
+        && data.uid == friendUid
+        && data.ownerUid == ownerUid
+        && data.uid != data.ownerUid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 24
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 1000))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFriendRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'fromUid', 'toUid', 'participants',
+          'fromDisplayName', 'fromUsername', 'toDisplayName', 'toUsername',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'fromUid', 'toUid', 'participants',
+          'fromDisplayName', 'fromUsername', 'fromAvatar',
+          'toDisplayName', 'toUsername', 'toAvatar',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == requestId
+        && isValidId(data.fromUid)
+        && isValidId(data.toUid)
+        && data.fromUid != data.toUid
+        && data.id == friendPairId(data.fromUid, data.toUid)
+        && data.participants is list && data.participants.size() == 2
+        && data.participants[0] is string && data.participants[1] is string
+        && data.participants[0] == (data.fromUid < data.toUid ? data.fromUid : data.toUid)
+        && data.participants[1] == (data.fromUid < data.toUid ? data.toUid : data.fromUid)
+        && data.fromDisplayName is string && data.fromDisplayName.size() >= 1 && data.fromDisplayName.size() <= 60
+        && data.fromUsername is string && data.fromUsername.size() >= 3 && data.fromUsername.size() <= 24
+        && data.toDisplayName is string && data.toDisplayName.size() >= 1 && data.toDisplayName.size() <= 60
+        && data.toUsername is string && data.toUsername.size() >= 3 && data.toUsername.size() <= 24
+        && (!('fromAvatar' in data) || (data.fromAvatar is string && data.fromAvatar.size() <= 1000))
+        && (!('toAvatar' in data) || (data.toAvatar is string && data.toAvatar.size() <= 1000))
+        && data.status in ['pending', 'accepted', 'declined', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidDeviceSession(data) {
@@ -218,7 +323,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['userId', 'senderId', 'type', 'title', 'content', 'conversationId', 'isRead', 'createdAt'])
         && isValidId(data.userId)
         && isValidId(data.senderId)
-        && data.type in ['message', 'mention', 'group_invite', 'group_added', 'incoming_call', 'system']
+        && data.type in ['message', 'mention', 'group_invite', 'group_added', 'incoming_call', 'friend_request', 'friend_accepted', 'system']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.content is string && data.content.size() >= 1 && data.content.size() <= 400
         && data.isRead is bool
@@ -430,7 +535,9 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'displayNameLowercase', 'username', 'usernameLowercase',
           'avatar', 'bio', 'statusNote', 'statusNoteAt', 'isOnline', 'lastSeen',
-          'privacyOnlineStatus', 'privacyLastSeen', 'privacyReadReceipts', 'updatedAt'
+          'privacyOnlineStatus', 'privacyLastSeen', 'privacyReadReceipts',
+          'privacyAllowMessages', 'privacyAllowCalls', 'privacyFriendRequests',
+          'updatedAt'
         ])
       ) || (
         isAdmin()
@@ -475,6 +582,28 @@ service cloud.firestore {
         allow delete: if (isOwner(uid) || isAdmin()) && isValidId(uid) && isValidId(targetUid);
       }
 
+      match /friends/{friendUid} {
+        allow get: if isSignedIn()
+          && isValidId(uid) && isValidId(friendUid)
+          && (isOwner(uid) || isOwner(friendUid) || isAdmin());
+        allow list: if (isOwner(uid) || isAdmin())
+          && request.query.limit != null && request.query.limit <= 200;
+        allow create: if isSignedIn()
+          && isValidId(uid) && isValidId(friendUid)
+          && uid != friendUid
+          && isValidFriendRecord(incoming(), uid, friendUid)
+          && incoming().createdAt == request.time
+          && !isBlockedEitherWay(uid, friendUid)
+          && existsAfter(/databases/$(database)/documents/friendRequests/$(friendPairId(uid, friendUid)))
+          && getAfter(/databases/$(database)/documents/friendRequests/$(friendPairId(uid, friendUid))).data.status == 'accepted'
+          && getAfter(/databases/$(database)/documents/friendRequests/$(friendPairId(uid, friendUid))).data.toUid == request.auth.uid
+          && request.auth.uid in getAfter(/databases/$(database)/documents/friendRequests/$(friendPairId(uid, friendUid))).data.participants;
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isValidId(uid) && isValidId(friendUid)
+          && (isOwner(uid) || isOwner(friendUid) || isAdmin());
+      }
+
       match /sessions/{sessionId} {
         allow get: if (isOwner(uid) || isAdmin()) && isValidId(uid) && isValidId(sessionId);
         allow list: if isOwner(uid) || isAdmin();
@@ -499,6 +628,44 @@ service cloud.firestore {
           );
         allow delete: if (isOwner(uid) || isAdmin()) && isValidId(uid) && isValidId(sessionId);
       }
+    }
+
+    match /friendRequests/{requestId} {
+      allow get: if isSignedIn()
+        && isValidId(requestId)
+        && (request.auth.uid in existing().participants || isAdmin());
+      allow list: if isSignedIn()
+        && request.auth.uid in resource.data.participants
+        && request.query.limit != null && request.query.limit <= 100;
+      allow create: if isSignedIn()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming(), requestId)
+        && incoming().fromUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(incoming().toUid))
+        && !isFriendOf(incoming().toUid, incoming().fromUid)
+        && !isBlockedEitherWay(incoming().fromUid, incoming().toUid)
+        && get(/databases/$(database)/documents/users/$(incoming().toUid)).data.get('privacyFriendRequests', 'everyone') == 'everyone';
+      allow update: if isSignedIn()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming(), requestId)
+        && request.auth.uid in existing().participants
+        && existing().status == 'pending'
+        && incoming().fromUid == existing().fromUid
+        && incoming().toUid == existing().toUid
+        && incoming().participants == existing().participants
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          (existing().toUid == request.auth.uid && incoming().status in ['accepted', 'declined'])
+          || (existing().fromUid == request.auth.uid && incoming().status == 'cancelled')
+        );
+      allow delete: if isSignedIn()
+        && isValidId(requestId)
+        && (request.auth.uid in existing().participants || isAdmin());
     }
 
     match /usernames/{usernameLowercase} {
@@ -527,7 +694,17 @@ service cloud.firestore {
         && request.auth.uid in incoming().participants
         && request.auth.uid in incoming().adminIds
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          incoming().type != 'direct'
+          || (
+            incoming().participants.size() == 2
+            && canMessageUser(
+              request.auth.uid,
+              incoming().participants[0] == request.auth.uid ? incoming().participants[1] : incoming().participants[0]
+            )
+          )
+        );
       allow update: if isSignedIn()
         && isValidId(conversationId)
         && isValidConversation(incoming())
@@ -740,7 +917,11 @@ service cloud.firestore {
           && incoming().senderId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && isConversationParticipant(conversationId);
+          && isConversationParticipant(conversationId)
+          && (
+            incoming().type in ['system', 'call']
+            || canSendDirectInConversation(conversationId, request.auth.uid)
+          );
         allow update: if isSignedIn()
           && isValidId(conversationId) && isValidId(messageId)
           && isValidMessage(incoming(), conversationId)
@@ -790,6 +971,18 @@ service cloud.firestore {
             'conversationId' in incoming()
             && isConversationParticipant(incoming().conversationId)
           )
+          || (
+            incoming().type == 'friend_request'
+            && existsAfter(/databases/$(database)/documents/friendRequests/$(friendPairId(request.auth.uid, incoming().userId)))
+            && getAfter(/databases/$(database)/documents/friendRequests/$(friendPairId(request.auth.uid, incoming().userId))).data.status == 'pending'
+            && getAfter(/databases/$(database)/documents/friendRequests/$(friendPairId(request.auth.uid, incoming().userId))).data.fromUid == request.auth.uid
+          )
+          || (
+            incoming().type == 'friend_accepted'
+            && existsAfter(/databases/$(database)/documents/friendRequests/$(friendPairId(request.auth.uid, incoming().userId)))
+            && getAfter(/databases/$(database)/documents/friendRequests/$(friendPairId(request.auth.uid, incoming().userId))).data.status == 'accepted'
+            && getAfter(/databases/$(database)/documents/friendRequests/$(friendPairId(request.auth.uid, incoming().userId))).data.toUid == request.auth.uid
+          )
         );
       allow update: if isSignedIn()
         && isValidId(notificationId)
@@ -813,7 +1006,8 @@ service cloud.firestore {
         && incoming().status == 'ringing'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isConversationParticipant(incoming().conversationId);
+        && isConversationParticipant(incoming().conversationId)
+        && canCallUser(request.auth.uid, incoming().calleeId);
       allow update: if isSignedIn()
         && isValidId(callId)
         && isValidCallSession(incoming())

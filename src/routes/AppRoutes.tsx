@@ -21,6 +21,7 @@ const MainChatPage = lazy(() => import('../pages/MainChat/MainChatPage'));
 const JoinGroupPage = lazy(() => import('../pages/JoinGroup/JoinGroupPage'));
 const ProfilePage = lazy(() => import('../pages/Profile/ProfilePage'));
 const UserSearchPage = lazy(() => import('../pages/UserSearch/UserSearchPage'));
+const FriendsPage = lazy(() => import('../pages/Friends/FriendsPage'));
 const GroupChatPage = lazy(() => import('../pages/GroupChat/GroupChatPage'));
 const SettingsPage = lazy(() => import('../pages/Settings/SettingsPage'));
 const PrivacySettingsPage = lazy(() => import('../pages/Settings/PrivacySettingsPage'));
@@ -319,6 +320,14 @@ export function AppRoutes() {
           element={
             <ProtectedRoute>
               <UserSearchPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/friends"
+          element={
+            <ProtectedRoute>
+              <FriendsPage />
             </ProtectedRoute>
           }
         />

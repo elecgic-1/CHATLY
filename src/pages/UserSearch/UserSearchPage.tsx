@@ -4,12 +4,14 @@ import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { UserSearchPanel } from '../../components/chat/UserSearchModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { useToast } from '../../contexts/ToastContext';
 import { getOrCreateDirectConversation } from '../../services/conversations/conversationService';
 
 export default function UserSearchPage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
   const { t } = useLanguage();
+  const { showToast } = useToast();
 
   if (!profile) return null;
 
@@ -33,8 +35,19 @@ export default function UserSearchPage() {
           currentUid={profile.uid}
           embedded
           onStartChat={async (user) => {
-            const convId = await getOrCreateDirectConversation(profile.uid, user.uid);
-            navigate(`/chat/${convId}`);
+            try {
+              const convId = await getOrCreateDirectConversation(profile.uid, user.uid);
+              navigate(`/chat/${convId}`);
+            } catch (err: unknown) {
+              const msg = (err as Error)?.message || '';
+              showToast(
+                t('friends.messagesRestrictedBtn'),
+                'error',
+                msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')
+                  ? t('friends.messageFriendsOnly', { name: user.displayName })
+                  : msg
+              );
+            }
           }}
         />
       </main>

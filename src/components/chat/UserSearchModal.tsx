@@ -1,8 +1,30 @@
 import { useEffect, useState } from 'react';
-import { Search, MessageSquare, X, Loader2, UserSearch, AlertCircle } from 'lucide-react';
+import {
+  Search,
+  MessageSquare,
+  X,
+  Loader2,
+  UserSearch,
+  AlertCircle,
+  UserPlus,
+  UserCheck,
+  Clock,
+  Check,
+  Lock,
+} from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { isStatusNoteActive, searchUsers } from '../../services/users/userService';
+import {
+  acceptFriendRequest,
+  cancelFriendRequest,
+  canSeePresence,
+  evaluateInteractionPermission,
+  getFriendRelationStatus,
+  sendFriendRequest,
+} from '../../services/friends/friendService';
+import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { useToast } from '../../contexts/ToastContext';
 import type { UserPublicProfile } from '../../types/chatly';
 
 interface UserSearchPanelProps {
@@ -20,12 +42,15 @@ export function UserSearchPanel({
   onClose,
   embedded = false,
 }: UserSearchPanelProps) {
+  const { profile, friendIds, friendRequests, blockedUsers } = useAuth();
   const { t } = useLanguage();
+  const { showToast } = useToast();
   const [queryText, setQueryText] = useState(initialQuery);
   const [results, setResults] = useState<UserPublicProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchError, setSearchError] = useState('');
   const [startingUid, setStartingUid] = useState<string | null>(null);
+  const [friendBusyUid, setFriendBusyUid] = useState<string | null>(null);
 
   useEffect(() => {
     setQueryText(initialQuery);
@@ -77,11 +102,55 @@ export function UserSearchPanel({
   }, [queryText, currentUid]);
 
   const handleMessageClick = async (user: UserPublicProfile) => {
+    const isBlockedByMe = blockedUsers.some((b) => b.targetUid === user.uid);
+    const perm = evaluateInteractionPermission({
+      action: 'message',
+      targetProfile: user,
+      isFriend: friendIds.has(user.uid),
+      isBlockedByMe,
+    });
+    if (!perm.allowed) {
+      showToast(
+        t('friends.messagesRestrictedBtn'),
+        'error',
+        perm.reason === 'blocked'
+          ? t('friends.messageBlocked')
+          : perm.reason === 'nobody'
+            ? t('friends.messageNobody', { name: user.displayName })
+            : t('friends.messageFriendsOnly', { name: user.displayName })
+      );
+      return;
+    }
+
     setStartingUid(user.uid);
     try {
       await onStartChat(user);
     } finally {
       setStartingUid(null);
+    }
+  };
+
+  const handleAddFriend = async (user: UserPublicProfile) => {
+    if (!profile) return;
+    setFriendBusyUid(user.uid);
+    try {
+      await sendFriendRequest({ fromUser: profile, toUser: user });
+      showToast(t('friends.requestSentToast', { name: user.displayName }), 'success');
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || '';
+      if (msg === 'FRIEND_REQUESTS_DISABLED') {
+        showToast(
+          t('friends.requestsDisabled'),
+          'error',
+          t('friends.requestsDisabledDesc', { name: user.displayName })
+        );
+      } else if (msg === 'FRIEND_REQUEST_BLOCKED') {
+        showToast(t('friends.actionFailed'), 'error', t('friends.requestBlockedDesc'));
+      } else {
+        showToast(t('friends.actionFailed'), 'error', msg);
+      }
+    } finally {
+      setFriendBusyUid(null);
     }
   };
 
@@ -156,11 +225,32 @@ export function UserSearchPanel({
           </div>
         ) : (
           results.map((user) => {
-            const showOnline = user.privacyOnlineStatus !== 'nobody' && user.isOnline;
+            const isFriend = friendIds.has(user.uid);
+            const isBlockedByMe = blockedUsers.some((b) => b.targetUid === user.uid);
+            const showOnline = canSeePresence(user, isFriend);
+            const relation = getFriendRelationStatus({
+              targetUid: user.uid,
+              currentUid,
+              friendIds,
+              friendRequests,
+            });
+            const msgPerm = evaluateInteractionPermission({
+              action: 'message',
+              targetProfile: user,
+              isFriend,
+              isBlockedByMe,
+            });
+            const friendReqPerm = evaluateInteractionPermission({
+              action: 'friend_request',
+              targetProfile: user,
+              isFriend,
+              isBlockedByMe,
+            });
+
             return (
               <div
                 key={user.uid}
-                className="flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors"
+                className="flex items-center justify-between gap-2.5 p-3 rounded-xl hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar
@@ -172,24 +262,110 @@ export function UserSearchPanel({
                     hasNote={isStatusNoteActive(user)}
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
-                      {user.displayName}
-                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
+                        {user.displayName}
+                      </p>
+                      {isFriend && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 text-[10px] font-semibold shrink-0">
+                          <UserCheck className="w-2.5 h-2.5" />
+                          {t('friends.friendsBadge')}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] truncate">
                       @{user.username}
                       {user.bio ? ` · ${user.bio}` : ''}
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleMessageClick(user)}
-                  disabled={startingUid === user.uid}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] dark:bg-[#3B82F6] hover:opacity-90 text-white text-xs font-medium transition-opacity shrink-0 disabled:opacity-60 cursor-pointer"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  {startingUid === user.uid ? t('modal.opening') : t('modal.messageBtn')}
-                </button>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {relation.status === 'none' && friendReqPerm.allowed && (
+                    <button
+                      type="button"
+                      disabled={friendBusyUid === user.uid}
+                      onClick={() => handleAddFriend(user)}
+                      title={t('friends.addFriend')}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-white dark:bg-[#141413] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">{t('friends.addFriend')}</span>
+                    </button>
+                  )}
+                  {relation.status === 'none' && !friendReqPerm.allowed && !isBlockedByMe && (
+                    <span
+                      title={t('friends.requestsDisabledDesc', { name: user.displayName })}
+                      className="inline-flex items-center gap-1 px-2 py-2 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] text-[#85847E] text-[11px] font-medium"
+                    >
+                      <Lock className="w-3 h-3" />
+                    </span>
+                  )}
+                  {relation.status === 'outgoing' && relation.request && (
+                    <button
+                      type="button"
+                      disabled={friendBusyUid === user.uid}
+                      onClick={async () => {
+                        setFriendBusyUid(user.uid);
+                        try {
+                          await cancelFriendRequest(relation.request!.id);
+                          showToast(t('friends.cancelledToast'), 'info');
+                        } catch (err: unknown) {
+                          showToast(t('friends.actionFailed'), 'error', (err as Error).message);
+                        } finally {
+                          setFriendBusyUid(null);
+                        }
+                      }}
+                      title={t('friends.cancelRequest')}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:text-rose-600 text-xs font-medium cursor-pointer disabled:opacity-60"
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">{t('friends.pendingBadge')}</span>
+                    </button>
+                  )}
+                  {relation.status === 'incoming' && relation.request && (
+                    <button
+                      type="button"
+                      disabled={friendBusyUid === user.uid}
+                      onClick={async () => {
+                        setFriendBusyUid(user.uid);
+                        try {
+                          await acceptFriendRequest(relation.request!, currentUid);
+                          showToast(t('friends.acceptedToast', { name: user.displayName }), 'success');
+                        } catch (err: unknown) {
+                          showToast(t('friends.actionFailed'), 'error', (err as Error).message);
+                        } finally {
+                          setFriendBusyUid(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium cursor-pointer disabled:opacity-60"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">{t('friends.accept')}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleMessageClick(user)}
+                    disabled={startingUid === user.uid}
+                    title={msgPerm.allowed ? t('modal.messageBtn') : t('friends.messagesRestrictedBtn')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium transition-opacity shrink-0 disabled:opacity-60 cursor-pointer ${
+                      msgPerm.allowed
+                        ? 'bg-[#2563EB] dark:bg-[#3B82F6] hover:opacity-90 text-white'
+                        : 'bg-[#EFEFEC] dark:bg-[#232320] text-[#85847E]'
+                    }`}
+                  >
+                    {msgPerm.allowed ? (
+                      <MessageSquare className="w-3.5 h-3.5" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {startingUid === user.uid ? t('modal.opening') : t('modal.messageBtn')}
+                    </span>
+                  </button>
+                </div>
               </div>
             );
           })

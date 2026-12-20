@@ -20,6 +20,9 @@ import {
   RotateCcw,
   Copy,
   RefreshCw,
+  UserCheck,
+  Clock,
+  Lock,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { AvatarCropModal, type AvatarOutputSize } from '../common/AvatarCropModal';
@@ -60,6 +63,15 @@ import type {
   ConversationMember,
   UserPublicProfile,
 } from '../../types/chatly';
+import {
+  acceptFriendRequest,
+  cancelFriendRequest,
+  evaluateInteractionPermission,
+  getFriendRelationStatus,
+  removeFriend,
+  sendFriendRequest,
+} from '../../services/friends/friendService';
+import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 
@@ -96,7 +108,10 @@ export function ChatDetailsPanel({
 }: ChatDetailsPanelProps) {
   const { showToast } = useToast();
   const { t } = useLanguage();
+  const { friendIds, friendRequests } = useAuth();
   const groupAvatarInputRef = useRef<HTMLInputElement | null>(null);
+  const [friendBusy, setFriendBusy] = useState(false);
+  const [confirmUnfriendOpen, setConfirmUnfriendOpen] = useState(false);
 
   const [editingGroupName, setEditingGroupName] = useState(false);
   const [groupNameDraft, setGroupNameDraft] = useState(conversation.groupName || '');
@@ -130,6 +145,26 @@ export function ChatDetailsPanel({
   const canManageGroup = isGroup && (isGroupOwner || isGroupAdmin);
   const canDeleteGroup = isGroup && (isGroupOwner || isPlatformAdmin);
   const bannedMemberIds = conversation.bannedMemberIds || [];
+
+  const partnerFriendRelation = useMemo(() => {
+    if (isGroup || !partner) return { status: 'none' as const, request: null };
+    return getFriendRelationStatus({
+      targetUid: partner.uid,
+      currentUid: currentUser.uid,
+      friendIds,
+      friendRequests,
+    });
+  }, [isGroup, partner, currentUser.uid, friendIds, friendRequests]);
+
+  const partnerFriendReqPerm = useMemo(() => {
+    if (isGroup || !partner) return { allowed: true as const };
+    return evaluateInteractionPermission({
+      action: 'friend_request',
+      targetProfile: partner,
+      isFriend: partnerFriendRelation.status === 'friends',
+      isBlockedByMe: isBlocked,
+    });
+  }, [isGroup, partner, partnerFriendRelation.status, isBlocked]);
 
   useEffect(() => {
     if (!canManageGroup || bannedMemberIds.length === 0) return;
@@ -441,6 +476,106 @@ export function ChatDetailsPanel({
           <p className="mt-2.5 text-xs text-[#6E6E68] dark:text-[#9A9A92] leading-relaxed">
             {partner.bio}
           </p>
+        )}
+
+        {!isGroup && partner && !isBlocked && (
+          <div className="mt-3 flex items-center justify-center gap-2">
+            {partnerFriendRelation.status === 'friends' ? (
+              <>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold">
+                  <UserCheck className="w-3.5 h-3.5" />
+                  {t('friends.friendsBadge')}
+                </span>
+                <button
+                  type="button"
+                  disabled={friendBusy}
+                  onClick={() => setConfirmUnfriendOpen(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:border-rose-300 dark:hover:border-rose-800 text-[#6E6E68] dark:text-[#9A9A92] hover:text-rose-600 dark:hover:text-rose-400 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <UserMinus className="w-3.5 h-3.5" />
+                  {t('friends.unfriend')}
+                </button>
+              </>
+            ) : partnerFriendRelation.status === 'incoming' && partnerFriendRelation.request ? (
+              <button
+                type="button"
+                disabled={friendBusy}
+                onClick={async () => {
+                  if (!partnerFriendRelation.request) return;
+                  setFriendBusy(true);
+                  try {
+                    await acceptFriendRequest(partnerFriendRelation.request, currentUser.uid);
+                    showToast(t('friends.acceptedToast', { name: partner.displayName }), 'success');
+                  } catch (err: unknown) {
+                    showToast(t('friends.actionFailed'), 'error', (err as Error).message);
+                  } finally {
+                    setFriendBusy(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Check className="w-3.5 h-3.5" />
+                {t('friends.accept')}
+              </button>
+            ) : partnerFriendRelation.status === 'outgoing' && partnerFriendRelation.request ? (
+              <button
+                type="button"
+                disabled={friendBusy}
+                onClick={async () => {
+                  if (!partnerFriendRelation.request) return;
+                  setFriendBusy(true);
+                  try {
+                    await cancelFriendRequest(partnerFriendRelation.request.id);
+                    showToast(t('friends.cancelledToast'), 'info');
+                  } catch (err: unknown) {
+                    showToast(t('friends.actionFailed'), 'error', (err as Error).message);
+                  } finally {
+                    setFriendBusy(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[#6E6E68] dark:text-[#D5D4CE] text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                {t('friends.pendingBadge')} · {t('friends.cancelRequest')}
+              </button>
+            ) : !partnerFriendReqPerm.allowed ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F4F4F1] dark:bg-[#0C0C0B] text-[#85847E] dark:text-[#9A9A92] text-[11px] font-medium">
+                <Lock className="w-3 h-3" />
+                {t('friends.requestsDisabled')}
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={friendBusy}
+                onClick={async () => {
+                  setFriendBusy(true);
+                  try {
+                    await sendFriendRequest({
+                      fromUser: currentUser,
+                      toUser: partner,
+                      existingRequest: partnerFriendRelation.request,
+                    });
+                    showToast(t('friends.requestSentToast', { name: partner.displayName }), 'success');
+                  } catch (err: unknown) {
+                    const code = err instanceof Error ? err.message : '';
+                    showToast(
+                      t('friends.actionFailed'),
+                      'error',
+                      code === 'FRIEND_REQUESTS_DISABLED'
+                        ? t('friends.requestsDisabledDesc', { name: partner.displayName })
+                        : t('friends.requestBlockedDesc')
+                    );
+                  } finally {
+                    setFriendBusy(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                {t('friends.addFriend')}
+              </button>
+            )}
+          </div>
         )}
 
         {canManageGroup && !editingGroupName && (
@@ -1208,6 +1343,30 @@ export function ChatDetailsPanel({
         onPickAnother={() => groupAvatarInputRef.current?.click()}
         onConfirm={handleConfirmGroupAvatar}
       />
+
+      {!isGroup && partner && (
+        <ConfirmModal
+          open={confirmUnfriendOpen}
+          title={t('friends.unfriendTitle')}
+          description={t('friends.unfriendDesc', { name: partner.displayName })}
+          confirmLabel={t('friends.unfriend')}
+          danger
+          loading={friendBusy}
+          onConfirm={async () => {
+            setFriendBusy(true);
+            try {
+              await removeFriend(currentUser.uid, partner.uid);
+              setConfirmUnfriendOpen(false);
+              showToast(t('friends.unfriendedToast', { name: partner.displayName }), 'info');
+            } catch (err: unknown) {
+              showToast(t('friends.actionFailed'), 'error', (err as Error).message);
+            } finally {
+              setFriendBusy(false);
+            }
+          }}
+          onCancel={() => setConfirmUnfriendOpen(false)}
+        />
+      )}
     </aside>
   );
 }

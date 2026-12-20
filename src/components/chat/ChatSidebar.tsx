@@ -17,6 +17,8 @@ import { ChatlyLogo } from '../common/ChatlyLogo';
 import { Avatar } from '../common/Avatar';
 import { formatConversationTime } from '../../utils/validation';
 import { isStatusNoteActive } from '../../services/users/userService';
+import { canSeePresence } from '../../services/friends/friendService';
+import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import type { Conversation, UserPublicProfile } from '../../types/chatly';
 
@@ -62,6 +64,7 @@ export function ChatSidebar({
   onStartDirectWithUser,
 }: ChatSidebarProps) {
   const { t } = useLanguage();
+  const { friendIds } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [tab, setTab] = useState<SidebarTab>('all');
   const [menuConvId, setMenuConvId] = useState<string | null>(null);
@@ -85,7 +88,7 @@ export function ChatSidebar({
     const partnerUid = conv.participants.find((id) => id !== currentUser.uid);
     const partner = partnerUid ? profilesMap[partnerUid] : undefined;
     const nickname = partnerUid ? conv.nicknames?.[partnerUid] : undefined;
-    const isOnline = Boolean(partner && partner.privacyOnlineStatus !== 'nobody' && partner.isOnline);
+    const isOnline = Boolean(partner && canSeePresence(partner, friendIds.has(partner.uid)));
     return {
       title: nickname || partner?.displayName || t('chat.chatlyUser'),
       avatar: partner?.avatar,
@@ -97,7 +100,7 @@ export function ChatSidebar({
   const activeOrNotedContacts = useMemo(() => {
     const list = Object.values(profilesMap).filter((u) => {
       if (u.uid === currentUser.uid) return false;
-      const showOnline = u.privacyOnlineStatus !== 'nobody' && u.isOnline;
+      const showOnline = canSeePresence(u, friendIds.has(u.uid));
       const hasNote = isStatusNoteActive(u);
       return showOnline || hasNote;
     });
@@ -109,7 +112,7 @@ export function ChatSidebar({
         return (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0);
       })
       .slice(0, 12);
-  }, [profilesMap, currentUser.uid]);
+  }, [profilesMap, currentUser.uid, friendIds]);
 
   const archivedCount = useMemo(
     () => conversations.filter((c) => Boolean(archivedMap[c.id])).length,
@@ -357,7 +360,7 @@ export function ChatSidebar({
 
           {activeOrNotedContacts.map((person) => {
             const hasNote = isStatusNoteActive(person);
-            const showOnline = person.privacyOnlineStatus !== 'nobody' && person.isOnline;
+            const showOnline = canSeePresence(person, friendIds.has(person.uid));
             return (
               <button
                 key={person.uid}

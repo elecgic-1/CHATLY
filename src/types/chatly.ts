@@ -237,6 +237,7 @@ export interface AdminAppConfig {
   latestDesktopVersion?: string;
   updateTitle?: string;
   updateNotes?: string;
+  updateNoticeId?: string;
   updatedBy: string;
   updatedAt?: Timestamp | null;
 }

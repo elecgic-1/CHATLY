@@ -229,6 +229,7 @@ export type SaveAdminConfigInput = {
   latestDesktopVersion?: string;
   updateTitle?: string;
   updateNotes?: string;
+  updateNoticeId?: string;
 };
 
 export function compareSemverVersions(a: string, b: string): number {
@@ -272,6 +273,7 @@ export function subscribePublicAppConfig(
         latestDesktopVersion: '',
         updateTitle: '',
         updateNotes: '',
+        updateNoticeId: '',
         updatedBy: '',
         updatedAt: null,
         ...(snap.data() as Partial<AdminAppConfig>),
@@ -292,6 +294,7 @@ export async function fetchAdminConfig(): Promise<AdminAppConfig> {
     latestDesktopVersion: '',
     updateTitle: '',
     updateNotes: '',
+    updateNoticeId: '',
     updatedBy: '',
     updatedAt: null,
   };
@@ -328,6 +331,7 @@ export async function saveAdminConfig(
   const cleanLatestVersion = (config.latestDesktopVersion ?? '').trim().replace(/^v/i, '').slice(0, 32);
   const cleanUpdateTitle = (config.updateTitle ?? '').trim().slice(0, 120);
   const cleanUpdateNotes = (config.updateNotes ?? '').trim().slice(0, 1000);
+  const cleanNoticeId = (config.updateNoticeId ?? '').trim().slice(0, 64);
   try {
     await setDoc(doc(db, 'adminConfig', 'app'), {
       maintenanceMode: Boolean(config.maintenanceMode),
@@ -337,6 +341,7 @@ export async function saveAdminConfig(
       latestDesktopVersion: cleanLatestVersion,
       updateTitle: cleanUpdateTitle,
       updateNotes: cleanUpdateNotes,
+      updateNoticeId: cleanNoticeId,
       updatedBy: actorUid,
       updatedAt: serverTimestamp(),
     });
@@ -346,6 +351,78 @@ export async function saveAdminConfig(
       targetId: 'app',
       targetLabel: 'System Config',
       details: `maintenance=${config.maintenanceMode}, desktopMin=${config.minDesktopVersion || '1.0.0'}, latest=${cleanLatestVersion || 'none'}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'adminConfig/app');
+  }
+}
+
+export async function publishDesktopUpdateNotice(
+  actorUid: string,
+  config: SaveAdminConfigInput
+): Promise<{ version: string; noticeId: string }> {
+  const cleanVersion = (config.latestDesktopVersion ?? '').trim().replace(/^v/i, '').slice(0, 32);
+  if (!cleanVersion) {
+    throw new Error('VERSION_REQUIRED');
+  }
+  const cleanUrl = config.desktopDownloadUrl.trim();
+  if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+    throw new Error('Download URL must start with http:// or https://');
+  }
+  const cleanUpdateTitle = (config.updateTitle ?? '').trim().slice(0, 120);
+  const cleanUpdateNotes = (config.updateNotes ?? '').trim().slice(0, 1000);
+  const noticeId = `ntc_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+  try {
+    await setDoc(doc(db, 'adminConfig', 'app'), {
+      maintenanceMode: Boolean(config.maintenanceMode),
+      maintenanceMessage: config.maintenanceMessage.trim().slice(0, 300),
+      minDesktopVersion: (config.minDesktopVersion.trim() || '1.0.0').slice(0, 32),
+      desktopDownloadUrl: cleanUrl.slice(0, 500),
+      latestDesktopVersion: cleanVersion,
+      updateTitle: cleanUpdateTitle,
+      updateNotes: cleanUpdateNotes,
+      updateNoticeId: noticeId,
+      updatedBy: actorUid,
+      updatedAt: serverTimestamp(),
+    });
+    await logAdminAction({
+      actorUid,
+      action: 'publish_update_notice',
+      targetId: 'app',
+      targetLabel: `v${cleanVersion}`,
+      details: `noticeId=${noticeId}${cleanUpdateTitle ? ` · ${cleanUpdateTitle}` : ''}`,
+    });
+    return { version: cleanVersion, noticeId };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'adminConfig/app');
+  }
+}
+
+export async function clearDesktopUpdateNotice(
+  actorUid: string,
+  config: SaveAdminConfigInput
+): Promise<void> {
+  const cleanUrl = config.desktopDownloadUrl.trim();
+  try {
+    await setDoc(doc(db, 'adminConfig', 'app'), {
+      maintenanceMode: Boolean(config.maintenanceMode),
+      maintenanceMessage: config.maintenanceMessage.trim().slice(0, 300),
+      minDesktopVersion: (config.minDesktopVersion.trim() || '1.0.0').slice(0, 32),
+      desktopDownloadUrl: (/^https?:\/\//i.test(cleanUrl) ? cleanUrl : '').slice(0, 500),
+      latestDesktopVersion: '',
+      updateTitle: '',
+      updateNotes: '',
+      updateNoticeId: '',
+      updatedBy: actorUid,
+      updatedAt: serverTimestamp(),
+    });
+    await logAdminAction({
+      actorUid,
+      action: 'clear_update_notice',
+      targetId: 'app',
+      targetLabel: 'System Config',
+      details: 'Cleared desktop update notice',
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'adminConfig/app');

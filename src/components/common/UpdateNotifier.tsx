@@ -9,6 +9,7 @@ import {
 import type { AdminAppConfig } from '../../types/chatly';
 
 const SKIPPED_VERSION_STORAGE_KEY = 'chatly_update_skipped_version';
+const SEEN_NOTICE_STORAGE_KEY = 'chatly_update_seen_notice_id';
 
 function normalizeVersion(raw?: string): string {
   return (raw ?? '').trim().replace(/^v/i, '');
@@ -19,20 +20,36 @@ function getValidHttpUrl(raw?: string): string {
   return /^https?:\/\//i.test(clean) ? clean : '';
 }
 
-function readSkippedVersion(): string {
+function readStorage(key: string): string {
   try {
-    return normalizeVersion(localStorage.getItem(SKIPPED_VERSION_STORAGE_KEY) || '');
+    return (localStorage.getItem(key) || '').trim();
   } catch {
     return '';
   }
 }
 
-function saveSkippedVersion(version: string): void {
+function writeStorage(key: string, value: string): void {
   try {
-    localStorage.setItem(SKIPPED_VERSION_STORAGE_KEY, normalizeVersion(version));
+    localStorage.setItem(key, value.trim());
   } catch {
     // ignore storage failures
   }
+}
+
+function readSkippedVersion(): string {
+  return normalizeVersion(readStorage(SKIPPED_VERSION_STORAGE_KEY));
+}
+
+function saveSkippedVersion(version: string): void {
+  writeStorage(SKIPPED_VERSION_STORAGE_KEY, normalizeVersion(version));
+}
+
+function readSeenNoticeId(): string {
+  return readStorage(SEEN_NOTICE_STORAGE_KEY);
+}
+
+function saveSeenNoticeId(noticeKey: string): void {
+  writeStorage(SEEN_NOTICE_STORAGE_KEY, noticeKey);
 }
 
 interface UpdatePromptModalProps {
@@ -216,7 +233,8 @@ export function UpdateNotifier() {
   const [config, setConfig] = useState<AdminAppConfig | null>(null);
   const [currentVersion, setCurrentVersion] = useState<string | null>(null);
   const [versionChecked, setVersionChecked] = useState(false);
-  const [dismissedVersion, setDismissedVersion] = useState<string>('');
+  const [dismissedNoticeKey, setDismissedNoticeKey] = useState<string>('');
+  const [seenNoticeKey, setSeenNoticeKey] = useState<string>(() => readSeenNoticeId());
   const [skippedVersion, setSkippedVersion] = useState<string>(() => readSkippedVersion());
 
   useEffect(() => {
@@ -260,20 +278,35 @@ export function UpdateNotifier() {
     return null;
   }
 
-  // User chose "Skip this version" previously.
-  if (skippedVersion && skippedVersion === latestVersion) {
+  // Unique key per one-time published Notice (falls back to version string for legacy records).
+  const noticeId = (config.updateNoticeId ?? '').trim();
+  const noticeKey = noticeId || `ver:${latestVersion}`;
+
+  // Notice already shown and acknowledged once on this Desktop install.
+  if (seenNoticeKey === noticeKey) {
     return null;
   }
 
-  // User clicked X / Remind me later / Update now during this session.
-  if (dismissedVersion === latestVersion) {
+  // User chose "Skip this version" previously (only applies when no newer Notice ID was sent).
+  if (!noticeId && skippedVersion && skippedVersion === latestVersion) {
     return null;
   }
 
-  const dismissForSession = () => setDismissedVersion(latestVersion);
+  // Dismissed for this session via "Remind me later".
+  if (dismissedNoticeKey === noticeKey) {
+    return null;
+  }
+
+  const acknowledgeOnce = () => {
+    saveSeenNoticeId(noticeKey);
+    setSeenNoticeKey(noticeKey);
+    setDismissedNoticeKey(noticeKey);
+  };
+  const remindLater = () => setDismissedNoticeKey(noticeKey);
   const skipForever = () => {
     saveSkippedVersion(latestVersion);
     setSkippedVersion(latestVersion);
+    acknowledgeOnce();
   };
 
   return (
@@ -284,10 +317,10 @@ export function UpdateNotifier() {
       title={config.updateTitle}
       notes={config.updateNotes}
       downloadUrl={config.desktopDownloadUrl}
-      onClose={dismissForSession}
-      onRemindLater={dismissForSession}
+      onClose={acknowledgeOnce}
+      onRemindLater={remindLater}
       onSkipVersion={skipForever}
-      onUpdateNow={dismissForSession}
+      onUpdateNow={acknowledgeOnce}
     />
   );
 }

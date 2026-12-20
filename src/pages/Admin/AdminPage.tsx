@@ -46,6 +46,7 @@ import {
   ADMIN_USERNAME,
   banUserAdmin,
   cleanupExpiredBansAdmin,
+  clearDesktopUpdateNotice,
   clearUserNoteAndBioAdmin,
   deleteConversationAdmin,
   deleteUploadedFileAdmin,
@@ -60,6 +61,7 @@ import {
   formatBanSecondsLabel,
   isBanActive,
   kickUserAdmin,
+  publishDesktopUpdateNotice,
   saveAdminConfig,
   sendBroadcastNotificationAdmin,
   unbanUserAdmin,
@@ -131,6 +133,7 @@ export function AdminPage() {
     latestDesktopVersion: '',
     updateTitle: '',
     updateNotes: '',
+    updateNoticeId: '',
     updatedBy: '',
     updatedAt: null,
   });
@@ -151,6 +154,7 @@ export function AdminPage() {
 
   // Config & update preview
   const [savingConfig, setSavingConfig] = useState(false);
+  const [publishingNotice, setPublishingNotice] = useState(false);
   const [showUpdatePreview, setShowUpdatePreview] = useState(false);
 
   // Action modals
@@ -509,6 +513,7 @@ export function AdminPage() {
         latestDesktopVersion: config.latestDesktopVersion ?? '',
         updateTitle: config.updateTitle ?? '',
         updateNotes: config.updateNotes ?? '',
+        updateNoticeId: config.updateNoticeId ?? '',
       });
       showToast(t('admin.configSaved'), 'success');
       await loadAll(true);
@@ -516,6 +521,63 @@ export function AdminPage() {
       showToast(t('admin.configSaveFailed'), 'error', err instanceof Error ? err.message : undefined);
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handlePublishNotice = async () => {
+    if (!actorUid) return;
+    if (!config.latestDesktopVersion?.trim()) {
+      showToast(t('admin.noticeVersionRequired'), 'error');
+      return;
+    }
+    setPublishingNotice(true);
+    try {
+      const { version, noticeId } = await publishDesktopUpdateNotice(actorUid, {
+        maintenanceMode: config.maintenanceMode,
+        maintenanceMessage: config.maintenanceMessage,
+        minDesktopVersion: config.minDesktopVersion,
+        desktopDownloadUrl: config.desktopDownloadUrl,
+        latestDesktopVersion: config.latestDesktopVersion ?? '',
+        updateTitle: config.updateTitle ?? '',
+        updateNotes: config.updateNotes ?? '',
+      });
+      setConfig((prev) => ({
+        ...prev,
+        latestDesktopVersion: version,
+        updateNoticeId: noticeId,
+      }));
+      showToast(t('admin.noticeSentToast', { version: `v${version}` }), 'success');
+      await loadAll(true);
+    } catch (err) {
+      showToast(t('admin.configSaveFailed'), 'error', err instanceof Error ? err.message : undefined);
+    } finally {
+      setPublishingNotice(false);
+    }
+  };
+
+  const handleClearNotice = async () => {
+    if (!actorUid) return;
+    setPublishingNotice(true);
+    try {
+      await clearDesktopUpdateNotice(actorUid, {
+        maintenanceMode: config.maintenanceMode,
+        maintenanceMessage: config.maintenanceMessage,
+        minDesktopVersion: config.minDesktopVersion,
+        desktopDownloadUrl: config.desktopDownloadUrl,
+      });
+      setConfig((prev) => ({
+        ...prev,
+        latestDesktopVersion: '',
+        updateTitle: '',
+        updateNotes: '',
+        updateNoticeId: '',
+      }));
+      showToast(t('admin.noticeClearedToast'), 'info');
+      await loadAll(true);
+    } catch (err) {
+      showToast(t('admin.configSaveFailed'), 'error', err instanceof Error ? err.message : undefined);
+    } finally {
+      setPublishingNotice(false);
     }
   };
 
@@ -531,6 +593,7 @@ export function AdminPage() {
         latestDesktopVersion: config.latestDesktopVersion ?? '',
         updateTitle: config.updateTitle ?? '',
         updateNotes: config.updateNotes ?? '',
+        updateNoticeId: config.updateNoticeId ?? '',
       });
       setConfig((prev) => ({ ...prev, maintenanceMode: nextClosed }));
       showToast(
@@ -1122,12 +1185,12 @@ export function AdminPage() {
               {/* 4. RELEASE & UPDATES */}
               {section === 'release' && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 animate-chatly-in">
-                  <form
-                    onSubmit={handleSaveConfig}
-                    className="rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-5 sm:p-6 space-y-5"
-                  >
+                  <div className="space-y-5">
                     {/* Download Link */}
-                    <div className="space-y-3">
+                    <form
+                      onSubmit={handleSaveConfig}
+                      className="rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-5 sm:p-6 space-y-4"
+                    >
                       <div className="flex items-start gap-2.5">
                         <Download className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
                         <div>
@@ -1171,20 +1234,36 @@ export function AdminPage() {
                           className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm font-mono focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
                         />
                       </div>
-                    </div>
 
-                    {/* Update Notification */}
-                    <div className="pt-5 border-t border-[#EFEFEC] dark:border-[#242421] space-y-3">
-                      <div className="flex items-start gap-2.5">
-                        <ArrowUpCircle className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
-                        <div>
-                          <h2 className="font-display text-base font-semibold">
-                            {t('admin.updateSectionTitle')}
-                          </h2>
-                          <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                            {t('admin.updateSectionDesc')}
-                          </p>
+                      <button
+                        type="submit"
+                        disabled={savingConfig}
+                        className="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#2563EB] dark:hover:bg-[#3B82F6] text-white dark:text-[#141413] dark:hover:text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {savingConfig && <Loader2 className="w-4 h-4 animate-spin" />}
+                        {t('admin.saveSettings')}
+                      </button>
+                    </form>
+
+                    {/* One-time Update Notification */}
+                    <section className="rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-5 sm:p-6 space-y-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5">
+                          <ArrowUpCircle className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
+                          <div>
+                            <h2 className="font-display text-base font-semibold">
+                              {t('admin.updateSectionTitle')}
+                            </h2>
+                            <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                              {t('admin.updateOnceDesc')}
+                            </p>
+                          </div>
                         </div>
+                        {config.latestDesktopVersion?.trim() && (
+                          <span className="shrink-0 px-2 py-0.5 rounded-md bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA] font-mono text-[10.5px] font-semibold">
+                            v{config.latestDesktopVersion.trim().replace(/^v/i, '')}
+                          </span>
+                        )}
                       </div>
 
                       <div>
@@ -1195,15 +1274,9 @@ export function AdminPage() {
                           {config.latestDesktopVersion?.trim() && (
                             <button
                               type="button"
-                              onClick={() =>
-                                setConfig((prev) => ({
-                                  ...prev,
-                                  latestDesktopVersion: '',
-                                  updateTitle: '',
-                                  updateNotes: '',
-                                }))
-                              }
-                              className="text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                              disabled={publishingNotice}
+                              onClick={handleClearNotice}
+                              className="text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:underline cursor-pointer disabled:opacity-50"
                             >
                               {t('admin.clearUpdate')}
                             </button>
@@ -1259,27 +1332,32 @@ export function AdminPage() {
                             {t('admin.updateMissingUrlWarn')}
                           </p>
                         )}
-                    </div>
 
-                    <div className="flex flex-col sm:flex-row gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowUpdatePreview(true)}
-                        className="inline-flex items-center justify-center gap-2 sm:w-auto px-4 py-2.5 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-sm font-medium transition-colors cursor-pointer"
-                      >
-                        <Eye className="w-4 h-4" />
-                        {t('admin.previewUpdate')}
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={savingConfig}
-                        className="inline-flex items-center justify-center gap-2 flex-1 py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        {savingConfig && <Loader2 className="w-4 h-4 animate-spin" />}
-                        {t('admin.saveSettings')}
-                      </button>
-                    </div>
-                  </form>
+                      <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setShowUpdatePreview(true)}
+                          className="inline-flex items-center justify-center gap-2 sm:w-auto px-4 py-2.5 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-sm font-medium transition-colors cursor-pointer"
+                        >
+                          <Eye className="w-4 h-4" />
+                          {t('admin.previewUpdate')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={publishingNotice || !config.latestDesktopVersion?.trim()}
+                          onClick={handlePublishNotice}
+                          className="inline-flex items-center justify-center gap-2 flex-1 py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {publishingNotice ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Megaphone className="w-4 h-4" />
+                          )}
+                          {t('admin.sendNoticeBtn')}
+                        </button>
+                      </div>
+                    </section>
+                  </div>
 
                   <div className="space-y-5">
                     {/* Close Chatly / Maintenance Lock */}

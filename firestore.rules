@@ -329,7 +329,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'maintenanceMode', 'maintenanceMessage', 'minDesktopVersion',
           'desktopDownloadUrl', 'latestDesktopVersion', 'updateTitle',
-          'updateNotes', 'updatedBy', 'updatedAt'
+          'updateNotes', 'updateNoticeId', 'updatedBy', 'updatedAt'
         ])
         && data.maintenanceMode is bool
         && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300
@@ -338,6 +338,7 @@ service cloud.firestore {
         && (!('latestDesktopVersion' in data) || (data.latestDesktopVersion is string && data.latestDesktopVersion.size() <= 32))
         && (!('updateTitle' in data) || (data.updateTitle is string && data.updateTitle.size() <= 120))
         && (!('updateNotes' in data) || (data.updateNotes is string && data.updateNotes.size() <= 1000))
+        && (!('updateNoticeId' in data) || (data.updateNoticeId is string && data.updateNoticeId.size() <= 64))
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid
         && data.updatedAt is timestamp;

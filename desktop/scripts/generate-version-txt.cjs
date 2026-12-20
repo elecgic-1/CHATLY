@@ -41,7 +41,11 @@ const existingVersion = String(existingInfo.version || '').trim().replace(/^v/i,
 
 let buildCode = envCode;
 if (!buildCode) {
-  if (existingCode && existingVersion === version) {
+  if (syncOnly) {
+    // Always generate a fresh unique format code for every new build when not explicitly provided.
+    buildCode = generateBuildCode(version);
+  } else if (existingCode && existingVersion === version) {
+    // Keep the exact format code that was baked into the installer during --sync.
     buildCode = existingCode;
   } else {
     buildCode = generateBuildCode(version);

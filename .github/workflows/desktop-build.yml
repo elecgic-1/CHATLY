@@ -8,7 +8,7 @@ on:
         required: false
         default: ''
       build_code:
-        description: 'Mã định dạng riêng cho bản build (để trống sẽ dùng build-info.json hoặc tự tạo)'
+        description: 'Mã định dạng riêng cho bản build (để trống sẽ tự tạo mã mới mỗi lần build)'
         required: false
         default: ''
   push:

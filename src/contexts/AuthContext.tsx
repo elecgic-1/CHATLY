@@ -26,10 +26,12 @@ import {
   getBannedRecord,
   subscribeOwnBan,
   subscribeOwnKick,
+  subscribePublicAppConfig,
   verifyIsAdminUid,
 } from '../services/admin/adminService';
 import type {
   AccountDeletionRecord,
+  AdminAppConfig,
   BannedUserRecord,
   BlockedUserRecord,
   CallSession,
@@ -54,6 +56,7 @@ interface AuthContextValue {
   needsProfileCompletion: boolean;
   blockedUsers: BlockedUserRecord[];
   incomingCall: CallSession | null;
+  appConfig: AdminAppConfig | null;
   pendingRegistration: PendingRegistrationData | null;
   setPendingRegistration: (data: PendingRegistrationData | null) => void;
   refreshPrivateInfo: () => Promise<void>;
@@ -73,6 +76,7 @@ const AuthContext = createContext<AuthContextValue>({
   needsProfileCompletion: false,
   blockedUsers: [],
   incomingCall: null,
+  appConfig: null,
   pendingRegistration: null,
   setPendingRegistration: () => {},
   refreshPrivateInfo: async () => {},
@@ -91,6 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([]);
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
+  const [appConfig, setAppConfig] = useState<AdminAppConfig | null>(null);
   const [pendingRegistration, setPendingRegistration] = useState<PendingRegistrationData | null>(null);
   const { setTheme } = useTheme();
   const { showToast } = useToast();
@@ -140,6 +145,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPurgingDeletedAccount(false);
     }
   };
+
+  useEffect(() => {
+    const unsubConfig = subscribePublicAppConfig(setAppConfig);
+    return unsubConfig;
+  }, []);
 
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
@@ -417,6 +427,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         needsProfileCompletion,
         blockedUsers,
         incomingCall,
+        appConfig,
         pendingRegistration,
         setPendingRegistration,
         refreshPrivateInfo,

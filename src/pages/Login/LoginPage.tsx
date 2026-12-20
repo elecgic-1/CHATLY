@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle, Lock } from 'lucide-react';
 import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
 import { GoogleButton } from '../../components/auth/GoogleButton';
+import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
@@ -13,6 +14,7 @@ import {
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { appConfig } = useAuth();
   const { showToast } = useToast();
   const { t } = useLanguage();
 
@@ -81,6 +83,20 @@ export default function LoginPage() {
             {t('auth.loginDesc')}
           </p>
         </div>
+
+        {appConfig?.maintenanceMode && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-300">
+            <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="font-semibold text-xs uppercase tracking-wider">
+                {t('closed.loginBannerTitle')}
+              </p>
+              <p className="text-xs leading-relaxed opacity-90 whitespace-pre-wrap">
+                {appConfig.maintenanceMessage?.trim() || t('closed.defaultMessage')}
+              </p>
+            </div>
+          </div>
+        )}
 
         {error && (
           <div className="flex items-start gap-2.5 rounded-xl border border-[#DC2626]/30 bg-[#DC2626]/8 p-3.5 text-sm text-[#B91C1C] dark:text-rose-300">

@@ -785,6 +785,8 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'call.stopShare': 'Stop sharing screen',
     'call.screenShareUnsupported': 'Screen sharing is not supported in this window.',
     'call.screenShareFailed': 'Could not start screen sharing',
+    'call.screenShareDesktopUpdate': 'Rebuild/update the Chatly Desktop app to enable screen sharing.',
+    'call.screenShareIframeBlocked': 'Screen sharing is blocked inside an embedded preview. Open Chatly in a full browser tab.',
 
     // Landing extended
     'landing.tagline': 'Connect. Chat. Together.',
@@ -981,6 +983,16 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'admin.broadcastFailed': 'Broadcast failed',
     'admin.configSaved': 'System settings saved',
     'admin.configSaveFailed': 'Could not save settings',
+    'admin.closeChatlyTitle': 'Close Chatly',
+    'admin.closeChatlyDesc': 'Lock access for all non-admin users and display your notice message.',
+    'admin.closeChatlyMessageLabel': 'Notice message shown to visitors',
+    'admin.closeChatlyBtn': 'Close Chatly Now',
+    'admin.reopenChatlyBtn': 'Reopen Chatly',
+    'admin.updateClosedNoticeBtn': 'Update Message',
+    'admin.statusClosed': 'CLOSED',
+    'admin.statusOpen': 'OPEN',
+    'admin.closeChatlyClosedToast': 'Chatly is now closed to users',
+    'admin.closeChatlyOpenedToast': 'Chatly is now open to everyone',
     'admin.statUsers': 'Users',
     'admin.statUsersSub': '{online} online · {banned} banned',
     'admin.statConvs': 'Conversations',
@@ -1110,6 +1122,13 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'join.joinBtn': 'Join Group',
     'join.joining': 'Joining...',
     'join.joinedToast': 'Joined "{name}"',
+
+    // Chatly Closed Lock Screen
+    'closed.badge': 'Temporarily Closed',
+    'closed.title': 'Chatly is currently closed',
+    'closed.defaultMessage': 'Chatly is temporarily closed by the administrator. Please check back later.',
+    'closed.adminSignIn': 'Administrator sign in',
+    'closed.loginBannerTitle': 'Chatly is currently closed',
 
     // NotFound extended
     'notFound.code': 'Error 404',
@@ -1899,6 +1918,8 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'call.stopShare': 'Dừng chia sẻ màn hình',
     'call.screenShareUnsupported': 'Cửa sổ này không hỗ trợ chia sẻ màn hình.',
     'call.screenShareFailed': 'Không thể bắt đầu chia sẻ màn hình',
+    'call.screenShareDesktopUpdate': 'Cần build/cập nhật lại ứng dụng Chatly Desktop để bật chia sẻ màn hình.',
+    'call.screenShareIframeBlocked': 'Khung xem trước nhúng đang chặn chia sẻ màn hình. Hãy mở Chatly trong tab trình duyệt riêng.',
 
     // Landing extended
     'landing.tagline': 'Kết nối. Trò chuyện. Cùng nhau.',
@@ -2095,6 +2116,16 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'admin.broadcastFailed': 'Gửi thông báo thất bại',
     'admin.configSaved': 'Đã lưu cài đặt hệ thống',
     'admin.configSaveFailed': 'Không thể lưu cài đặt',
+    'admin.closeChatlyTitle': 'Đóng Chatly',
+    'admin.closeChatlyDesc': 'Khóa truy cập với mọi người dùng (trừ Admin) và hiển thị thông báo kèm tin nhắn.',
+    'admin.closeChatlyMessageLabel': 'Tin nhắn thông báo cho người vào Chatly',
+    'admin.closeChatlyBtn': 'Đóng Chatly ngay',
+    'admin.reopenChatlyBtn': 'Mở lại Chatly',
+    'admin.updateClosedNoticeBtn': 'Cập nhật tin nhắn',
+    'admin.statusClosed': 'ĐANG ĐÓNG',
+    'admin.statusOpen': 'ĐANG MỞ',
+    'admin.closeChatlyClosedToast': 'Đã đóng Chatly với người dùng',
+    'admin.closeChatlyOpenedToast': 'Đã mở lại Chatly cho mọi người',
     'admin.statUsers': 'Người dùng',
     'admin.statUsersSub': '{online} trực tuyến · {banned} bị ban',
     'admin.statConvs': 'Cuộc trò chuyện',
@@ -2224,6 +2255,13 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'join.joinBtn': 'Tham gia nhóm',
     'join.joining': 'Đang tham gia...',
     'join.joinedToast': 'Đã tham gia "{name}"',
+
+    // Chatly Closed Lock Screen
+    'closed.badge': 'Tạm đóng',
+    'closed.title': 'Chatly hiện đang tạm đóng',
+    'closed.defaultMessage': 'Quản trị viên hiện đang tạm đóng Chatly. Vui lòng quay lại sau.',
+    'closed.adminSignIn': 'Đăng nhập quản trị viên',
+    'closed.loginBannerTitle': 'Chatly hiện đang tạm đóng',
 
     // NotFound extended
     'notFound.code': 'Lỗi 404',

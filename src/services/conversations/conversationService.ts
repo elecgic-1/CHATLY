@@ -734,7 +734,7 @@ export async function createOrRotateGroupInvite(params: {
     code: nextCode,
     conversationId: params.conversationId,
     groupName: params.groupName.trim().slice(0, LIMITS.GROUP_NAME_MAX) || 'Group',
-    memberCount: Math.max(1, Math.min(params.memberCount, 100)),
+    memberCount: Math.max(1, Math.min(params.memberCount, 50)),
     createdBy: params.actorUid,
     enabled: true,
     createdAt: now,

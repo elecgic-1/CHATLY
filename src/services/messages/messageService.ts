@@ -184,15 +184,16 @@ export async function sendMessage(params: {
 
   for (const mentionedUid of validMentions) {
     const notifId = `notif_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    const safeSender = params.senderName.trim().slice(0, 40) || 'Chatly';
     const groupLabel = params.conversationTitle?.trim().slice(0, 60);
-    const title = groupLabel
-      ? `${params.senderName.slice(0, 40)} • ${groupLabel}`
-      : `${params.senderName.slice(0, 40)}`;
+    const title = groupLabel ? `${safeSender} • ${groupLabel}` : safeSender;
+    const body = (previewText || '@mention').trim().slice(0, 300) || '@mention';
     batch.set(doc(db, 'notifications', notifId), {
       userId: mentionedUid,
+      senderId: params.senderId,
       type: 'mention',
       title: title.slice(0, 120),
-      content: previewText.slice(0, 300),
+      content: body,
       conversationId: params.conversationId,
       isRead: false,
       createdAt: now,

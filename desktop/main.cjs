@@ -15,7 +15,7 @@ const http = require('http');
 const path = require('path');
 
 const APP_TITLE = 'Chatly';
-const DEFAULT_APP_URL = 'https://chatly-4pf5.onrender.com';
+const DEFAULT_APP_URL = 'https://chatly.devs.li';
 const PROTOCOL_SCHEME = 'chatly';
 const OAUTH_LOOPBACK_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_AUTH_BODY_BYTES = 32 * 1024;

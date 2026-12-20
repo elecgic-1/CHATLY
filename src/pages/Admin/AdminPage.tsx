@@ -15,6 +15,7 @@ import {
   History,
   LayoutDashboard,
   Loader2,
+  Lock,
   LogOut,
   Megaphone,
   MessageSquare,
@@ -26,6 +27,7 @@ import {
   Shield,
   Sun,
   Trash2,
+  Unlock,
   Users,
   X,
 } from 'lucide-react';
@@ -517,6 +519,32 @@ export function AdminPage() {
     }
   };
 
+  const handleSaveCloseState = async (nextClosed: boolean) => {
+    if (!actorUid) return;
+    setSavingConfig(true);
+    try {
+      await saveAdminConfig(actorUid, {
+        maintenanceMode: nextClosed,
+        maintenanceMessage: config.maintenanceMessage,
+        minDesktopVersion: config.minDesktopVersion,
+        desktopDownloadUrl: config.desktopDownloadUrl,
+        latestDesktopVersion: config.latestDesktopVersion ?? '',
+        updateTitle: config.updateTitle ?? '',
+        updateNotes: config.updateNotes ?? '',
+      });
+      setConfig((prev) => ({ ...prev, maintenanceMode: nextClosed }));
+      showToast(
+        nextClosed ? t('admin.closeChatlyClosedToast') : t('admin.closeChatlyOpenedToast'),
+        nextClosed ? 'info' : 'success'
+      );
+      await loadAll(true);
+    } catch (err) {
+      showToast(t('admin.configSaveFailed'), 'error', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
   const openConversationAudit = (conv: Conversation) => {
     setSelectedUser(null);
     setSelectedConvId(conv.id);
@@ -847,13 +875,40 @@ export function AdminPage() {
                         })}
                       </div>
 
-                      <div className="pt-3 border-t border-[#EFEFEC] dark:border-[#242421] text-xs space-y-1.5 text-[#6E6E68] dark:text-[#9A9A92]">
-                        <div className="flex items-center justify-between">
-                          <span>{t('admin.maintenanceMode')}</span>
-                          <span className={config.maintenanceMode ? 'font-semibold text-amber-600 dark:text-amber-400' : 'font-mono'}>
-                            {config.maintenanceMode ? 'ON' : 'OFF'}
+                      <div className="pt-3 border-t border-[#EFEFEC] dark:border-[#242421] text-xs space-y-2.5 text-[#6E6E68] dark:text-[#9A9A92]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span>{t('admin.closeChatlyTitle')}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold ${
+                              config.maintenanceMode
+                                ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                                : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            {config.maintenanceMode ? t('admin.statusClosed') : t('admin.statusOpen')}
                           </span>
                         </div>
+                        <button
+                          type="button"
+                          disabled={savingConfig}
+                          onClick={() => handleSaveCloseState(!config.maintenanceMode)}
+                          className={`w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                            config.maintenanceMode
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                              : 'bg-rose-600 hover:bg-rose-700 text-white'
+                          }`}
+                        >
+                          {config.maintenanceMode ? (
+                            <Unlock className="w-3.5 h-3.5" />
+                          ) : (
+                            <Lock className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {config.maintenanceMode
+                              ? t('admin.reopenChatlyBtn')
+                              : t('admin.closeChatlyBtn')}
+                          </span>
+                        </button>
                         <div className="flex items-center justify-between">
                           <span>{t('admin.latestDesktopVersion')}</span>
                           <span className="font-mono text-[#141413] dark:text-[#F5F4F0]">
@@ -1227,45 +1282,51 @@ export function AdminPage() {
                   </form>
 
                   <div className="space-y-5">
-                    {/* Maintenance Mode */}
+                    {/* Close Chatly / Maintenance Lock */}
                     <section className="rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-5 sm:p-6 space-y-4">
-                      <div className="flex items-center justify-between gap-4">
-                        <div>
-                          <h2 className="font-display text-base font-semibold">
-                            {t('admin.maintenanceMode')}
-                          </h2>
-                          <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                            {t('admin.maintenanceFlagDesc')}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={config.maintenanceMode}
-                          onClick={() =>
-                            setConfig((prev) => ({
-                              ...prev,
-                              maintenanceMode: !prev.maintenanceMode,
-                            }))
-                          }
-                          className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
-                            config.maintenanceMode ? 'bg-[#2563EB]' : 'bg-[#D5D5CE] dark:bg-[#32322D]'
-                          }`}
-                        >
-                          <span
-                            className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                              config.maintenanceMode ? 'translate-x-5' : 'translate-x-0'
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="flex items-start gap-2.5">
+                          <div
+                            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                              config.maintenanceMode
+                                ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                                : 'bg-[#F4F4F1] dark:bg-[#1C1C1A] text-[#6E6E68] dark:text-[#9A9A92]'
                             }`}
-                          />
-                        </button>
+                          >
+                            {config.maintenanceMode ? (
+                              <Lock className="w-4 h-4" />
+                            ) : (
+                              <Unlock className="w-4 h-4" />
+                            )}
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h2 className="font-display text-base font-semibold">
+                                {t('admin.closeChatlyTitle')}
+                              </h2>
+                              <span
+                                className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold uppercase ${
+                                  config.maintenanceMode
+                                    ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                                    : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                                }`}
+                              >
+                                {config.maintenanceMode ? t('admin.statusClosed') : t('admin.statusOpen')}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5">
+                              {t('admin.closeChatlyDesc')}
+                            </p>
+                          </div>
+                        </div>
                       </div>
 
                       <div>
                         <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-1">
-                          {t('admin.maintenanceMessage')}
+                          {t('admin.closeChatlyMessageLabel')}
                         </label>
-                        <input
-                          type="text"
+                        <textarea
+                          rows={2}
                           maxLength={300}
                           value={config.maintenanceMessage}
                           onChange={(e) =>
@@ -1274,6 +1335,42 @@ export function AdminPage() {
                           placeholder={t('admin.maintenancePlaceholder')}
                           className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
                         />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={savingConfig}
+                          onClick={() => handleSaveCloseState(!config.maintenanceMode)}
+                          className={`inline-flex items-center justify-center gap-2 flex-1 py-2.5 px-4 rounded-xl text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                            config.maintenanceMode
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                              : 'bg-rose-600 hover:bg-rose-700 text-white'
+                          }`}
+                        >
+                          {savingConfig ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : config.maintenanceMode ? (
+                            <Unlock className="w-4 h-4" />
+                          ) : (
+                            <Lock className="w-4 h-4" />
+                          )}
+                          <span>
+                            {config.maintenanceMode
+                              ? t('admin.reopenChatlyBtn')
+                              : t('admin.closeChatlyBtn')}
+                          </span>
+                        </button>
+                        {config.maintenanceMode && (
+                          <button
+                            type="button"
+                            disabled={savingConfig}
+                            onClick={() => handleSaveCloseState(true)}
+                            className="px-4 py-2.5 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-sm font-medium transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            {t('admin.updateClosedNoticeBtn')}
+                          </button>
+                        )}
                       </div>
                     </section>
 

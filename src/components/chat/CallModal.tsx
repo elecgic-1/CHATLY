@@ -914,7 +914,30 @@ export function CallModal({
       syncMediaElements();
     } catch (err: unknown) {
       const name = (err as { name?: string })?.name || '';
-      if (name === 'NotAllowedError' || name === 'AbortError') {
+      const rawMsg = ((err as Error)?.message || '').toLowerCase();
+      if (name === 'AbortError') {
+        return;
+      }
+      const inIframe = (() => {
+        try {
+          return window.self !== window.top;
+        } catch {
+          return true;
+        }
+      })();
+      if (name === 'NotAllowedError') {
+        if (rawMsg.includes('permissions policy') || rawMsg.includes('disallowed') || inIframe) {
+          showToast(t('call.screenShareFailed'), 'error', t('call.screenShareIframeBlocked'));
+        }
+        return;
+      }
+      if (name === 'NotSupportedError' || rawMsg.includes('not supported')) {
+        const hint = window.chatlyDesktop
+          ? t('call.screenShareDesktopUpdate')
+          : inIframe
+            ? t('call.screenShareIframeBlocked')
+            : t('call.screenShareUnsupported');
+        showToast(t('call.screenShareFailed'), 'error', hint);
         return;
       }
       showToast(t('call.screenShareFailed'), 'error', (err as Error)?.message || undefined);

@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Lock } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { ChatlyLogo } from '../components/common/ChatlyLogo';
@@ -92,6 +93,58 @@ function BannedGate({
   );
 }
 
+function ChatlyClosedGate({
+  message,
+  isAuthenticated,
+}: {
+  message?: string;
+  isAuthenticated: boolean;
+}) {
+  const { t } = useLanguage();
+  const displayMessage = message?.trim() || t('closed.defaultMessage');
+  return (
+    <div className="min-h-dvh bg-[#ECECE8] dark:bg-[#090908] flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-6 sm:p-7 text-center space-y-4 shadow-xl">
+        <div className="flex flex-col items-center gap-3">
+          <ChatlyLogo size="md" />
+          <div className="w-11 h-11 rounded-2xl bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+            <Lock className="w-5 h-5" />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-rose-500/12 text-rose-600 dark:text-rose-400 font-mono text-[11px] font-semibold uppercase tracking-wider">
+            {t('closed.badge')}
+          </span>
+          <h1 className="font-display text-xl font-semibold text-[#141413] dark:text-[#F5F4F0]">
+            {t('closed.title')}
+          </h1>
+        </div>
+        <div className="rounded-xl border border-[#EFEFEC] dark:border-[#242421] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-4 py-3 text-sm text-[#3E3E39] dark:text-[#D5D4CE] leading-relaxed whitespace-pre-wrap">
+          {displayMessage}
+        </div>
+        {isAuthenticated ? (
+          <button
+            type="button"
+            onClick={() => logoutCurrentUser()}
+            className="px-5 py-2.5 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] text-white dark:text-[#141413] text-sm font-semibold cursor-pointer"
+          >
+            {t('common.signOut')}
+          </button>
+        ) : (
+          <div className="pt-1">
+            <Link
+              to="/login"
+              className="inline-flex items-center justify-center px-4 py-2 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors"
+            >
+              {t('closed.adminSignIn')}
+            </Link>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const {
@@ -104,6 +157,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     dismissDeletionNotice,
     purgingDeletedAccount,
     isAdmin,
+    appConfig,
   } = useAuth();
   if (!authReady || purgingDeletedAccount) return <FullScreenLoader />;
   if (!firebaseUser) {
@@ -118,6 +172,14 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
   if (deletionRecord && (deletionRecord.purged || isDeletionExpired(deletionRecord))) {
     return <FullScreenLoader />;
+  }
+  if (appConfig?.maintenanceMode && !isAdmin) {
+    return (
+      <ChatlyClosedGate
+        message={appConfig.maintenanceMessage}
+        isAuthenticated
+      />
+    );
   }
   if (needsProfileCompletion) return <Navigate to="/complete-profile" replace />;
   if (banRecord && isBanActive(banRecord) && !isAdmin) {
@@ -135,8 +197,14 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   );
 }
 
-function GuestOnlyRoute({ children }: { children: React.ReactNode }) {
-  const { authReady, firebaseUser, needsProfileCompletion } = useAuth();
+function GuestOnlyRoute({
+  children,
+  allowDuringClosed = false,
+}: {
+  children: React.ReactNode;
+  allowDuringClosed?: boolean;
+}) {
+  const { authReady, firebaseUser, needsProfileCompletion, appConfig, isAdmin } = useAuth();
   if (!authReady) return <FullScreenLoader />;
   if (firebaseUser) {
     if (!needsProfileCompletion) {
@@ -155,6 +223,14 @@ function GuestOnlyRoute({ children }: { children: React.ReactNode }) {
       }
     }
     return <Navigate to={needsProfileCompletion ? '/complete-profile' : '/chat'} replace />;
+  }
+  if (appConfig?.maintenanceMode && !isAdmin && !allowDuringClosed) {
+    return (
+      <ChatlyClosedGate
+        message={appConfig.maintenanceMessage}
+        isAuthenticated={false}
+      />
+    );
   }
   return <>{children}</>;
 }
@@ -197,7 +273,7 @@ export function AppRoutes() {
         <Route
           path="/login"
           element={
-            <GuestOnlyRoute>
+            <GuestOnlyRoute allowDuringClosed>
               <LoginPage />
             </GuestOnlyRoute>
           }
@@ -205,7 +281,7 @@ export function AppRoutes() {
         <Route
           path="/forgot-password"
           element={
-            <GuestOnlyRoute>
+            <GuestOnlyRoute allowDuringClosed>
               <ForgotPasswordPage />
             </GuestOnlyRoute>
           }

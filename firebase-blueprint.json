@@ -89,6 +89,7 @@
         "bannedMemberIds": { "type": "array" },
         "groupName": { "type": "string", "maxLength": 80 },
         "groupAvatar": { "type": "string", "maxLength": 1000 },
+        "inviteCode": { "type": "string", "maxLength": 32 },
         "themeId": { "type": "string", "maxLength": 32 },
         "quickEmoji": { "type": "string", "maxLength": 16 },
         "nicknames": { "type": "object" },
@@ -113,6 +114,9 @@
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "role": { "type": "string", "enum": ["admin", "member"] },
         "muted": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "pinnedAt": { "type": ["string", "null"], "format": "date-time" },
+        "archived": { "type": "boolean" },
         "unreadCount": { "type": "number" },
         "lastReadAt": { "type": "string", "format": "date-time" },
         "joinedAt": { "type": "string", "format": "date-time" }
@@ -133,6 +137,7 @@
         "poll": { "type": "object" },
         "replyTo": { "type": "object" },
         "reactions": { "type": "object" },
+        "mentions": { "type": "array" },
         "readBy": { "type": "array" },
         "deliveredTo": { "type": "array" },
         "deletedFor": { "type": "array" },
@@ -163,7 +168,7 @@
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["message", "group_invite", "group_added", "incoming_call", "system"] },
+        "type": { "type": "string", "enum": ["message", "mention", "group_invite", "group_added", "incoming_call", "system"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "content": { "type": "string", "minLength": 1, "maxLength": 400 },
         "conversationId": { "type": "string", "maxLength": 128 },
@@ -277,6 +282,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["reason", "updatedAt"]
+    },
+    "GroupInvite": {
+      "title": "GroupInvite",
+      "description": "Shareable invite link lookup record for joining a group conversation.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "groupAvatar": { "type": "string", "maxLength": 1000 },
+        "memberCount": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "conversationId", "groupName", "memberCount", "createdBy", "enabled", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -347,6 +369,10 @@
     "/accountDeletions/{uid}/private/notice": {
       "schema": { "$ref": "#/entities/AccountDeletionNotice" },
       "description": "Owner and admin-only deletion message attached by admin."
+    },
+    "/groupInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/GroupInvite" },
+      "description": "Shareable invite link metadata for joining groups."
     }
   }
 }

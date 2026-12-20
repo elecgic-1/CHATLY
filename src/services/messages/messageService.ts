@@ -100,6 +100,7 @@ export async function sendMessage(params: {
   replyTo?: MessageReplyPreview;
   forwarded?: boolean;
   conversationTitle?: string;
+  mentions?: string[];
 }): Promise<string> {
   const trimmed = params.content.trim().slice(0, LIMITS.MESSAGE_MAX);
   const type: MessageType =
@@ -107,6 +108,14 @@ export async function sendMessage(params: {
   if (!trimmed && !params.poll && (!params.attachments || params.attachments.length === 0)) {
     throw new Error('Cannot send an empty message.');
   }
+
+  const validMentions = Array.from(
+    new Set(
+      (params.mentions || []).filter(
+        (uid) => typeof uid === 'string' && uid !== params.senderId && params.participants.includes(uid)
+      )
+    )
+  ).slice(0, 25);
 
   const messageId = `msg_${crypto.randomUUID().replace(/-/g, '').slice(0, 22)}`;
   const msgRef = doc(db, 'conversations', params.conversationId, 'messages', messageId);
@@ -136,6 +145,9 @@ export async function sendMessage(params: {
   }
   if (params.forwarded) {
     messagePayload.forwarded = true;
+  }
+  if (validMentions.length > 0) {
+    messagePayload.mentions = validMentions;
   }
 
   const previewText =
@@ -168,6 +180,23 @@ export async function sendMessage(params: {
         unreadCount: increment(1),
       });
     }
+  }
+
+  for (const mentionedUid of validMentions) {
+    const notifId = `notif_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    const groupLabel = params.conversationTitle?.trim().slice(0, 60);
+    const title = groupLabel
+      ? `${params.senderName.slice(0, 40)} • ${groupLabel}`
+      : `${params.senderName.slice(0, 40)}`;
+    batch.set(doc(db, 'notifications', notifId), {
+      userId: mentionedUid,
+      type: 'mention',
+      title: title.slice(0, 120),
+      content: previewText.slice(0, 300),
+      conversationId: params.conversationId,
+      isRead: false,
+      createdAt: now,
+    });
   }
 
   try {

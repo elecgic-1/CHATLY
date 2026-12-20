@@ -3,6 +3,7 @@ const {
   BrowserWindow,
   Menu,
   Tray,
+  desktopCapturer,
   ipcMain,
   nativeImage,
   session,
@@ -485,6 +486,34 @@ function setupPermissions() {
     defaultSession.setDevicePermissionHandler((details) =>
       isTrustedAppOrigin(details?.origin || '')
     );
+  }
+
+  if (typeof defaultSession.setDisplayMediaRequestHandler === 'function') {
+    defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+      const requestUrl = request?.frame?.url || '';
+      if (
+        requestUrl &&
+        !isTrustedAppOrigin(requestUrl) &&
+        !requestUrl.startsWith('http://localhost') &&
+        !requestUrl.startsWith('http://127.0.0.1')
+      ) {
+        callback({});
+        return;
+      }
+      try {
+        const sources = await desktopCapturer.getSources({
+          types: ['screen', 'window'],
+          thumbnailSize: { width: 320, height: 180 },
+        });
+        if (sources && sources.length > 0) {
+          callback({ video: sources[0] });
+          return;
+        }
+      } catch {
+        // Fall through to deny cleanly
+      }
+      callback({});
+    });
   }
 }
 

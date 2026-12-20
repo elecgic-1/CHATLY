@@ -16,7 +16,12 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, OperationType, handleFirestoreError } from '../firebase/config';
-import type { ChatThemeId, Conversation, ConversationMember } from '../../types/chatly';
+import type {
+  ChatThemeId,
+  Conversation,
+  ConversationMember,
+  GroupInviteRecord,
+} from '../../types/chatly';
 import { LIMITS } from '../../utils/validation';
 
 export async function getOrCreateDirectConversation(
@@ -671,6 +676,191 @@ export async function updateConversationCustomization(params: {
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);
   }
+}
+
+export async function togglePinConversation(
+  conversationId: string,
+  uid: string,
+  pinned: boolean
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId, 'members', uid), {
+      pinned,
+      pinnedAt: pinned ? serverTimestamp() : null,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/members/${uid}`);
+  }
+}
+
+export async function toggleArchiveConversation(
+  conversationId: string,
+  uid: string,
+  archived: boolean
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId, 'members', uid), {
+      archived,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/members/${uid}`);
+  }
+}
+
+const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+
+function generateInviteCode(length = 12): string {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+  }
+  return out;
+}
+
+export async function createOrRotateGroupInvite(params: {
+  conversationId: string;
+  actorUid: string;
+  groupName: string;
+  groupAvatar?: string;
+  memberCount: number;
+  previousCode?: string;
+}): Promise<string> {
+  const nextCode = generateInviteCode(12);
+  const now = serverTimestamp();
+
+  const invitePayload: Record<string, unknown> = {
+    code: nextCode,
+    conversationId: params.conversationId,
+    groupName: params.groupName.trim().slice(0, LIMITS.GROUP_NAME_MAX) || 'Group',
+    memberCount: Math.max(1, Math.min(params.memberCount, 100)),
+    createdBy: params.actorUid,
+    enabled: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (params.groupAvatar) {
+    invitePayload.groupAvatar = params.groupAvatar.slice(0, 1000);
+  }
+
+  try {
+    if (params.previousCode) {
+      await deleteDoc(doc(db, 'groupInvites', params.previousCode)).catch(() => {});
+    }
+    await setDoc(doc(db, 'groupInvites', nextCode), invitePayload);
+    await updateDoc(doc(db, 'conversations', params.conversationId), {
+      inviteCode: nextCode,
+      updatedAt: now,
+    });
+    return nextCode;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `groupInvites/${nextCode}`);
+  }
+}
+
+export async function revokeGroupInvite(
+  conversationId: string,
+  inviteCode?: string
+): Promise<void> {
+  try {
+    if (inviteCode) {
+      await deleteDoc(doc(db, 'groupInvites', inviteCode)).catch(() => {});
+    }
+    await updateDoc(doc(db, 'conversations', conversationId), {
+      inviteCode: '',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}`);
+  }
+}
+
+export async function fetchGroupInvitePreview(
+  inviteCode: string
+): Promise<GroupInviteRecord | null> {
+  const cleanCode = inviteCode.trim();
+  if (!cleanCode || cleanCode.length < 6 || cleanCode.length > 40) {
+    return null;
+  }
+  try {
+    const snap = await getDoc(doc(db, 'groupInvites', cleanCode));
+    if (!snap.exists()) return null;
+    const data = snap.data() as GroupInviteRecord;
+    if (!data.enabled) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function joinGroupByInviteCode(params: {
+  inviteCode: string;
+  uid: string;
+  displayName: string;
+}): Promise<string> {
+  const cleanCode = params.inviteCode.trim();
+  const inviteSnap = await getDoc(doc(db, 'groupInvites', cleanCode));
+  if (!inviteSnap.exists()) {
+    throw new Error('INVITE_INVALID');
+  }
+  const invite = inviteSnap.data() as GroupInviteRecord;
+  if (!invite.enabled || !invite.conversationId) {
+    throw new Error('INVITE_INVALID');
+  }
+
+  const convRef = doc(db, 'conversations', invite.conversationId);
+  let convData: Omit<Conversation, 'id'> | null = null;
+  try {
+    const convSnap = await getDoc(convRef);
+    if (convSnap.exists()) {
+      convData = convSnap.data() as Omit<Conversation, 'id'>;
+    }
+  } catch {
+    // Non-members cannot read /conversations/{id} directly before joining; rely on invite doc & rule checks
+  }
+
+  if (convData && (convData.participants || []).includes(params.uid)) {
+    return invite.conversationId;
+  }
+  if (convData && (convData.bannedMemberIds || []).includes(params.uid)) {
+    throw new Error('INVITE_BANNED');
+  }
+
+  const now = serverTimestamp();
+  try {
+    await updateDoc(convRef, {
+      participants: arrayUnion(params.uid),
+      updatedAt: now,
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (msg.includes('permission') || msg.includes('insufficient')) {
+      throw new Error('INVITE_BLOCKED_OR_INVALID');
+    }
+    throw error;
+  }
+
+  await setDoc(doc(db, 'conversations', invite.conversationId, 'members', params.uid), {
+    uid: params.uid,
+    role: 'member',
+    muted: false,
+    unreadCount: 0,
+    pinned: false,
+    pinnedAt: null,
+    archived: false,
+    joinedAt: now,
+  });
+
+  const cleanName = params.displayName.trim().slice(0, 60) || 'Member';
+  await postGroupSystemMessage(
+    invite.conversationId,
+    params.uid,
+    cleanName,
+    `${cleanName} joined via invite link`
+  );
+
+  return invite.conversationId;
 }
 
 export async function deleteConversation(conversationId: string): Promise<void> {

@@ -39,6 +39,8 @@ import {
   getOrCreateDirectConversation,
   subscribeConversationMembers,
   subscribeUserConversations,
+  toggleArchiveConversation,
+  togglePinConversation,
 } from '../../services/conversations/conversationService';
 import {
   loadOlderMessages,
@@ -88,6 +90,9 @@ export default function MainChatPage() {
   const [profilesMap, setProfilesMap] = useState<Record<string, UserPublicProfile>>({});
   const [unreadMap, setUnreadMap] = useState<Record<string, number>>({});
   const [mutedMap, setMutedMap] = useState<Record<string, boolean>>({});
+  const [pinnedMap, setPinnedMap] = useState<Record<string, boolean>>({});
+  const [pinnedAtMap, setPinnedAtMap] = useState<Record<string, number>>({});
+  const [archivedMap, setArchivedMap] = useState<Record<string, boolean>>({});
   const [activeMembers, setActiveMembers] = useState<ConversationMember[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [oldestSnap, setOldestSnap] = useState<QueryDocumentSnapshot | null>(null);
@@ -260,10 +265,10 @@ export default function MainChatPage() {
     }
   }, [conversations, profile?.uid]);
 
-  // Subscribe to unread counts & mute states for conversations
+  // Subscribe to unread counts, mute, pin & archive states for conversations
   useEffect(() => {
     if (!profile || conversations.length === 0) return;
-    const unsubs = conversations.slice(0, 35).map((c) =>
+    const unsubs = conversations.slice(0, 50).map((c) =>
       onSnapshot(
         doc(db, 'conversations', c.id, 'members', profile.uid),
         (snap) => {
@@ -271,6 +276,12 @@ export default function MainChatPage() {
             const data = snap.data();
             setUnreadMap((prev) => ({ ...prev, [c.id]: Number(data.unreadCount || 0) }));
             setMutedMap((prev) => ({ ...prev, [c.id]: Boolean(data.muted) }));
+            setPinnedMap((prev) => ({ ...prev, [c.id]: Boolean(data.pinned) }));
+            setPinnedAtMap((prev) => ({
+              ...prev,
+              [c.id]: data.pinnedAt?.toMillis?.() ?? 0,
+            }));
+            setArchivedMap((prev) => ({ ...prev, [c.id]: Boolean(data.archived) }));
           }
         },
         () => {}
@@ -614,10 +625,30 @@ export default function MainChatPage() {
               conversations={conversations}
               profilesMap={profilesMap}
               unreadMap={unreadMap}
+              pinnedMap={pinnedMap}
+              pinnedAtMap={pinnedAtMap}
+              archivedMap={archivedMap}
               activeConversationId={routeConvId || null}
               collapsed={sidebarCollapsed}
               onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
               onSelectConversation={(id) => navigate(`/chat/${id}`)}
+              onTogglePin={(convId, nextPinned) => {
+                togglePinConversation(convId, profile.uid, nextPinned).catch((err: unknown) =>
+                  showToast(t('common.error'), 'error', (err as Error).message)
+                );
+              }}
+              onToggleArchive={(convId, nextArchived) => {
+                toggleArchiveConversation(convId, profile.uid, nextArchived)
+                  .then(() => {
+                    showToast(
+                      nextArchived ? t('sidebar.archivedToast') : t('sidebar.unarchivedToast'),
+                      'info'
+                    );
+                  })
+                  .catch((err: unknown) =>
+                    showToast(t('common.error'), 'error', (err as Error).message)
+                  );
+              }}
               onOpenNewMessage={(initialQuery) => {
                 setNewMessageInitialQuery(initialQuery || '');
                 setShowNewMessageModal(true);

@@ -157,6 +157,34 @@ export async function answerIncomingCall(params: {
   }
 }
 
+export async function sendCallOffer(
+  callId: string,
+  offer: RTCSessionDescriptionInit
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'calls', callId), {
+      offer: { type: offer.type, sdp: offer.sdp || '' },
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `calls/${callId}`);
+  }
+}
+
+export async function sendCallAnswer(
+  callId: string,
+  answer: RTCSessionDescriptionInit
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'calls', callId), {
+      answer: { type: answer.type, sdp: answer.sdp || '' },
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `calls/${callId}`);
+  }
+}
+
 export async function updateCallStatus(
   callId: string,
   status: 'rejected' | 'ended' | 'missed'

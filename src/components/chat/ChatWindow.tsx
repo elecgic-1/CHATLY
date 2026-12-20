@@ -36,11 +36,13 @@ import { Avatar } from '../common/Avatar';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { StoredFileButton, StoredImage, StoredVideo } from '../common/StoredMedia';
 import { TextFilePreviewModal } from '../common/TextFilePreviewModal';
+import { PdfPreviewModal } from '../common/PdfPreviewModal';
 import { GroupOwnershipModal } from './GroupOwnershipModal';
 import { EmojiPickerPopover, QUICK_REACTIONS } from './EmojiPickerPopover';
 import { VoiceRecorderBar } from './VoiceRecorderBar';
 import { VoiceMessageBubble } from './VoiceMessageBubble';
 import { PollBubble } from './PollBubble';
+import { FormattedMessageContent } from './FormattedMessageContent';
 import {
   formatDateDivider,
   formatLastSeen,
@@ -114,48 +116,21 @@ interface ChatWindowProps {
   onLeftGroup?: () => void;
 }
 
-function renderMessageText(text: string, highlightTerm: string, isMine: boolean) {
-  const urlRegex = /(https?:\/\/[^\s<>"'`]+)/gi;
-  const parts = text.split(urlRegex);
-
-  return parts.map((part, i) => {
-    if (/^https?:\/\//i.test(part)) {
-      return (
-        <a
-          key={i}
-          href={part}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`underline underline-offset-2 break-all ${
-            isMine ? 'text-white hover:text-white/85' : 'text-[#2563EB] dark:text-[#60A5FA] hover:opacity-80'
-          }`}
-        >
-          {part}
-        </a>
-      );
+function extractMentionedUids(
+  text: string,
+  mentionLookup: Record<string, { uid: string; displayName: string }>,
+  senderUid: string
+): string[] {
+  const regex = /(?:^|[\s(\[{'".,!?])@([a-zA-Z0-9._-]{2,32})/g;
+  const uids = new Set<string>();
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const entry = mentionLookup[match[1].toLowerCase()];
+    if (entry && entry.uid !== senderUid) {
+      uids.add(entry.uid);
     }
-
-    if (!highlightTerm.trim()) {
-      return <React.Fragment key={i}>{part}</React.Fragment>;
-    }
-
-    const escaped = highlightTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const matchRegex = new RegExp(`(${escaped})`, 'gi');
-    const subParts = part.split(matchRegex);
-    return (
-      <React.Fragment key={i}>
-        {subParts.map((sp, j) =>
-          sp.toLowerCase() === highlightTerm.trim().toLowerCase() ? (
-            <mark key={j} className="rounded px-0.5 bg-amber-300 text-slate-900">
-              {sp}
-            </mark>
-          ) : (
-            <React.Fragment key={j}>{sp}</React.Fragment>
-          )
-        )}
-      </React.Fragment>
-    );
-  });
+  }
+  return Array.from(uids).slice(0, 25);
 }
 
 export function ChatWindow({
@@ -202,6 +177,12 @@ export function ChatWindow({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [showMobileActions, setShowMobileActions] = useState(false);
   const [previewPendingFile, setPreviewPendingFile] = useState<File | null>(null);
+  const [mentionQuery, setMentionQuery] = useState<{
+    query: string;
+    triggerIndex: number;
+    cursorIndex: number;
+  } | null>(null);
+  const [mentionActiveIdx, setMentionActiveIdx] = useState(0);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -243,6 +224,55 @@ export function ChatWindow({
         ? `@${partner?.username || 'user'}`
         : `${formatLastSeen(partner?.lastSeen)} · @${partner?.username || 'user'}`;
 
+  const mentionLookup = useMemo(() => {
+    const lookup: Record<string, { uid: string; displayName: string }> = {};
+    for (const uid of conversation.participants) {
+      const p = uid === currentUser.uid ? currentUser : profilesMap[uid];
+      const uname = p?.username?.trim();
+      if (uname) {
+        lookup[uname.toLowerCase()] = {
+          uid,
+          displayName: conversation.nicknames?.[uid] || p.displayName || uname,
+        };
+      }
+    }
+    return lookup;
+  }, [conversation.participants, conversation.nicknames, currentUser, profilesMap]);
+
+  const mentionSuggestions = useMemo(() => {
+    if (!isGroup || !mentionQuery || editingMsg || isBlocked) return [];
+    const q = mentionQuery.query.toLowerCase();
+    return conversation.participants
+      .filter((uid) => uid !== currentUser.uid)
+      .map((uid) => {
+        const p = profilesMap[uid];
+        if (!p || !p.username) return null;
+        return {
+          uid,
+          username: p.username,
+          displayName: conversation.nicknames?.[uid] || p.displayName || p.username,
+          avatar: p.avatar,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      .filter(
+        (item) =>
+          !q ||
+          item.username.toLowerCase().includes(q) ||
+          item.displayName.toLowerCase().includes(q)
+      )
+      .slice(0, 6);
+  }, [
+    isGroup,
+    mentionQuery,
+    editingMsg,
+    isBlocked,
+    conversation.participants,
+    conversation.nicknames,
+    currentUser.uid,
+    profilesMap,
+  ]);
+
   useEffect(() => {
     setDraft('');
     setReplyTo(null);
@@ -253,6 +283,8 @@ export function ChatWindow({
     setSearchMatchIdx(0);
     setIsRecordingVoice(false);
     setShowMobileActions(false);
+    setMentionQuery(null);
+    setMentionActiveIdx(0);
     isNearBottomRef.current = true;
     lastScrolledConvRef.current = '';
     prevLastMsgIdRef.current = null;
@@ -419,8 +451,45 @@ export function ChatWindow({
     setShowScrollBottom(!near);
   };
 
-  const handleDraftChange = (val: string) => {
+  const updateMentionFromCursor = (val: string, cursorPos: number | null) => {
+    if (!isGroup || editingMsg) {
+      setMentionQuery(null);
+      return;
+    }
+    const pos = typeof cursorPos === 'number' ? cursorPos : val.length;
+    const beforeCursor = val.slice(0, pos);
+    const match = /(?:^|[\s(\[{])@([a-zA-Z0-9._-]*)$/.exec(beforeCursor);
+    if (match) {
+      const triggerIndex = beforeCursor.lastIndexOf('@');
+      setMentionQuery({ query: match[1], triggerIndex, cursorIndex: pos });
+      setMentionActiveIdx(0);
+    } else {
+      setMentionQuery(null);
+    }
+  };
+
+  const insertMentionSuggestion = (username: string) => {
+    if (!mentionQuery) return;
+    const before = draft.slice(0, mentionQuery.triggerIndex);
+    const after = draft.slice(mentionQuery.cursorIndex);
+    const inserted = `@${username} `;
+    const nextVal = `${before}${inserted}${after}`;
+    setDraft(nextVal);
+    setMentionQuery(null);
+    setMentionActiveIdx(0);
+    requestAnimationFrame(() => {
+      const el = composerTextareaRef.current;
+      if (el) {
+        const nextPos = before.length + inserted.length;
+        el.focus();
+        el.setSelectionRange(nextPos, nextPos);
+      }
+    });
+  };
+
+  const handleDraftChange = (val: string, cursorPos?: number | null) => {
     setDraft(val);
+    updateMentionFromCursor(val, cursorPos ?? null);
     const now = Date.now();
     if (val.trim().length > 0 && now - lastTypingEmitRef.current > 1500) {
       lastTypingEmitRef.current = now;
@@ -561,7 +630,11 @@ export function ChatWindow({
     }
 
     const textToSend = draft;
+    const mentionedUids = isGroup
+      ? extractMentionedUids(textToSend, mentionLookup, currentUser.uid)
+      : [];
     setDraft('');
+    setMentionQuery(null);
     const currentReply = replyTo;
     setReplyTo(null);
     pendingUploads.forEach((u) => u.previewUrl && URL.revokeObjectURL(u.previewUrl));
@@ -579,6 +652,7 @@ export function ChatWindow({
         attachments: readyAttachments,
         replyTo: currentReply || undefined,
         conversationTitle: isGroup ? conversation.groupName : undefined,
+        mentions: mentionedUids,
       });
     } catch (err: unknown) {
       setDraft(textToSend);
@@ -587,6 +661,32 @@ export function ChatWindow({
   };
 
   const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionSuggestions.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setMentionActiveIdx((prev) => (prev + 1) % mentionSuggestions.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMentionActiveIdx(
+          (prev) => (prev - 1 + mentionSuggestions.length) % mentionSuggestions.length
+        );
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const chosen = mentionSuggestions[mentionActiveIdx] || mentionSuggestions[0];
+        if (chosen) insertMentionSuggestion(chosen.username);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMentionQuery(null);
+        return;
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -1222,11 +1322,20 @@ export function ChatWindow({
                         )}
 
                         {msg.content && msg.type !== 'poll' && (
-                          <p className={`whitespace-pre-wrap ${hasOnlyVisualMedia ? 'px-3.5 py-2' : ''}`}>
-                            {msg.unsent
-                              ? msg.content
-                              : renderMessageText(msg.content, searchTerm, isMine)}
-                          </p>
+                          msg.unsent ? (
+                            <p className={`whitespace-pre-wrap ${hasOnlyVisualMedia ? 'px-3.5 py-2' : ''}`}>
+                              {msg.content}
+                            </p>
+                          ) : (
+                            <FormattedMessageContent
+                              content={msg.content}
+                              highlightTerm={searchTerm}
+                              isMine={isMine}
+                              currentUsername={currentUser.username}
+                              mentionLookup={mentionLookup}
+                              paddingClassName={hasOnlyVisualMedia ? 'px-3.5 py-2' : ''}
+                            />
+                          )
                         )}
                       </div>
 
@@ -1568,16 +1677,20 @@ export function ChatWindow({
               <div className="flex flex-wrap gap-2">
                 {pendingUploads.map((item) => {
                   const canPreviewText = isPreviewableTextFile(item.file.name, item.file.type);
+                  const canPreviewPdf =
+                    item.file.type.toLowerCase() === 'application/pdf' ||
+                    item.file.name.toLowerCase().endsWith('.pdf');
+                  const canPreview = canPreviewText || canPreviewPdf;
                   const isCodeFile = canPreviewText && isSyntaxHighlightable(item.file.name);
                   return (
                     <div
                       key={item.id}
                       onClick={() => {
-                        if (canPreviewText) setPreviewPendingFile(item.file);
+                        if (canPreview) setPreviewPendingFile(item.file);
                       }}
-                      title={canPreviewText ? t('preview.clickToPreview') : undefined}
+                      title={canPreview ? t('preview.clickToPreview') : undefined}
                       className={`relative flex items-center gap-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] p-2 pr-8 max-w-[220px] ${
-                        canPreviewText ? 'cursor-pointer hover:bg-[#EFEFEC] dark:hover:bg-[#191917] transition-colors' : ''
+                        canPreview ? 'cursor-pointer hover:bg-[#EFEFEC] dark:hover:bg-[#191917] transition-colors' : ''
                       }`}
                     >
                       {item.previewUrl ? (
@@ -1632,6 +1745,48 @@ export function ChatWindow({
                   onSelect={(emoji) => setDraft((prev) => prev + emoji)}
                   onClose={() => setShowEmojiPicker(false)}
                 />
+              </div>
+            )}
+
+            {/* Group @mention Autocomplete Popover */}
+            {mentionSuggestions.length > 0 && (
+              <div
+                role="listbox"
+                aria-label={t('cw.mentionMembers')}
+                className="absolute bottom-full mb-2 left-0 right-0 sm:right-auto sm:w-80 z-40 rounded-2xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] shadow-xl p-1.5 animate-chatly-in"
+              >
+                <p className="px-2.5 py-1 text-[11px] font-medium text-[#85847E] dark:text-[#9A9A92]">
+                  {t('cw.mentionTitle')}
+                </p>
+                <div className="space-y-0.5 max-h-56 overflow-y-auto">
+                  {mentionSuggestions.map((item, idx) => (
+                    <button
+                      key={item.uid}
+                      type="button"
+                      role="option"
+                      aria-selected={idx === mentionActiveIdx}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        insertMentionSuggestion(item.username);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-colors cursor-pointer ${
+                        idx === mentionActiveIdx
+                          ? 'bg-[#EFEFEC] dark:bg-[#232320]'
+                          : 'hover:bg-[#F7F7F5] dark:hover:bg-[#1F1F1D]'
+                      }`}
+                    >
+                      <Avatar src={item.avatar} name={item.displayName} size="xs" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
+                          {item.displayName}
+                        </p>
+                        <p className="text-[11px] font-mono text-[#6E6E68] dark:text-[#9A9A92] truncate">
+                          @{item.username}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -1782,7 +1937,10 @@ export function ChatWindow({
                 ref={composerTextareaRef}
                 rows={1}
                 value={draft}
-                onChange={(e) => handleDraftChange(e.target.value)}
+                onChange={(e) => handleDraftChange(e.target.value, e.target.selectionStart)}
+                onClick={(e) =>
+                  updateMentionFromCursor(e.currentTarget.value, e.currentTarget.selectionStart)
+                }
                 onKeyDown={handleComposerKeyDown}
                 onPaste={handleComposerPaste}
                 placeholder={t('chat.typePlaceholder')}
@@ -1865,14 +2023,26 @@ export function ChatWindow({
         onClose={() => setOwnerLeaveModalOpen(false)}
       />
 
-      <TextFilePreviewModal
-        open={Boolean(previewPendingFile)}
-        fileName={previewPendingFile?.name || ''}
-        fileSize={previewPendingFile?.size || 0}
-        mimeType={previewPendingFile?.type}
-        file={previewPendingFile || undefined}
-        onClose={() => setPreviewPendingFile(null)}
-      />
+      {previewPendingFile &&
+      (previewPendingFile.type.toLowerCase() === 'application/pdf' ||
+        previewPendingFile.name.toLowerCase().endsWith('.pdf')) ? (
+        <PdfPreviewModal
+          open
+          fileName={previewPendingFile.name}
+          fileSize={previewPendingFile.size}
+          file={previewPendingFile}
+          onClose={() => setPreviewPendingFile(null)}
+        />
+      ) : (
+        <TextFilePreviewModal
+          open={Boolean(previewPendingFile)}
+          fileName={previewPendingFile?.name || ''}
+          fileSize={previewPendingFile?.size || 0}
+          mimeType={previewPendingFile?.type}
+          file={previewPendingFile || undefined}
+          onClose={() => setPreviewPendingFile(null)}
+        />
+      )}
     </section>
   );
 }

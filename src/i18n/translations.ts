@@ -76,6 +76,17 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'sidebar.findQuery': 'Find "{query}"',
     'sidebar.startConversation': 'Start a conversation',
     'sidebar.openProfile': 'Open profile',
+    'sidebar.tabArchived': 'Archived',
+    'sidebar.noArchived': 'No archived chats',
+    'sidebar.noArchivedDesc': 'Archived conversations stay hidden from your main inbox until you restore them.',
+    'sidebar.pinned': 'Pinned',
+    'sidebar.convActions': 'Conversation actions',
+    'sidebar.pinChat': 'Pin chat',
+    'sidebar.unpinChat': 'Unpin chat',
+    'sidebar.archiveChat': 'Archive chat',
+    'sidebar.unarchiveChat': 'Unarchive chat',
+    'sidebar.archivedToast': 'Conversation archived',
+    'sidebar.unarchivedToast': 'Moved back to inbox',
 
     // Empty chat stage
     'chat.emptyTitle': 'Select a conversation',
@@ -149,6 +160,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'chat.primaryNav': 'Primary workspace navigation',
     'chat.mobileNav': 'Mobile navigation',
     'chat.unreadLabel': 'Unread',
+    'chat.copied': 'Copied',
 
     // Voice & Polls
     'voice.recording': 'Recording...',
@@ -582,6 +594,8 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'cw.pollLabel': 'Poll',
     'cw.voiceLabel': 'Voice',
     'cw.oldFileMissing': 'This older file is no longer on the server. Please re-send it to store it permanently.',
+    'cw.mentionMembers': 'Mention group members',
+    'cw.mentionTitle': 'Mention someone',
 
     // Details extended
     'det.inspector': 'Inspector',
@@ -645,6 +659,15 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'det.setTheme': 'Set theme {name}',
     'det.leaveConfirmDesc': 'You will stop receiving messages from this group unless an admin adds you back.',
     'det.deleteConfirmDesc': 'This permanently removes the conversation thread. Are you sure you want to continue?',
+    'det.inviteLinkTitle': 'Group Invite Link',
+    'det.generateInvite': 'Create invite link',
+    'det.copyInvite': 'Copy link',
+    'det.resetInvite': 'Reset link',
+    'det.revokeInvite': 'Disable link',
+    'det.inviteCopied': 'Invite link copied',
+    'det.inviteCreated': 'Invite link created',
+    'det.inviteReset': 'Invite link refreshed',
+    'det.inviteRevoked': 'Invite link disabled',
 
     // Crop & Confirm modals
     'crop.close': 'Close cropper',
@@ -758,6 +781,10 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'call.videoCallLabel': 'Video call',
     'call.voiceCallLabel': 'Voice call',
     'call.callEndedLog': '{label} ended',
+    'call.shareScreen': 'Share screen',
+    'call.stopShare': 'Stop sharing screen',
+    'call.screenShareUnsupported': 'Screen sharing is not supported in this window.',
+    'call.screenShareFailed': 'Could not start screen sharing',
 
     // Landing extended
     'landing.tagline': 'Connect. Chat. Together.',
@@ -1072,6 +1099,18 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'preview.lineCount': '{count} lines',
     'preview.clickToPreview': 'Click to preview',
 
+    // Group Invite Join Page
+    'join.backToInbox': 'Back to Inbox',
+    'join.checking': 'Checking invite link...',
+    'join.unavailableTitle': 'Invite link unavailable',
+    'join.invalidOrExpired': 'This group invite link is invalid, disabled, or has expired.',
+    'join.bannedOrInvalid': 'You cannot join this group with this invite link.',
+    'join.failed': 'Could not join group',
+    'join.inviteLabel': 'Group Invitation',
+    'join.joinBtn': 'Join Group',
+    'join.joining': 'Joining...',
+    'join.joinedToast': 'Joined "{name}"',
+
     // NotFound extended
     'notFound.code': 'Error 404',
     'notFound.backHome': 'Back to Home',
@@ -1151,6 +1190,17 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'sidebar.findQuery': 'Tìm "{query}"',
     'sidebar.startConversation': 'Bắt đầu cuộc trò chuyện',
     'sidebar.openProfile': 'Mở hồ sơ',
+    'sidebar.tabArchived': 'Lưu trữ',
+    'sidebar.noArchived': 'Không có cuộc trò chuyện lưu trữ',
+    'sidebar.noArchivedDesc': 'Các cuộc trò chuyện đã lưu trữ sẽ được ẩn khỏi hộp thư chính cho đến khi bạn khôi phục.',
+    'sidebar.pinned': 'Đã ghim',
+    'sidebar.convActions': 'Tùy chọn cuộc trò chuyện',
+    'sidebar.pinChat': 'Ghim cuộc trò chuyện',
+    'sidebar.unpinChat': 'Bỏ ghim',
+    'sidebar.archiveChat': 'Lưu trữ',
+    'sidebar.unarchiveChat': 'Bỏ lưu trữ',
+    'sidebar.archivedToast': 'Đã lưu trữ cuộc trò chuyện',
+    'sidebar.unarchivedToast': 'Đã khôi phục về hộp thư',
 
     // Empty chat stage
     'chat.emptyTitle': 'Chọn một cuộc trò chuyện',
@@ -1224,6 +1274,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'chat.primaryNav': 'Điều hướng chính',
     'chat.mobileNav': 'Điều hướng di động',
     'chat.unreadLabel': 'Chưa đọc',
+    'chat.copied': 'Đã sao chép',
 
     // Voice & Polls
     'voice.recording': 'Đang ghi âm...',
@@ -1657,6 +1708,8 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'cw.pollLabel': 'Bình chọn',
     'cw.voiceLabel': 'Thoại',
     'cw.oldFileMissing': 'Tệp cũ này không còn trên máy chủ. Hãy gửi lại để lưu vĩnh viễn.',
+    'cw.mentionMembers': 'Nhắc tên thành viên nhóm',
+    'cw.mentionTitle': 'Nhắc đến thành viên',
 
     // Details extended
     'det.inspector': 'Chi tiết',
@@ -1720,6 +1773,15 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'det.setTheme': 'Chọn chủ đề {name}',
     'det.leaveConfirmDesc': 'Bạn sẽ ngừng nhận tin nhắn từ nhóm này cho đến khi quản trị viên thêm lại.',
     'det.deleteConfirmDesc': 'Thao tác này sẽ xóa vĩnh viễn cuộc trò chuyện. Bạn có chắc muốn tiếp tục?',
+    'det.inviteLinkTitle': 'Liên kết mời vào nhóm',
+    'det.generateInvite': 'Tạo liên kết mời',
+    'det.copyInvite': 'Sao chép liên kết',
+    'det.resetInvite': 'Đổi liên kết mới',
+    'det.revokeInvite': 'Thu hồi liên kết',
+    'det.inviteCopied': 'Đã sao chép liên kết mời',
+    'det.inviteCreated': 'Đã tạo liên kết mời',
+    'det.inviteReset': 'Đã làm mới liên kết mời',
+    'det.inviteRevoked': 'Đã thu hồi liên kết mời',
 
     // Crop & Confirm modals
     'crop.close': 'Đóng trình cắt ảnh',
@@ -1833,6 +1895,10 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'call.videoCallLabel': 'Cuộc gọi video',
     'call.voiceCallLabel': 'Cuộc gọi thoại',
     'call.callEndedLog': '{label} đã kết thúc',
+    'call.shareScreen': 'Chia sẻ màn hình',
+    'call.stopShare': 'Dừng chia sẻ màn hình',
+    'call.screenShareUnsupported': 'Cửa sổ này không hỗ trợ chia sẻ màn hình.',
+    'call.screenShareFailed': 'Không thể bắt đầu chia sẻ màn hình',
 
     // Landing extended
     'landing.tagline': 'Kết nối. Trò chuyện. Cùng nhau.',
@@ -2146,6 +2212,18 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'preview.copied': 'Đã sao chép',
     'preview.lineCount': '{count} dòng',
     'preview.clickToPreview': 'Nhấn để xem trước',
+
+    // Group Invite Join Page
+    'join.backToInbox': 'Về hộp thư',
+    'join.checking': 'Đang kiểm tra liên kết mời...',
+    'join.unavailableTitle': 'Liên kết mời không khả dụng',
+    'join.invalidOrExpired': 'Liên kết mời nhóm này không hợp lệ, đã bị thu hồi hoặc hết hạn.',
+    'join.bannedOrInvalid': 'Bạn không thể tham gia nhóm bằng liên kết mời này.',
+    'join.failed': 'Không thể tham gia nhóm',
+    'join.inviteLabel': 'Lời mời tham gia nhóm',
+    'join.joinBtn': 'Tham gia nhóm',
+    'join.joining': 'Đang tham gia...',
+    'join.joinedToast': 'Đã tham gia "{name}"',
 
     // NotFound extended
     'notFound.code': 'Lỗi 404',

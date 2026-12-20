@@ -22,6 +22,7 @@ import {
 } from '../../utils/textFilePreview';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { TextFilePreviewModal } from './TextFilePreviewModal';
+import { PdfPreviewModal } from './PdfPreviewModal';
 
 interface StoredImageProps {
   url: string;
@@ -165,8 +166,11 @@ export function StoredFileButton({
   const [snippet, setSnippet] = useState<string | null>(null);
 
   const previewable = isPreviewableTextFile(name, mimeType);
+  const isPdf =
+    (mimeType || '').split(';')[0].trim().toLowerCase() === 'application/pdf' ||
+    name.trim().toLowerCase().endsWith('.pdf');
   const isCode = previewable && isSyntaxHighlightable(name);
-  const languageLabel = previewable ? getTextFileLanguageLabel(name, mimeType) : '';
+  const languageLabel = previewable ? getTextFileLanguageLabel(name, mimeType) : isPdf ? 'PDF' : '';
 
   useEffect(() => {
     if (!previewable || variant === 'panel' || size > PREVIEW_TEXT_READ_BYTES_LIMIT) {
@@ -229,7 +233,7 @@ export function StoredFileButton({
         ? 'bg-[#FFFFFF] dark:bg-[#181816] border-[#E4E4E0] dark:border-[#282825] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
         : 'bg-[#F7F7F5] dark:bg-[#111110] border-[#E4E4E0] dark:border-[#2C2C28] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]';
 
-  if (!previewable) {
+  if (!previewable && !isPdf) {
     return (
       <button
         type="button"
@@ -361,15 +365,26 @@ export function StoredFileButton({
         )}
       </div>
 
-      <TextFilePreviewModal
-        open={previewOpen}
-        fileName={name}
-        fileSize={size}
-        mimeType={mimeType}
-        url={url}
-        onClose={() => setPreviewOpen(false)}
-        onMissing={onMissing}
-      />
+      {isPdf ? (
+        <PdfPreviewModal
+          open={previewOpen}
+          fileName={name}
+          fileSize={size}
+          url={url}
+          onClose={() => setPreviewOpen(false)}
+          onMissing={onMissing}
+        />
+      ) : (
+        <TextFilePreviewModal
+          open={previewOpen}
+          fileName={name}
+          fileSize={size}
+          mimeType={mimeType}
+          url={url}
+          onClose={() => setPreviewOpen(false)}
+          onMissing={onMissing}
+        />
+      )}
     </>
   );
 }

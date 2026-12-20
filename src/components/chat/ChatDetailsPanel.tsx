@@ -18,6 +18,8 @@ import {
   Play,
   Crown,
   RotateCcw,
+  Copy,
+  RefreshCw,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { AvatarCropModal, type AvatarOutputSize } from '../common/AvatarCropModal';
@@ -33,9 +35,11 @@ import {
 import {
   addGroupMember,
   banGroupMember,
+  createOrRotateGroupInvite,
   deleteConversation,
   kickGroupMember,
   leaveGroup,
+  revokeGroupInvite,
   setGroupAdminRole,
   toggleMuteConversation,
   unbanGroupMember,
@@ -117,6 +121,8 @@ export function ChatDetailsPanel({
     action: 'kick' | 'ban';
   } | null>(null);
   const [bannedProfiles, setBannedProfiles] = useState<Record<string, UserPublicProfile>>({});
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteCopied, setInviteCopied] = useState(false);
 
   const isGroup = conversation.type === 'group';
   const isGroupOwner = isGroup && conversation.createdBy === currentUser.uid;
@@ -796,6 +802,119 @@ export function ChatDetailsPanel({
               );
             })}
           </div>
+
+          {canManageGroup && (
+            <div className="pt-3 mt-3 border-t border-[#EFEFEC] dark:border-[#232320] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h5 className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] flex items-center gap-1.5">
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>{t('det.inviteLinkTitle')}</span>
+                </h5>
+              </div>
+
+              {conversation.inviteCode ? (
+                <div className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] p-2.5 space-y-2">
+                  <p className="text-[11px] font-mono text-[#141413] dark:text-[#D5D4CE] truncate select-all">
+                    {`${window.location.origin}/join/${conversation.inviteCode}`}
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={inviteBusy}
+                      onClick={() => {
+                        const url = `${window.location.origin}/join/${conversation.inviteCode}`;
+                        navigator.clipboard.writeText(url).catch(() => {});
+                        setInviteCopied(true);
+                        showToast(t('det.inviteCopied'), 'success');
+                        window.setTimeout(() => setInviteCopied(false), 1800);
+                      }}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {inviteCopied ? (
+                        <Check className="w-3 h-3" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{inviteCopied ? t('chat.copied') : t('det.copyInvite')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={inviteBusy}
+                      onClick={async () => {
+                        setInviteBusy(true);
+                        try {
+                          await createOrRotateGroupInvite({
+                            conversationId: conversation.id,
+                            actorUid: currentUser.uid,
+                            groupName: conversation.groupName || t('chat.groupChat'),
+                            groupAvatar: conversation.groupAvatar,
+                            memberCount: conversation.participants.length,
+                            previousCode: conversation.inviteCode,
+                          });
+                          showToast(t('det.inviteReset'), 'info');
+                        } catch (err: unknown) {
+                          showToast(t('det.actionFailed'), 'error', (err as Error).message);
+                        } finally {
+                          setInviteBusy(false);
+                        }
+                      }}
+                      title={t('det.resetInvite')}
+                      aria-label={t('det.resetInvite')}
+                      className="p-1.5 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${inviteBusy ? 'animate-spin' : ''}`} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={inviteBusy}
+                      onClick={async () => {
+                        setInviteBusy(true);
+                        try {
+                          await revokeGroupInvite(conversation.id, conversation.inviteCode);
+                          showToast(t('det.inviteRevoked'), 'info');
+                        } catch (err: unknown) {
+                          showToast(t('det.actionFailed'), 'error', (err as Error).message);
+                        } finally {
+                          setInviteBusy(false);
+                        }
+                      }}
+                      title={t('det.revokeInvite')}
+                      aria-label={t('det.revokeInvite')}
+                      className="p-1.5 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={inviteBusy}
+                  onClick={async () => {
+                    setInviteBusy(true);
+                    try {
+                      await createOrRotateGroupInvite({
+                        conversationId: conversation.id,
+                        actorUid: currentUser.uid,
+                        groupName: conversation.groupName || t('chat.groupChat'),
+                        groupAvatar: conversation.groupAvatar,
+                        memberCount: conversation.participants.length,
+                      });
+                      showToast(t('det.inviteCreated'), 'success');
+                    } catch (err: unknown) {
+                      showToast(t('det.actionFailed'), 'error', (err as Error).message);
+                    } finally {
+                      setInviteBusy(false);
+                    }
+                  }}
+                  className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-medium text-[#2563EB] dark:text-[#60A5FA] transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>{t('det.generateInvite')}</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {canManageGroup && bannedMemberIds.length > 0 && (
             <div className="pt-3 mt-3 border-t border-[#EFEFEC] dark:border-[#232320] space-y-2">

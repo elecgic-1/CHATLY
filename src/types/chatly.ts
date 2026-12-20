@@ -70,6 +70,7 @@ export interface Conversation {
   bannedMemberIds?: string[];
   groupName?: string;
   groupAvatar?: string;
+  inviteCode?: string;
   themeId?: ChatThemeId;
   quickEmoji?: string;
   nicknames?: Record<string, string>;
@@ -89,6 +90,9 @@ export interface ConversationMember {
   uid: string;
   role: 'admin' | 'member';
   muted: boolean;
+  pinned?: boolean;
+  pinnedAt?: Timestamp | null;
+  archived?: boolean;
   unreadCount: number;
   lastReadAt?: Timestamp | null;
   joinedAt: Timestamp;
@@ -137,6 +141,7 @@ export interface ChatMessage {
   poll?: MessagePoll;
   replyTo?: MessageReplyPreview;
   reactions?: Record<string, string[]>;
+  mentions?: string[];
   readBy: string[];
   deliveredTo: string[];
   deletedFor?: string[];
@@ -156,7 +161,13 @@ export interface TypingState {
   updatedAt: Timestamp;
 }
 
-export type NotificationType = 'message' | 'group_invite' | 'group_added' | 'incoming_call' | 'system';
+export type NotificationType =
+  | 'message'
+  | 'mention'
+  | 'group_invite'
+  | 'group_added'
+  | 'incoming_call'
+  | 'system';
 
 export interface AppNotification {
   id: string;
@@ -264,5 +275,17 @@ export interface AccountDeletionRecord {
   scheduledDeleteAt: Timestamp;
   purged: boolean;
   purgedAt?: Timestamp | null;
+}
+
+export interface GroupInviteRecord {
+  code: string;
+  conversationId: string;
+  groupName: string;
+  groupAvatar?: string;
+  memberCount: number;
+  createdBy: string;
+  enabled: boolean;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
 }
 

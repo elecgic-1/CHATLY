@@ -12,11 +12,15 @@ import {
   Maximize2,
   GripHorizontal,
   ExternalLink,
+  MonitorUp,
+  MonitorOff,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import {
   answerIncomingCall,
   fetchIceServers,
+  sendCallAnswer,
+  sendCallOffer,
   startOutgoingCall,
   subscribeCallSession,
   subscribeRemoteIceCandidates,
@@ -86,6 +90,7 @@ export function CallModal({
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [durationSec, setDurationSec] = useState(0);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [floating, setFloating] = useState(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
@@ -99,10 +104,13 @@ export function CallModal({
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const cameraTrackBackupRef = useRef<MediaStreamTrack | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
-  const remoteDescAppliedRef = useRef(false);
+  const lastAppliedOfferSdpRef = useRef<string>(incomingCall?.offer?.sdp || '');
+  const lastAppliedAnswerSdpRef = useRef<string>('');
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const activeCallIdRef = useRef<string | null>(incomingCall?.id || null);
   const loggedRef = useRef(false);
@@ -176,7 +184,7 @@ export function CallModal({
 
   useEffect(() => {
     syncMediaElements();
-  }, [isIncomingRinging, connected, activeCallId, activeCallType, hasRemoteVideo, floating]);
+  }, [isIncomingRinging, connected, activeCallId, activeCallType, hasRemoteVideo, isScreenSharing, floating]);
 
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
@@ -200,6 +208,17 @@ export function CallModal({
   }, []);
 
   const cleanupMedia = () => {
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((t) => {
+        t.onended = null;
+        t.stop();
+      });
+      screenStreamRef.current = null;
+    }
+    if (cameraTrackBackupRef.current) {
+      cameraTrackBackupRef.current.stop();
+      cameraTrackBackupRef.current = null;
+    }
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
@@ -213,8 +232,11 @@ export function CallModal({
       pcRef.current = null;
     }
     remoteStreamRef.current = null;
-    remoteDescAppliedRef.current = false;
+    lastAppliedOfferSdpRef.current = '';
+    lastAppliedAnswerSdpRef.current = '';
     pendingIceRef.current = [];
+    setIsScreenSharing(false);
+    setHasRemoteVideo(false);
   };
 
   const safeClose = () => {
@@ -318,6 +340,12 @@ export function CallModal({
     const remoteStream = new MediaStream();
     remoteStreamRef.current = remoteStream;
 
+    const refreshRemoteVideo = () => {
+      const videoTracks = remoteStream.getVideoTracks();
+      const active = videoTracks.some((t) => t.readyState === 'live' && !t.muted);
+      setHasRemoteVideo(active);
+    };
+
     pc.ontrack = (event) => {
       const incomingTracks =
         event.streams && event.streams.length > 0
@@ -329,7 +357,13 @@ export function CallModal({
           remoteStream.addTrack(track);
         }
         if (track.kind === 'video') {
-          setHasRemoteVideo(true);
+          track.onmute = refreshRemoteVideo;
+          track.onunmute = () => {
+            refreshRemoteVideo();
+            syncMediaElements();
+          };
+          track.onended = refreshRemoteVideo;
+          setHasRemoteVideo(!track.muted);
         }
       });
 
@@ -471,13 +505,11 @@ export function CallModal({
         session.status === 'accepted' &&
         session.answer?.sdp &&
         pcRef.current &&
-        !remoteDescAppliedRef.current &&
-        session.callerId === currentUid
+        session.answer.sdp !== lastAppliedAnswerSdpRef.current &&
+        session.answer.sdp !== pcRef.current.localDescription?.sdp &&
+        pcRef.current.signalingState === 'have-local-offer'
       ) {
-        if (pcRef.current.signalingState !== 'have-local-offer') {
-          return;
-        }
-        remoteDescAppliedRef.current = true;
+        lastAppliedAnswerSdpRef.current = session.answer.sdp;
         setCallPhase((prev) => (prev === 'connected' ? 'connected' : 'connecting'));
         try {
           await pcRef.current.setRemoteDescription(
@@ -493,6 +525,41 @@ export function CallModal({
           syncMediaElements();
         } catch {
           setCallPhase('failed');
+        }
+        return;
+      }
+
+      // Handle mid-call renegotiation offers (e.g. screen sharing added on a voice call)
+      if (
+        session.status === 'accepted' &&
+        session.offer?.sdp &&
+        pcRef.current &&
+        session.offer.sdp !== lastAppliedOfferSdpRef.current &&
+        session.offer.sdp !== pcRef.current.localDescription?.sdp
+      ) {
+        const pc = pcRef.current;
+        if (pc.signalingState === 'have-local-offer') {
+          const isPolite = currentUid === session.calleeId;
+          if (!isPolite) return;
+          await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+        }
+        if (pc.signalingState !== 'stable') return;
+
+        lastAppliedOfferSdpRef.current = session.offer.sdp;
+        try {
+          await pc.setRemoteDescription(
+            new RTCSessionDescription({
+              type: session.offer.type as RTCSdpType,
+              sdp: session.offer.sdp,
+            })
+          );
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          lastAppliedAnswerSdpRef.current = answer.sdp || '';
+          await sendCallAnswer(id, answer);
+          syncMediaElements();
+        } catch {
+          // Ignore transient renegotiation failure
         }
       }
     });
@@ -587,12 +654,13 @@ export function CallModal({
       }
       activeCallIdRef.current = incomingCall.id;
       setActiveCallId(incomingCall.id);
-      remoteDescAppliedRef.current = true;
+      lastAppliedOfferSdpRef.current = incomingCall.offer?.sdp || '';
       await answerIncomingCall({
         call: incomingCall,
         currentUid,
         pc,
       });
+      lastAppliedAnswerSdpRef.current = pc.localDescription?.sdp || '';
       for (const c of pendingIceRef.current) {
         await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
       }
@@ -716,7 +784,7 @@ export function CallModal({
   };
 
   const switchCamera = async () => {
-    if (!pcRef.current || activeCallType !== 'video') return;
+    if (!pcRef.current || activeCallType !== 'video' || isScreenSharing) return;
     const nextFacing = facingMode === 'user' ? 'environment' : 'user';
     try {
       const newStream = await navigator.mediaDevices.getUserMedia({
@@ -741,6 +809,118 @@ export function CallModal({
     }
   };
 
+  const stopScreenShare = async () => {
+    const screenStream = screenStreamRef.current;
+    const screenTracks = screenStream ? screenStream.getTracks() : [];
+    screenTracks.forEach((tr) => {
+      tr.onended = null;
+      tr.stop();
+      localStreamRef.current?.removeTrack(tr);
+    });
+    screenStreamRef.current = null;
+    setIsScreenSharing(false);
+
+    const pc = pcRef.current;
+    if (!pc) return;
+
+    const screenSender =
+      pc.getSenders().find((s) => s.track && screenTracks.includes(s.track)) ||
+      pc.getSenders().find((s) => s.track?.kind === 'video');
+
+    const backupCam = cameraTrackBackupRef.current;
+    if (backupCam && backupCam.readyState === 'live') {
+      const targetStream = localStreamRef.current || new MediaStream();
+      if (!targetStream.getTracks().some((tr) => tr.id === backupCam.id)) {
+        targetStream.addTrack(backupCam);
+      }
+      localStreamRef.current = targetStream;
+      if (screenSender) {
+        await screenSender.replaceTrack(backupCam).catch(() => {});
+      }
+      cameraTrackBackupRef.current = null;
+    } else if (screenSender) {
+      await screenSender.replaceTrack(null).catch(() => {});
+    }
+    syncMediaElements();
+  };
+
+  const toggleScreenShare = async () => {
+    if (isScreenSharing) {
+      await stopScreenShare();
+      return;
+    }
+    if (
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getDisplayMedia !== 'function'
+    ) {
+      showToast(t('call.screenShareUnsupported'), 'error');
+      return;
+    }
+    const pc = pcRef.current;
+    if (!pc) return;
+
+    try {
+      const screenStream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+      const screenTrack = screenStream.getVideoTracks()[0];
+      if (!screenTrack) {
+        screenStream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+
+      screenStreamRef.current = screenStream;
+      screenTrack.onended = () => {
+        void stopScreenShare();
+      };
+
+      const targetStream = localStreamRef.current || new MediaStream();
+      const existingVideoTracks = targetStream.getVideoTracks();
+      if (existingVideoTracks.length > 0) {
+        cameraTrackBackupRef.current = existingVideoTracks[0];
+        existingVideoTracks.forEach((tr) => targetStream.removeTrack(tr));
+      }
+      targetStream.addTrack(screenTrack);
+      localStreamRef.current = targetStream;
+
+      const existingVideoSender = pc.getSenders().find((s) => s.track?.kind === 'video');
+      const existingVideoTransceiver = pc
+        .getTransceivers()
+        .find((tr) => tr.receiver.track?.kind === 'video');
+
+      let needsRenegotiate = false;
+      if (existingVideoSender) {
+        await existingVideoSender.replaceTrack(screenTrack);
+      } else if (existingVideoTransceiver) {
+        await existingVideoTransceiver.sender.replaceTrack(screenTrack);
+        if (existingVideoTransceiver.direction !== 'sendrecv') {
+          existingVideoTransceiver.direction = 'sendrecv';
+          needsRenegotiate = true;
+        }
+      } else {
+        pc.addTrack(screenTrack, targetStream);
+        needsRenegotiate = true;
+      }
+
+      if (needsRenegotiate && activeCallIdRef.current) {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        lastAppliedOfferSdpRef.current = offer.sdp || '';
+        await sendCallOffer(activeCallIdRef.current, offer);
+      }
+
+      setIsScreenSharing(true);
+      syncMediaElements();
+    } catch (err: unknown) {
+      const name = (err as { name?: string })?.name || '';
+      if (name === 'NotAllowedError' || name === 'AbortError') {
+        return;
+      }
+      showToast(t('call.screenShareFailed'), 'error', (err as Error)?.message || undefined);
+    }
+  };
+
   const formattedTimer = formatDuration(durationSec);
   const statusSubtitle = isIncomingRinging
     ? activeCallType === 'video'
@@ -757,6 +937,12 @@ export function CallModal({
             : outgoingTarget
               ? t('call.ringing')
               : t('call.connecting');
+
+  const canScreenShare =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
+  const showVideoStage =
+    !isIncomingRinging && (activeCallType === 'video' || hasRemoteVideo || isScreenSharing);
 
   const isFloatingMini = variant === 'modal' && floating;
 
@@ -802,14 +988,14 @@ export function CallModal({
             </button>
           </div>
 
-          {activeCallType === 'video' && !isIncomingRinging ? (
+          {showVideoStage ? (
             <div className="relative aspect-video bg-[#0C0C0B] flex items-center justify-center">
               <video
                 ref={remoteVideoRef}
                 autoPlay
                 playsInline
                 muted
-                className="w-full h-full object-cover"
+                className={`w-full h-full ${activeCallType === 'voice' ? 'object-contain' : 'object-cover'}`}
               />
               {(!connected || !hasRemoteVideo) && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0C0C0B]/75">
@@ -882,6 +1068,21 @@ export function CallModal({
                     {cameraOff ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
                   </button>
                 )}
+                {canScreenShare && (
+                  <button
+                    type="button"
+                    onClick={toggleScreenShare}
+                    aria-label={isScreenSharing ? t('call.stopShare') : t('call.shareScreen')}
+                    title={isScreenSharing ? t('call.stopShare') : t('call.shareScreen')}
+                    className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+                      isScreenSharing
+                        ? 'bg-[#2563EB] text-white'
+                        : 'bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0]'
+                    }`}
+                  >
+                    {isScreenSharing ? <MonitorOff className="w-4 h-4" /> : <MonitorUp className="w-4 h-4" />}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleEnd}
@@ -948,7 +1149,7 @@ export function CallModal({
           </div>
         )}
 
-        {activeCallType === 'video' && !isIncomingRinging ? (
+        {showVideoStage ? (
           <div
             className={`relative bg-[#0C0C0B] flex items-center justify-center ${
               variant === 'window' ? 'flex-1 min-h-0' : 'aspect-[3/4] sm:aspect-video max-h-[68dvh]'
@@ -959,7 +1160,7 @@ export function CallModal({
               autoPlay
               playsInline
               muted
-              className="w-full h-full object-cover"
+              className={`w-full h-full ${activeCallType === 'voice' ? 'object-contain' : 'object-cover'}`}
             />
             {(!connected || !hasRemoteVideo) && (
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0C0C0B]/78">
@@ -1053,15 +1254,33 @@ export function CallModal({
                   >
                     {cameraOff ? <VideoOff className="w-5 h-5" /> : <Video className="w-5 h-5" />}
                   </button>
-                  <button
-                    type="button"
-                    onClick={switchCamera}
-                    aria-label={t('call.switchCamera')}
-                    className="p-3.5 rounded-full bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0] transition-colors cursor-pointer"
-                  >
-                    <RefreshCw className="w-5 h-5" />
-                  </button>
+                  {!isScreenSharing && (
+                    <button
+                      type="button"
+                      onClick={switchCamera}
+                      aria-label={t('call.switchCamera')}
+                      className="p-3.5 rounded-full bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0] transition-colors cursor-pointer"
+                    >
+                      <RefreshCw className="w-5 h-5" />
+                    </button>
+                  )}
                 </>
+              )}
+
+              {canScreenShare && (
+                <button
+                  type="button"
+                  onClick={toggleScreenShare}
+                  aria-label={isScreenSharing ? t('call.stopShare') : t('call.shareScreen')}
+                  title={isScreenSharing ? t('call.stopShare') : t('call.shareScreen')}
+                  className={`p-3.5 rounded-full transition-colors cursor-pointer ${
+                    isScreenSharing
+                      ? 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
+                      : 'bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0]'
+                  }`}
+                >
+                  {isScreenSharing ? <MonitorOff className="w-5 h-5" /> : <MonitorUp className="w-5 h-5" />}
+                </button>
               )}
 
               <button

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Search,
@@ -7,6 +7,11 @@ import {
   Plus,
   PanelLeftClose,
   PanelLeftOpen,
+  Pin,
+  PinOff,
+  Archive,
+  ArchiveRestore,
+  MoreHorizontal,
 } from 'lucide-react';
 import { ChatlyLogo } from '../common/ChatlyLogo';
 import { Avatar } from '../common/Avatar';
@@ -15,17 +20,22 @@ import { isStatusNoteActive } from '../../services/users/userService';
 import { useLanguage } from '../../contexts/LanguageContext';
 import type { Conversation, UserPublicProfile } from '../../types/chatly';
 
-export type SidebarTab = 'all' | 'unread' | 'groups';
+export type SidebarTab = 'all' | 'unread' | 'groups' | 'archived';
 
 interface ChatSidebarProps {
   currentUser: UserPublicProfile;
   conversations: Conversation[];
   profilesMap: Record<string, UserPublicProfile>;
   unreadMap: Record<string, number>;
+  pinnedMap: Record<string, boolean>;
+  pinnedAtMap: Record<string, number>;
+  archivedMap: Record<string, boolean>;
   activeConversationId: string | null;
   collapsed: boolean;
   onToggleCollapse: () => void;
   onSelectConversation: (conversationId: string) => void;
+  onTogglePin: (conversationId: string, pinned: boolean) => void;
+  onToggleArchive: (conversationId: string, archived: boolean) => void;
   onOpenNewMessage: (initialQuery?: string) => void;
   onOpenCreateGroup: () => void;
   onOpenStatusNote: () => void;
@@ -37,10 +47,15 @@ export function ChatSidebar({
   conversations,
   profilesMap,
   unreadMap,
+  pinnedMap,
+  pinnedAtMap,
+  archivedMap,
   activeConversationId,
   collapsed,
   onToggleCollapse,
   onSelectConversation,
+  onTogglePin,
+  onToggleArchive,
   onOpenNewMessage,
   onOpenCreateGroup,
   onOpenStatusNote,
@@ -49,6 +64,14 @@ export function ChatSidebar({
   const { t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [tab, setTab] = useState<SidebarTab>('all');
+  const [menuConvId, setMenuConvId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!menuConvId) return;
+    const close = () => setMenuConvId(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [menuConvId]);
 
   const getConversationMeta = (conv: Conversation) => {
     if (conv.type === 'group') {
@@ -88,28 +111,72 @@ export function ChatSidebar({
       .slice(0, 12);
   }, [profilesMap, currentUser.uid]);
 
+  const archivedCount = useMemo(
+    () => conversations.filter((c) => Boolean(archivedMap[c.id])).length,
+    [conversations, archivedMap]
+  );
+
   const totalUnreadThreads = useMemo(
-    () => Object.values(unreadMap).reduce((sum, n) => sum + (n > 0 ? 1 : 0), 0),
-    [unreadMap]
+    () =>
+      conversations.reduce(
+        (sum, c) => sum + (!archivedMap[c.id] && (unreadMap[c.id] || 0) > 0 ? 1 : 0),
+        0
+      ),
+    [conversations, unreadMap, archivedMap]
   );
 
   const filteredConversations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return conversations.filter((conv) => {
+    const list = conversations.filter((conv) => {
+      const isArchived = Boolean(archivedMap[conv.id]);
       const unread = unreadMap[conv.id] || 0;
-      if (tab === 'unread' && unread === 0) return false;
-      if (tab === 'groups' && conv.type !== 'group') return false;
+
+      if (tab === 'archived') {
+        if (!isArchived) return false;
+      } else {
+        if (!q && isArchived) return false;
+        if (tab === 'unread' && unread === 0) return false;
+        if (tab === 'groups' && conv.type !== 'group') return false;
+      }
 
       if (!q) return true;
       const meta = getConversationMeta(conv);
       const preview = (conv.lastMessageText || '').toLowerCase();
       return meta.title.toLowerCase().includes(q) || preview.includes(q);
     });
-  }, [conversations, searchQuery, tab, unreadMap, profilesMap, currentUser.uid]);
+
+    return list.sort((a, b) => {
+      const aPinned = pinnedMap[a.id] ? 1 : 0;
+      const bPinned = pinnedMap[b.id] ? 1 : 0;
+      if (bPinned !== aPinned) return bPinned - aPinned;
+      if (aPinned && bPinned) {
+        const pDiff = (pinnedAtMap[b.id] || 0) - (pinnedAtMap[a.id] || 0);
+        if (pDiff !== 0) return pDiff;
+      }
+      const bMs = b.lastMessageAt?.toMillis?.() ?? b.updatedAt?.toMillis?.() ?? 0;
+      const aMs = a.lastMessageAt?.toMillis?.() ?? a.updatedAt?.toMillis?.() ?? 0;
+      return bMs - aMs;
+    });
+  }, [
+    conversations,
+    searchQuery,
+    tab,
+    unreadMap,
+    pinnedMap,
+    pinnedAtMap,
+    archivedMap,
+    profilesMap,
+    currentUser.uid,
+  ]);
 
   const myHasActiveNote = isStatusNoteActive(currentUser);
 
   if (collapsed) {
+    const visibleCollapsed = conversations
+      .filter((c) => !archivedMap[c.id])
+      .sort((a, b) => (pinnedMap[b.id] ? 1 : 0) - (pinnedMap[a.id] ? 1 : 0))
+      .slice(0, 14);
+
     return (
       <aside className="hidden lg:flex flex-col items-center justify-between w-[68px] shrink-0 h-full rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] shadow-[0_1px_2px_rgba(20,20,19,0.03)] py-3">
         <div className="flex flex-col items-center gap-2.5 w-full">
@@ -133,7 +200,7 @@ export function ChatSidebar({
           </button>
           <div className="w-7 h-px bg-[#E4E4E0] dark:bg-[#282825] my-0.5" />
           <div className="flex flex-col items-center gap-2 overflow-y-auto max-h-[68vh] w-full px-2">
-            {conversations.slice(0, 14).map((conv) => {
+            {visibleCollapsed.map((conv) => {
               const meta = getConversationMeta(conv);
               const unread = unreadMap[conv.id] || 0;
               const isActive = activeConversationId === conv.id;
@@ -183,7 +250,7 @@ export function ChatSidebar({
             <h1 className="hidden lg:flex items-baseline gap-2 font-display text-lg font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
               {t('nav.inbox')}
               <span className="font-mono text-[11px] font-normal text-[#9A9A92] tabular-nums">
-                {conversations.length}
+                {conversations.length - archivedCount}
               </span>
             </h1>
           </div>
@@ -225,30 +292,37 @@ export function ChatSidebar({
         </div>
 
         {/* Segmented Control Switcher */}
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B]">
-          {(['all', 'unread', 'groups'] as SidebarTab[]).map((item) => {
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B]">
+          {(['all', 'unread', 'groups', 'archived'] as SidebarTab[]).map((item) => {
             const active = tab === item;
             const label =
               item === 'all'
                 ? t('sidebar.tabAll')
                 : item === 'unread'
                   ? t('sidebar.tabUnread')
-                  : t('sidebar.tabGroups');
+                  : item === 'groups'
+                    ? t('sidebar.tabGroups')
+                    : t('sidebar.tabArchived');
             return (
               <button
                 key={item}
                 type="button"
                 onClick={() => setTab(item)}
-                className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
+                className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
                   active
                     ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] shadow-[0_1px_2px_rgba(20,20,19,0.06)]'
                     : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
                 }`}
               >
-                <span>{label}</span>
+                <span className="truncate">{label}</span>
                 {item === 'unread' && totalUnreadThreads > 0 && (
                   <span className="font-mono text-[10px] text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
                     {totalUnreadThreads}
+                  </span>
+                )}
+                {item === 'archived' && archivedCount > 0 && (
+                  <span className="font-mono text-[10px] text-[#85847E] dark:text-[#9A9A92] tabular-nums">
+                    {archivedCount}
                   </span>
                 )}
               </button>
@@ -318,10 +392,14 @@ export function ChatSidebar({
         {filteredConversations.length === 0 ? (
           <div className="py-12 px-4 text-center">
             <p className="text-sm font-semibold font-display text-[#141413] dark:text-[#F5F4F0] mb-1">
-              {searchQuery ? t('sidebar.noMatching') : t('sidebar.inboxQuiet')}
+              {searchQuery
+                ? t('sidebar.noMatching')
+                : tab === 'archived'
+                  ? t('sidebar.noArchived')
+                  : t('sidebar.inboxQuiet')}
             </p>
             <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mb-4 max-w-[210px] mx-auto leading-relaxed">
-              {t('sidebar.quietDesc')}
+              {tab === 'archived' ? t('sidebar.noArchivedDesc') : t('sidebar.quietDesc')}
             </p>
             {searchQuery.trim() && (
               <button
@@ -337,15 +415,25 @@ export function ChatSidebar({
           filteredConversations.map((conv) => {
             const meta = getConversationMeta(conv);
             const unread = unreadMap[conv.id] || 0;
+            const isPinned = Boolean(pinnedMap[conv.id]);
+            const isArchived = Boolean(archivedMap[conv.id]);
             const isActive = activeConversationId === conv.id;
+            const menuOpen = menuConvId === conv.id;
             const timeLabel = formatConversationTime(conv.lastMessageAt || conv.updatedAt);
 
             return (
-              <button
+              <div
                 key={conv.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => onSelectConversation(conv.id)}
-                className={`relative w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-left transition-all cursor-pointer ${
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectConversation(conv.id);
+                  }
+                }}
+                className={`group relative w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-left transition-all cursor-pointer ${
                   isActive
                     ? 'bg-[#F4F4F1] dark:bg-[#232320] ring-1 ring-[#E4E4E0] dark:ring-[#32322D]'
                     : 'hover:bg-[#F7F7F5] dark:hover:bg-[#1B1B19]'
@@ -378,15 +466,23 @@ export function ChatSidebar({
                     >
                       {meta.title}
                     </span>
-                    <span
-                      className={`text-[10.5px] font-mono tabular-nums shrink-0 ${
-                        unread > 0
-                          ? 'text-[#2563EB] dark:text-[#60A5FA] font-medium'
-                          : 'text-[#9A9A92]'
-                      }`}
-                    >
-                      {timeLabel}
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {isPinned && (
+                        <Pin
+                          className="w-3 h-3 text-[#2563EB] dark:text-[#60A5FA]"
+                          aria-label={t('sidebar.pinned')}
+                        />
+                      )}
+                      <span
+                        className={`text-[10.5px] font-mono tabular-nums ${
+                          unread > 0
+                            ? 'text-[#2563EB] dark:text-[#60A5FA] font-medium'
+                            : 'text-[#9A9A92]'
+                        }`}
+                      >
+                        {timeLabel}
+                      </span>
+                    </div>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <p
@@ -399,14 +495,77 @@ export function ChatSidebar({
                       {conv.lastMessageSenderId === currentUser.uid ? t('sidebar.youPrefix') : ''}
                       {conv.lastMessageText || t('sidebar.startConversation')}
                     </p>
-                    {unread > 0 && (
-                      <span className="min-w-4.5 h-4.5 px-1.5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6] text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums shrink-0">
-                        {unread > 99 ? '99+' : unread}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {unread > 0 && (
+                        <span className="min-w-4.5 h-4.5 px-1.5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6] text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums">
+                          {unread > 99 ? '99+' : unread}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMenuConvId(menuOpen ? null : conv.id);
+                        }}
+                        aria-label={t('sidebar.convActions')}
+                        className={`p-1 rounded-lg text-[#85847E] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#E4E4E0]/70 dark:hover:bg-[#2C2C28] transition-opacity cursor-pointer ${
+                          menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                        }`}
+                      >
+                        <MoreHorizontal className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </button>
+
+                {menuOpen && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute right-2 top-10 z-40 w-44 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] shadow-xl p-1 animate-chatly-in"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuConvId(null);
+                        onTogglePin(conv.id, !isPinned);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                    >
+                      {isPinned ? (
+                        <>
+                          <PinOff className="w-3.5 h-3.5 text-[#6E6E68]" />
+                          <span>{t('sidebar.unpinChat')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pin className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                          <span>{t('sidebar.pinChat')}</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuConvId(null);
+                        onToggleArchive(conv.id, !isArchived);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                    >
+                      {isArchived ? (
+                        <>
+                          <ArchiveRestore className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span>{t('sidebar.unarchiveChat')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Archive className="w-3.5 h-3.5 text-[#6E6E68]" />
+                          <span>{t('sidebar.archiveChat')}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
             );
           })
         )}

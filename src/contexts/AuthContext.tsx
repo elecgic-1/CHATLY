@@ -303,8 +303,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const unsubBlocked = subscribeBlockedUsers(uid, setBlockedUsers);
     const unsubSystemAlerts = subscribeOneTimeSystemAlerts(uid, (alert) => {
-      showToastRef.current(alert.title || 'Chatly', 'info', alert.content || undefined);
-      triggerDesktopAlert(alert.title || 'Chatly', alert.content || '');
+      const openMentionChat =
+        alert.type === 'mention' && alert.conversationId
+          ? () => {
+              window.dispatchEvent(
+                new CustomEvent('chatly:navigate', {
+                  detail: { path: `/chat/${alert.conversationId}` },
+                })
+              );
+            }
+          : undefined;
+      const isVi = (() => {
+        try {
+          return localStorage.getItem('chatly_language') === 'vi';
+        } catch {
+          return false;
+        }
+      })();
+      const toastTitle =
+        alert.type === 'mention'
+          ? isVi
+            ? `${alert.title || 'Thành viên'} đã nhắc đến bạn`
+            : `${alert.title || 'Someone'} mentioned you`
+          : alert.title || 'Chatly';
+
+      showToastRef.current(toastTitle, 'info', alert.content || undefined, {
+        onClick: openMentionChat,
+      });
+      triggerDesktopAlert(toastTitle, alert.content || '', {
+        tag: alert.type === 'mention' ? `mention_${alert.conversationId || uid}` : undefined,
+        onClick: openMentionChat,
+      });
     });
     const unsubCalls = subscribeIncomingCalls(uid, setIncomingCall);
 

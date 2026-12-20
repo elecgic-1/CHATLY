@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { ChatlyLogo } from '../components/common/ChatlyLogo';
@@ -17,6 +17,7 @@ const LoginPage = lazy(() => import('../pages/Login/LoginPage'));
 const ForgotPasswordPage = lazy(() => import('../pages/ForgotPassword/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('../pages/ResetPassword/ResetPasswordPage'));
 const MainChatPage = lazy(() => import('../pages/MainChat/MainChatPage'));
+const JoinGroupPage = lazy(() => import('../pages/JoinGroup/JoinGroupPage'));
 const ProfilePage = lazy(() => import('../pages/Profile/ProfilePage'));
 const UserSearchPage = lazy(() => import('../pages/UserSearch/UserSearchPage'));
 const GroupChatPage = lazy(() => import('../pages/GroupChat/GroupChatPage'));
@@ -26,6 +27,8 @@ const DesktopAuthPage = lazy(() => import('../pages/DesktopAuth/DesktopAuthPage'
 const CallPage = lazy(() => import('../pages/Call/CallPage'));
 const AdminPage = lazy(() => import('../pages/Admin/AdminPage'));
 const NotFoundPage = lazy(() => import('../pages/NotFound/NotFoundPage'));
+
+const PENDING_JOIN_KEY = 'chatly_pending_join_path';
 
 function FullScreenLoader() {
   return (
@@ -90,6 +93,7 @@ function BannedGate({
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
   const {
     authReady,
     firebaseUser,
@@ -102,7 +106,16 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     isAdmin,
   } = useAuth();
   if (!authReady || purgingDeletedAccount) return <FullScreenLoader />;
-  if (!firebaseUser) return <Navigate to="/login" replace />;
+  if (!firebaseUser) {
+    if (location.pathname.startsWith('/join/')) {
+      try {
+        sessionStorage.setItem(PENDING_JOIN_KEY, location.pathname);
+      } catch {
+        // ignore storage failures
+      }
+    }
+    return <Navigate to="/login" replace />;
+  }
   if (deletionRecord && (deletionRecord.purged || isDeletionExpired(deletionRecord))) {
     return <FullScreenLoader />;
   }
@@ -126,12 +139,40 @@ function GuestOnlyRoute({ children }: { children: React.ReactNode }) {
   const { authReady, firebaseUser, needsProfileCompletion } = useAuth();
   if (!authReady) return <FullScreenLoader />;
   if (firebaseUser) {
+    if (!needsProfileCompletion) {
+      let pendingJoin = '';
+      try {
+        const stored = sessionStorage.getItem(PENDING_JOIN_KEY) || '';
+        if (stored.startsWith('/join/')) {
+          pendingJoin = stored;
+          sessionStorage.removeItem(PENDING_JOIN_KEY);
+        }
+      } catch {
+        // ignore
+      }
+      if (pendingJoin) {
+        return <Navigate to={pendingJoin} replace />;
+      }
+    }
     return <Navigate to={needsProfileCompletion ? '/complete-profile' : '/chat'} replace />;
   }
   return <>{children}</>;
 }
 
 export function AppRoutes() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const onNavigate = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string }>).detail;
+      if (detail?.path && detail.path.startsWith('/')) {
+        navigate(detail.path);
+      }
+    };
+    window.addEventListener('chatly:navigate', onNavigate);
+    return () => window.removeEventListener('chatly:navigate', onNavigate);
+  }, [navigate]);
+
   return (
     <Suspense fallback={<FullScreenLoader />}>
       <Routes>
@@ -210,6 +251,14 @@ export function AppRoutes() {
           element={
             <ProtectedRoute>
               <GroupChatPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/join/:inviteCode"
+          element={
+            <ProtectedRoute>
+              <JoinGroupPage />
             </ProtectedRoute>
           }
         />

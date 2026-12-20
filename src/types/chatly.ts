@@ -3,6 +3,7 @@ import type { Timestamp } from 'firebase/firestore';
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type AppLanguage = 'en' | 'vi';
 export type PrivacyScope = 'everyone' | 'contacts' | 'nobody';
+export type CallPrivacyScope = 'everyone' | 'messaged' | 'contacts' | 'nobody';
 export type FriendRequestScope = 'everyone' | 'nobody';
 export type FriendRequestStatus = 'pending' | 'accepted' | 'declined' | 'cancelled';
 
@@ -33,7 +34,7 @@ export interface UserPublicProfile {
   privacyLastSeen?: PrivacyScope;
   privacyReadReceipts?: boolean;
   privacyAllowMessages?: PrivacyScope;
-  privacyAllowCalls?: PrivacyScope;
+  privacyAllowCalls?: CallPrivacyScope;
   privacyFriendRequests?: FriendRequestScope;
   createdAt: Timestamp;
   updatedAt: Timestamp;

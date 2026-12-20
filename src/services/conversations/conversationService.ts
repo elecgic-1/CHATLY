@@ -23,6 +23,7 @@ import type {
   GroupInviteRecord,
 } from '../../types/chatly';
 import { LIMITS } from '../../utils/validation';
+import { checkAreFriends } from '../friends/friendService';
 
 export async function getOrCreateDirectConversation(
   currentUid: string,
@@ -92,6 +93,14 @@ export async function createGroupConversation(params: {
   const uniqueParticipants = Array.from(new Set([params.creatorUid, ...params.memberUids])).slice(0, 50);
   if (uniqueParticipants.length < 2) {
     throw new Error('Please select at least 1 other member for a group chat.');
+  }
+
+  const otherUids = uniqueParticipants.filter((uid) => uid !== params.creatorUid);
+  const friendChecks = await Promise.all(
+    otherUids.map((uid) => checkAreFriends(params.creatorUid, uid))
+  );
+  if (friendChecks.some((ok) => !ok)) {
+    throw new Error('NOT_FRIENDS_GROUP_ADD');
   }
 
   const conversationId = `grp_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
@@ -253,6 +262,11 @@ export async function addGroupMember(params: {
 }): Promise<void> {
   const convRef = doc(db, 'conversations', params.conversationId);
   try {
+    const isFriend = await checkAreFriends(params.actorUid, params.targetUid);
+    if (!isFriend) {
+      throw new Error('NOT_FRIENDS_GROUP_ADD');
+    }
+
     const snap = await getDoc(convRef);
     if (!snap.exists()) return;
     const conv = snap.data() as Omit<Conversation, 'id'>;
@@ -273,7 +287,10 @@ export async function addGroupMember(params: {
       joinedAt: now,
     });
   } catch (error) {
-    if (error instanceof Error && error.message.includes('banned')) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('banned') || error.message === 'NOT_FRIENDS_GROUP_ADD')
+    ) {
       throw error;
     }
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);

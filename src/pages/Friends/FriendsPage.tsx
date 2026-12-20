@@ -135,9 +135,7 @@ export default function FriendsPage() {
         'error',
         perm.reason === 'blocked'
           ? t('friends.messageBlocked')
-          : perm.reason === 'nobody'
-            ? t('friends.messageNobody', { name: live.displayName })
-            : t('friends.messageFriendsOnly', { name: live.displayName })
+          : t('friends.messageFriendsOnly', { name: live.displayName })
       );
       return;
     }
@@ -177,8 +175,8 @@ export default function FriendsPage() {
         'error',
         perm.reason === 'blocked'
           ? t('friends.callBlocked')
-          : perm.reason === 'nobody'
-            ? t('friends.callNobody', { name: targetName })
+          : perm.reason === 'contacts_only'
+            ? t('friends.callContactsOnly', { name: targetName })
             : t('friends.callFriendsOnly', { name: targetName })
       );
       return;

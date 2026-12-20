@@ -75,7 +75,7 @@ service cloud.firestore {
         && (!('privacyLastSeen' in data) || data.privacyLastSeen in ['everyone', 'contacts', 'nobody'])
         && (!('privacyReadReceipts' in data) || data.privacyReadReceipts is bool)
         && (!('privacyAllowMessages' in data) || data.privacyAllowMessages in ['everyone', 'contacts', 'nobody'])
-        && (!('privacyAllowCalls' in data) || data.privacyAllowCalls in ['everyone', 'contacts', 'nobody'])
+        && (!('privacyAllowCalls' in data) || data.privacyAllowCalls in ['everyone', 'messaged', 'contacts', 'nobody'])
         && (!('privacyFriendRequests' in data) || data.privacyFriendRequests in ['everyone', 'nobody']);
     }
 
@@ -116,6 +116,18 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/users/$(uid)/friends/$(otherUid));
     }
 
+    function directConversationId(a, b) {
+      return 'dm_' + (a < b ? a + '_' + b : b + '_' + a);
+    }
+
+    function hasDirectContact(a, b) {
+      return exists(/databases/$(database)/documents/conversations/$(directConversationId(a, b)))
+        && (
+          'lastMessageAt' in get(/databases/$(database)/documents/conversations/$(directConversationId(a, b))).data
+          || get(/databases/$(database)/documents/conversations/$(directConversationId(a, b))).data.get('lastMessageText', '') != ''
+        );
+    }
+
     function canMessageUser(senderUid, targetUid) {
       return isAdmin()
         || (
@@ -124,7 +136,7 @@ service cloud.firestore {
           && (
             get(/databases/$(database)/documents/users/$(targetUid)).data.get('privacyAllowMessages', 'everyone') == 'everyone'
             || (
-              get(/databases/$(database)/documents/users/$(targetUid)).data.get('privacyAllowMessages', 'everyone') == 'contacts'
+              get(/databases/$(database)/documents/users/$(targetUid)).data.get('privacyAllowMessages', 'everyone') in ['contacts', 'nobody']
               && isFriendOf(targetUid, senderUid)
             )
           )
@@ -139,7 +151,11 @@ service cloud.firestore {
           && (
             get(/databases/$(database)/documents/users/$(calleeUid)).data.get('privacyAllowCalls', 'everyone') == 'everyone'
             || (
-              get(/databases/$(database)/documents/users/$(calleeUid)).data.get('privacyAllowCalls', 'everyone') == 'contacts'
+              get(/databases/$(database)/documents/users/$(calleeUid)).data.get('privacyAllowCalls', 'everyone') == 'messaged'
+              && (isFriendOf(calleeUid, callerUid) || hasDirectContact(callerUid, calleeUid))
+            )
+            || (
+              get(/databases/$(database)/documents/users/$(calleeUid)).data.get('privacyAllowCalls', 'everyone') in ['contacts', 'nobody']
               && isFriendOf(calleeUid, callerUid)
             )
           )
@@ -678,8 +694,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/users/$(incoming().toUid))
         && !isFriendOf(incoming().toUid, incoming().fromUid)
-        && !isBlockedEitherWay(incoming().fromUid, incoming().toUid)
-        && get(/databases/$(database)/documents/users/$(incoming().toUid)).data.get('privacyFriendRequests', 'everyone') == 'everyone';
+        && !isBlockedEitherWay(incoming().fromUid, incoming().toUid);
       allow update: if isSignedIn()
         && isValidId(requestId)
         && isValidFriendRequest(incoming(), requestId)
@@ -905,7 +920,13 @@ service cloud.firestore {
           && !(uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('bannedMemberIds', []))
           && (
             isOwner(uid)
-            || request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.adminIds
+            || (
+              request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.adminIds
+              && (
+                get(/databases/$(database)/documents/conversations/$(conversationId)).data.type != 'group'
+                || isFriendOf(request.auth.uid, uid)
+              )
+            )
           );
         allow update: if isSignedIn()
           && isValidId(conversationId) && isValidId(uid)

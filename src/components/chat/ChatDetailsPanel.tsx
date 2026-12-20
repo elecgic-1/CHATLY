@@ -110,7 +110,7 @@ export function ChatDetailsPanel({
 }: ChatDetailsPanelProps) {
   const { showToast } = useToast();
   const { t } = useLanguage();
-  const { friendIds, friendRequests } = useAuth();
+  const { friends, friendIds, friendRequests } = useAuth();
   const groupAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const [friendBusy, setFriendBusy] = useState(false);
   const [confirmUnfriendOpen, setConfirmUnfriendOpen] = useState(false);
@@ -297,6 +297,10 @@ export function ChatDetailsPanel({
 
   const handleSearchAddMembers = async (term: string) => {
     setMemberSearch(term);
+    if (!term.trim()) {
+      setSearchResults([]);
+      return;
+    }
     try {
       const found = await searchUsers(term, currentUser.uid);
       setSearchResults(
@@ -310,6 +314,50 @@ export function ChatDetailsPanel({
       setSearchResults([]);
     }
   };
+
+  const handleCopyOrCreateInviteLink = async () => {
+    setInviteBusy(true);
+    try {
+      let code = conversation.inviteCode;
+      if (!code) {
+        code = await createOrRotateGroupInvite({
+          conversationId: conversation.id,
+          actorUid: currentUser.uid,
+          groupName: conversation.groupName || t('chat.groupChat'),
+          groupAvatar: conversation.groupAvatar,
+          memberCount: conversation.participants.length,
+        });
+      }
+      const url = `${window.location.origin}/join/${code}`;
+      await navigator.clipboard.writeText(url).catch(() => {});
+      setInviteCopied(true);
+      showToast(t('det.inviteCopied'), 'success');
+      window.setTimeout(() => setInviteCopied(false), 1800);
+    } catch (err: unknown) {
+      showToast(t('det.actionFailed'), 'error', (err as Error).message);
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const availableFriendsToAdd = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase().replace(/^@+/, '');
+    return friends.filter((f) => {
+      if (conversation.participants.includes(f.uid) || bannedMemberIds.includes(f.uid)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (f.displayName || '').toLowerCase().includes(q) ||
+        (f.username || '').toLowerCase().includes(q)
+      );
+    });
+  }, [friends, memberSearch, conversation.participants, bannedMemberIds]);
+
+  const nonFriendSearchResults = useMemo(() => {
+    if (!memberSearch.trim()) return [];
+    return searchResults.filter((u) => !friendIds.has(u.uid));
+  }, [searchResults, friendIds, memberSearch]);
 
   const handleToggleMute = async () => {
     try {
@@ -773,6 +821,10 @@ export function ChatDetailsPanel({
 
           {showAddMember && canManageGroup && (
             <div className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] p-2.5 space-y-2 bg-[#F7F7F5] dark:bg-[#0C0C0B]">
+              <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92] flex items-start gap-1.5 leading-snug">
+                <Link2 className="w-3 h-3 mt-0.5 shrink-0 text-[#2563EB] dark:text-[#60A5FA]" />
+                <span>{t('det.friendsOnlyAddHint')}</span>
+              </p>
               <input
                 type="text"
                 value={memberSearch}
@@ -780,10 +832,10 @@ export function ChatDetailsPanel({
                 placeholder={t('det.searchUsername')}
                 className="w-full rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] px-2.5 py-1.5 text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
               />
-              <div className="max-h-36 overflow-y-auto space-y-1">
-                {searchResults.map((u) => (
+              <div className="max-h-40 overflow-y-auto space-y-1">
+                {availableFriendsToAdd.map((f) => (
                   <button
-                    key={u.uid}
+                    key={f.uid}
                     type="button"
                     onClick={async () => {
                       try {
@@ -791,26 +843,50 @@ export function ChatDetailsPanel({
                           conversationId: conversation.id,
                           actorUid: currentUser.uid,
                           actorName: currentUser.displayName,
-                          targetUid: u.uid,
+                          targetUid: f.uid,
                           groupName: conversation.groupName || t('chat.groupChat'),
                         });
                         setShowAddMember(false);
-                        showToast(t('det.addedUser', { name: u.displayName }), 'success');
+                        showToast(t('det.addedUser', { name: f.displayName }), 'success');
                       } catch (err: unknown) {
-                        showToast(t('det.actionFailed'), 'error', (err as Error).message);
+                        const msg = (err as Error).message;
+                        showToast(
+                          t('det.actionFailed'),
+                          'error',
+                          msg === 'NOT_FRIENDS_GROUP_ADD' ? t('det.friendsOnlyAddHint') : msg
+                        );
                       }
                     }}
                     className="w-full flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-left text-xs cursor-pointer"
                   >
                     <span className="truncate font-medium text-[#141413] dark:text-[#F5F4F0]">
-                      {u.displayName} (@{u.username})
+                      {f.displayName} (@{f.username})
                     </span>
-                    <span className="text-[#2563EB] dark:text-[#60A5FA] font-semibold">{t('det.add')}</span>
+                    <span className="text-[#2563EB] dark:text-[#60A5FA] font-semibold shrink-0">{t('det.add')}</span>
                   </button>
                 ))}
-                {searchResults.length === 0 && (
+                {nonFriendSearchResults.map((u) => (
+                  <div
+                    key={u.uid}
+                    className="w-full flex items-center justify-between gap-2 p-1.5 rounded-lg bg-[#FFFFFF]/70 dark:bg-[#181816]/70 text-left text-xs"
+                  >
+                    <span className="truncate text-[#6E6E68] dark:text-[#9A9A92]">
+                      {u.displayName} (@{u.username})
+                    </span>
+                    <button
+                      type="button"
+                      disabled={inviteBusy}
+                      onClick={handleCopyOrCreateInviteLink}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/20 font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      <Link2 className="w-3 h-3" />
+                      <span>{t('det.sendInviteLink')}</span>
+                    </button>
+                  </div>
+                ))}
+                {availableFriendsToAdd.length === 0 && nonFriendSearchResults.length === 0 && (
                   <p className="text-[11px] text-[#9A9A92] text-center py-2">
-                    {t('det.noUsersAvailable')}
+                    {t('det.noFriendsToAdd')}
                   </p>
                 )}
               </div>

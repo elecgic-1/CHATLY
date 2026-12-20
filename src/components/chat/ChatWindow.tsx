@@ -247,15 +247,22 @@ export function ChatWindow({
     });
   }, [isGroup, partner, isPartnerFriend, isBlocked]);
 
+  const hasDirectHistory = Boolean(
+    !isGroup &&
+      (conversation.lastMessageAt ||
+        (conversation.lastMessageText && conversation.lastMessageText.trim()))
+  );
+
   const callPerm = useMemo(() => {
     if (isGroup || !partner) return { allowed: true as const };
     return evaluateInteractionPermission({
       action: 'call',
       targetProfile: partner,
       isFriend: isPartnerFriend,
+      hasContacted: hasDirectHistory,
       isBlockedByMe: isBlocked,
     });
-  }, [isGroup, partner, isPartnerFriend, isBlocked]);
+  }, [isGroup, partner, isPartnerFriend, hasDirectHistory, isBlocked]);
 
   const friendReqPerm = useMemo(() => {
     if (isGroup || !partner) return { allowed: true as const };
@@ -312,8 +319,8 @@ export function ChatWindow({
       const desc =
         callPerm.reason === 'blocked'
           ? t('friends.callBlocked')
-          : callPerm.reason === 'nobody'
-            ? t('friends.callNobody', { name: partner.displayName })
+          : callPerm.reason === 'contacts_only'
+            ? t('friends.callContactsOnly', { name: partner.displayName })
             : t('friends.callFriendsOnly', { name: partner.displayName });
       showToast(t('friends.callsDisabledBtn'), 'error', desc);
       return;
@@ -1755,11 +1762,7 @@ export function ChatWindow({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#EFEFEC] dark:bg-[#232320] px-4 py-3 text-xs text-[#6E6E68] dark:text-[#D5D4CE]">
             <div className="flex items-center gap-2 min-w-0">
               <Lock className="w-4 h-4 text-[#85847E] dark:text-[#9A9A92] shrink-0" />
-              <span>
-                {msgPerm.reason === 'nobody'
-                  ? t('friends.messageNobody', { name: partner.displayName })
-                  : t('friends.messageFriendsOnly', { name: partner.displayName })}
-              </span>
+              <span>{t('friends.messageFriendsOnly', { name: partner.displayName })}</span>
             </div>
             {msgPerm.reason === 'friends_only' && friendRelation.status === 'incoming' ? (
               <button

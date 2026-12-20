@@ -5,16 +5,17 @@ import { useLanguage } from './LanguageContext';
 import { useToast } from './ToastContext';
 import { sendCallLogMessage } from '../services/messages/messageService';
 import { triggerDesktopAlert } from '../services/notifications/notificationService';
-import { evaluateInteractionPermission } from '../services/friends/friendService';
+import { evaluateInteractionPermission, hasDirectContact } from '../services/friends/friendService';
 import { getUserPublicProfile } from '../services/users/userService';
-import type { CallSession, CallType, PrivacyScope } from '../types/chatly';
+import type { CallPrivacyScope, CallSession, CallType } from '../types/chatly';
 
 export interface OutgoingCallTarget {
   conversationId: string;
   calleeId: string;
   calleeName: string;
   calleeAvatar?: string;
-  calleePrivacyAllowCalls?: PrivacyScope;
+  calleePrivacyAllowCalls?: CallPrivacyScope;
+  hasContacted?: boolean;
   participantIds: string[];
   callType: CallType;
 }
@@ -259,12 +260,12 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
       const isFriend = friendIds.has(target.calleeId);
       const isBlockedByMe = blockedUsers.some((b) => b.targetUid === target.calleeId);
-      const notifyDenied = (reason?: 'blocked' | 'friends_only' | 'nobody') => {
+      const notifyDenied = (reason?: 'blocked' | 'friends_only' | 'contacts_only') => {
         const desc =
           reason === 'blocked'
             ? t('friends.callBlocked')
-            : reason === 'nobody'
-              ? t('friends.callNobody', { name: target.calleeName })
+            : reason === 'contacts_only'
+              ? t('friends.callContactsOnly', { name: target.calleeName })
               : t('friends.callFriendsOnly', { name: target.calleeName });
         showToast(t('friends.callsDisabledBtn'), 'error', desc);
       };
@@ -274,37 +275,37 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (target.calleePrivacyAllowCalls !== undefined) {
+      const verifyAndLaunch = async (scope: CallPrivacyScope) => {
+        let hasContacted = target.hasContacted;
+        if (scope === 'messaged' && !isFriend && hasContacted === undefined) {
+          hasContacted = await hasDirectContact(profile.uid, target.calleeId);
+        }
         const perm = evaluateInteractionPermission({
           action: 'call',
-          targetProfile: { privacyAllowCalls: target.calleePrivacyAllowCalls },
+          targetProfile: { privacyAllowCalls: scope },
           isFriend,
+          hasContacted,
           isBlockedByMe,
         });
         if (!perm.allowed) {
           notifyDenied(perm.reason);
           return;
         }
-        launchCallWindow(target);
+        launchCallWindow({
+          ...target,
+          calleePrivacyAllowCalls: scope,
+          hasContacted,
+        });
+      };
+
+      if (target.calleePrivacyAllowCalls !== undefined) {
+        void verifyAndLaunch(target.calleePrivacyAllowCalls);
         return;
       }
 
       getUserPublicProfile(target.calleeId)
         .then((calleeProfile) => {
-          const perm = evaluateInteractionPermission({
-            action: 'call',
-            targetProfile: calleeProfile,
-            isFriend,
-            isBlockedByMe,
-          });
-          if (!perm.allowed) {
-            notifyDenied(perm.reason);
-            return;
-          }
-          launchCallWindow({
-            ...target,
-            calleePrivacyAllowCalls: calleeProfile?.privacyAllowCalls,
-          });
+          return verifyAndLaunch(calleeProfile?.privacyAllowCalls || 'everyone');
         })
         .catch(() => {
           launchCallWindow(target);

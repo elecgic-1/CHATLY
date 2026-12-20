@@ -82,6 +82,8 @@ export default function SettingsPage() {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckError, setUpdateCheckError] = useState(false);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [autoStartEnabled, setAutoStartEnabled] = useState(false);
+  const [autoStartBusy, setAutoStartBusy] = useState(false);
 
   // Permanent account deletion modal state
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -105,6 +107,12 @@ export default function SettingsPage() {
         setCurrentBuildCode(info.buildCode);
         setReleaseConfig(cfg);
       });
+      window.chatlyDesktop
+        ?.getAutoStart?.()
+        .then((enabled) => {
+          if (!cancelled) setAutoStartEnabled(Boolean(enabled));
+        })
+        .catch(() => {});
       return () => {
         cancelled = true;
       };
@@ -245,6 +253,25 @@ export default function SettingsPage() {
       showToast(t('settings.pushEnabled'), 'success');
     } else {
       persistSettings({ ...settings, pushNotifications: false });
+    }
+  };
+
+  const handleAutoStartToggle = async () => {
+    const setter = window.chatlyDesktop?.setAutoStart;
+    if (!setter || autoStartBusy) return;
+    const next = !autoStartEnabled;
+    setAutoStartBusy(true);
+    try {
+      const saved = Boolean(await setter(next));
+      setAutoStartEnabled(saved);
+      showToast(
+        saved ? t('settings.autoStartEnabledToast') : t('settings.autoStartDisabledToast'),
+        'success'
+      );
+    } catch {
+      showToast(t('settings.autoStartFailedToast'), 'error');
+    } finally {
+      setAutoStartBusy(false);
     }
   };
 
@@ -628,6 +655,50 @@ export default function SettingsPage() {
             </button>
           </div>
         </section>
+
+        {/* Desktop App Settings */}
+        {isDesktopApp && (
+          <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 space-y-5">
+            <div className="flex items-start gap-2.5">
+              <Laptop className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
+              <div>
+                <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                  {t('settings.desktopTitle')}
+                </h2>
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                  {t('settings.desktopDesc')}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 pt-4 border-t border-[#E4E4E0] dark:border-[#282825]">
+              <div>
+                <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
+                  {t('settings.autoStartTitle')}
+                </p>
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                  {t('settings.autoStartDesc')}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoStartEnabled}
+                disabled={autoStartBusy}
+                onClick={handleAutoStartToggle}
+                className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 disabled:opacity-50 ${
+                  autoStartEnabled ? 'bg-[#2563EB]' : 'bg-[#D5D5CE] dark:bg-[#32322D]'
+                }`}
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                    autoStartEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* Version & Updates (Desktop App) */}
         {isDesktopApp && (

@@ -27,6 +27,7 @@ import type {
   BlockedUserRecord,
   DeviceSessionRecord,
   PrivacyScope,
+  CallPrivacyScope,
   FriendRequestScope,
 } from '../../types/chatly';
 import { LIMITS } from '../../utils/validation';
@@ -184,7 +185,7 @@ export async function updateUserProfile(params: {
   privacyLastSeen?: PrivacyScope;
   privacyReadReceipts?: boolean;
   privacyAllowMessages?: PrivacyScope;
-  privacyAllowCalls?: PrivacyScope;
+  privacyAllowCalls?: CallPrivacyScope;
   privacyFriendRequests?: FriendRequestScope;
 }): Promise<void> {
   const updates: Record<string, unknown> = {

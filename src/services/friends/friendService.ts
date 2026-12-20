@@ -13,6 +13,8 @@ import {
 } from 'firebase/firestore';
 import { db, OperationType, handleFirestoreError } from '../firebase/config';
 import type {
+  CallPrivacyScope,
+  Conversation,
   FriendRecord,
   FriendRequestRecord,
   PrivacyScope,
@@ -23,7 +25,7 @@ export type InteractionAction = 'message' | 'call' | 'friend_request';
 
 export interface InteractionPermissionResult {
   allowed: boolean;
-  reason?: 'blocked' | 'friends_only' | 'nobody';
+  reason?: 'blocked' | 'friends_only' | 'contacts_only';
 }
 
 export function getFriendPairId(uidA: string, uidB: string): string {
@@ -36,8 +38,7 @@ export function canSeePresence(
 ): boolean {
   if (!target) return false;
   const scope: PrivacyScope = target.privacyOnlineStatus || 'everyone';
-  if (scope === 'nobody') return false;
-  if (scope === 'contacts' && !isFriend) return false;
+  if ((scope === 'contacts' || scope === 'nobody') && !isFriend) return false;
   return Boolean(target.isOnline);
 }
 
@@ -47,8 +48,7 @@ export function canSeeLastSeen(
 ): boolean {
   if (!target) return false;
   const scope: PrivacyScope = target.privacyLastSeen || 'everyone';
-  if (scope === 'nobody') return false;
-  if (scope === 'contacts' && !isFriend) return false;
+  if ((scope === 'contacts' || scope === 'nobody') && !isFriend) return false;
   return true;
 }
 
@@ -59,6 +59,7 @@ export function evaluateInteractionPermission(params: {
     'privacyAllowMessages' | 'privacyAllowCalls' | 'privacyFriendRequests'
   > | null;
   isFriend: boolean;
+  hasContacted?: boolean;
   isBlockedByMe: boolean;
   isBlockedByThem?: boolean;
 }): InteractionPermissionResult {
@@ -67,25 +68,42 @@ export function evaluateInteractionPermission(params: {
   }
 
   if (params.action === 'friend_request') {
-    const scope = params.targetProfile?.privacyFriendRequests || 'everyone';
-    if (scope === 'nobody') {
-      return { allowed: false, reason: 'nobody' };
+    return { allowed: true };
+  }
+
+  if (params.action === 'call') {
+    const scope: CallPrivacyScope = params.targetProfile?.privacyAllowCalls || 'everyone';
+    if (scope === 'messaged') {
+      if (!params.isFriend && !params.hasContacted) {
+        return { allowed: false, reason: 'contacts_only' };
+      }
+      return { allowed: true };
+    }
+    if ((scope === 'contacts' || scope === 'nobody') && !params.isFriend) {
+      return { allowed: false, reason: 'friends_only' };
     }
     return { allowed: true };
   }
 
-  const scope: PrivacyScope =
-    params.action === 'call'
-      ? params.targetProfile?.privacyAllowCalls || 'everyone'
-      : params.targetProfile?.privacyAllowMessages || 'everyone';
-
-  if (scope === 'nobody') {
-    return { allowed: false, reason: 'nobody' };
-  }
-  if (scope === 'contacts' && !params.isFriend) {
+  const scope: PrivacyScope = params.targetProfile?.privacyAllowMessages || 'everyone';
+  if ((scope === 'contacts' || scope === 'nobody') && !params.isFriend) {
     return { allowed: false, reason: 'friends_only' };
   }
   return { allowed: true };
+}
+
+export async function hasDirectContact(uidA: string, uidB: string): Promise<boolean> {
+  if (!uidA || !uidB || uidA === uidB) return false;
+  const sorted = [uidA, uidB].sort();
+  const convId = `dm_${sorted[0]}_${sorted[1]}`;
+  try {
+    const snap = await getDoc(doc(db, 'conversations', convId));
+    if (!snap.exists()) return false;
+    const data = snap.data() as Partial<Conversation>;
+    return Boolean(data.lastMessageAt || (data.lastMessageText && data.lastMessageText.trim()));
+  } catch {
+    return false;
+  }
 }
 
 export async function checkIsBlockedByTarget(
@@ -184,9 +202,6 @@ export async function sendFriendRequest(params: {
 }): Promise<string> {
   if (params.fromUser.uid === params.toUser.uid) {
     throw new Error('Cannot add yourself as a friend.');
-  }
-  if (params.toUser.privacyFriendRequests === 'nobody') {
-    throw new Error('FRIEND_REQUESTS_DISABLED');
   }
 
   const pairId = getFriendPairId(params.fromUser.uid, params.toUser.uid);

@@ -39,7 +39,6 @@ const TRAY_STRINGS = {
     language: 'Language',
     english: 'English',
     vietnamese: 'Tiếng Việt',
-    autoStart: 'Launch at startup',
     quit: 'Quit Chatly',
     unreadTooltip: (count) => `${APP_TITLE} (${count} unread)`,
   },
@@ -53,7 +52,6 @@ const TRAY_STRINGS = {
     language: 'Ngôn ngữ',
     english: 'English',
     vietnamese: 'Tiếng Việt',
-    autoStart: 'Khởi động cùng máy tính',
     quit: 'Thoát hoàn toàn',
     unreadTooltip: (count) => `${APP_TITLE} (${count} tin chưa đọc)`,
   },
@@ -270,7 +268,6 @@ function setAutoStartEnabled(enabled) {
   } catch {
     // unsupported on some Linux desktop environments
   }
-  updateTrayMenu();
   return getAutoStartEnabled();
 }
 
@@ -386,12 +383,6 @@ function updateTrayMenu() {
           click: () => applyLanguage('vi', true),
         },
       ],
-    },
-    {
-      label: s.autoStart,
-      type: 'checkbox',
-      checked: getAutoStartEnabled(),
-      click: (item) => setAutoStartEnabled(item.checked),
     },
     { type: 'separator' },
     {

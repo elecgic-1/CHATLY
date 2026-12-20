@@ -434,9 +434,7 @@ export default function MainChatPage() {
       const desc =
         perm.reason === 'blocked'
           ? t('friends.messageBlocked')
-          : perm.reason === 'nobody'
-            ? t('friends.messageNobody', { name: target.displayName })
-            : t('friends.messageFriendsOnly', { name: target.displayName });
+          : t('friends.messageFriendsOnly', { name: target.displayName });
       showToast(t('friends.messagesRestrictedBtn'), 'error', desc);
       return;
     }
@@ -792,18 +790,24 @@ export default function MainChatPage() {
               onLoadOlder={handleLoadOlder}
               onStartCall={(callType) => {
                 if (!partner) return;
+                const hasContacted = Boolean(
+                  activeConversation.lastMessageAt ||
+                    (activeConversation.lastMessageText &&
+                      activeConversation.lastMessageText.trim())
+                );
                 const perm = evaluateInteractionPermission({
                   action: 'call',
                   targetProfile: partner,
                   isFriend: friendIds.has(partner.uid),
+                  hasContacted,
                   isBlockedByMe: isBlocked,
                 });
                 if (!perm.allowed) {
                   const desc =
                     perm.reason === 'blocked'
                       ? t('friends.callBlocked')
-                      : perm.reason === 'nobody'
-                        ? t('friends.callNobody', { name: partner.displayName })
+                      : perm.reason === 'contacts_only'
+                        ? t('friends.callContactsOnly', { name: partner.displayName })
                         : t('friends.callFriendsOnly', { name: partner.displayName });
                   showToast(t('friends.callsDisabledBtn'), 'error', desc);
                   return;
@@ -814,6 +818,7 @@ export default function MainChatPage() {
                   calleeName: partner.displayName,
                   calleeAvatar: partner.avatar,
                   calleePrivacyAllowCalls: partner.privacyAllowCalls || 'everyone',
+                  hasContacted,
                   participantIds: activeConversation.participants,
                   callType,
                 });

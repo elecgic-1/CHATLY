@@ -115,9 +115,7 @@ export function UserSearchPanel({
         'error',
         perm.reason === 'blocked'
           ? t('friends.messageBlocked')
-          : perm.reason === 'nobody'
-            ? t('friends.messageNobody', { name: user.displayName })
-            : t('friends.messageFriendsOnly', { name: user.displayName })
+          : t('friends.messageFriendsOnly', { name: user.displayName })
       );
       return;
     }

@@ -6,7 +6,6 @@ import {
   Users,
   MessageSquare,
   Phone,
-  UserPlus,
   ChevronRight,
   Lock,
 } from 'lucide-react';
@@ -15,7 +14,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useToast } from '../../contexts/ToastContext';
 import { unblockUser, updateUserProfile } from '../../services/users/userService';
-import type { FriendRequestScope, PrivacyScope } from '../../types/chatly';
+import type { CallPrivacyScope, PrivacyScope } from '../../types/chatly';
 
 export default function PrivacySettingsPage() {
   const { profile, blockedUsers, friends } = useAuth();
@@ -24,20 +23,23 @@ export default function PrivacySettingsPage() {
 
   if (!profile) return null;
 
-  const onlineScope = profile.privacyOnlineStatus || 'everyone';
-  const lastSeenScope = profile.privacyLastSeen || 'everyone';
+  const normalizeScope = (val?: PrivacyScope): Exclude<PrivacyScope, 'nobody'> =>
+    val === 'contacts' || val === 'nobody' ? 'contacts' : 'everyone';
+  const normalizeCallScope = (val?: CallPrivacyScope): Exclude<CallPrivacyScope, 'nobody'> =>
+    val === 'messaged' ? 'messaged' : val === 'contacts' || val === 'nobody' ? 'contacts' : 'everyone';
+
+  const onlineScope = normalizeScope(profile.privacyOnlineStatus);
+  const lastSeenScope = normalizeScope(profile.privacyLastSeen);
   const readReceipts = profile.privacyReadReceipts !== false;
-  const allowMessagesScope = profile.privacyAllowMessages || 'everyone';
-  const allowCallsScope = profile.privacyAllowCalls || 'everyone';
-  const friendRequestsScope = profile.privacyFriendRequests || 'everyone';
+  const allowMessagesScope = normalizeScope(profile.privacyAllowMessages);
+  const allowCallsScope = normalizeCallScope(profile.privacyAllowCalls);
 
   const updatePrivacy = async (patch: {
     privacyOnlineStatus?: PrivacyScope;
     privacyLastSeen?: PrivacyScope;
     privacyReadReceipts?: boolean;
     privacyAllowMessages?: PrivacyScope;
-    privacyAllowCalls?: PrivacyScope;
-    privacyFriendRequests?: FriendRequestScope;
+    privacyAllowCalls?: CallPrivacyScope;
   }) => {
     try {
       await updateUserProfile({
@@ -121,7 +123,6 @@ export default function PrivacySettingsPage() {
             >
               <option value="everyone">{t('privacy.everyone')}</option>
               <option value="contacts">{t('privacy.contacts')}</option>
-              <option value="nobody">{t('privacy.nobody')}</option>
             </select>
           </div>
 
@@ -140,37 +141,13 @@ export default function PrivacySettingsPage() {
             <select
               value={allowCallsScope}
               onChange={(e) =>
-                updatePrivacy({ privacyAllowCalls: e.target.value as PrivacyScope })
+                updatePrivacy({ privacyAllowCalls: e.target.value as CallPrivacyScope })
               }
               className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
             >
               <option value="everyone">{t('privacy.everyone')}</option>
+              <option value="messaged">{t('privacy.callContacts')}</option>
               <option value="contacts">{t('privacy.contacts')}</option>
-              <option value="nobody">{t('privacy.nobody')}</option>
-            </select>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-[#E4E4E0] dark:border-[#282825]">
-            <div className="flex items-start gap-2.5">
-              <UserPlus className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] mt-0.5 shrink-0" />
-              <div>
-                <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                  {t('privacy.friendRequests')}
-                </p>
-                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                  {t('privacy.friendRequestsDesc')}
-                </p>
-              </div>
-            </div>
-            <select
-              value={friendRequestsScope}
-              onChange={(e) =>
-                updatePrivacy({ privacyFriendRequests: e.target.value as FriendRequestScope })
-              }
-              className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
-            >
-              <option value="everyone">{t('privacy.everyone')}</option>
-              <option value="nobody">{t('privacy.nobody')}</option>
             </select>
           </div>
 
@@ -203,7 +180,6 @@ export default function PrivacySettingsPage() {
             >
               <option value="everyone">{t('privacy.everyone')}</option>
               <option value="contacts">{t('privacy.contacts')}</option>
-              <option value="nobody">{t('privacy.nobody')}</option>
             </select>
           </div>
 
@@ -225,7 +201,6 @@ export default function PrivacySettingsPage() {
             >
               <option value="everyone">{t('privacy.everyone')}</option>
               <option value="contacts">{t('privacy.contacts')}</option>
-              <option value="nobody">{t('privacy.nobody')}</option>
             </select>
           </div>
 

@@ -20,7 +20,7 @@
         "privacyLastSeen": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
         "privacyReadReceipts": { "type": "boolean" },
         "privacyAllowMessages": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
-        "privacyAllowCalls": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "privacyAllowCalls": { "type": "string", "enum": ["everyone", "messaged", "contacts", "nobody"] },
         "privacyFriendRequests": { "type": "string", "enum": ["everyone", "nobody"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

@@ -153,7 +153,7 @@ export function uploadChatAttachment(params: {
 
   const promise = (async (): Promise<MessageAttachment> => {
     const preparedFile = kind === 'image' ? await compressImageFile(params.file) : params.file;
-    const effectiveMime = preparedFile.type || mimeType;
+    const effectiveMime = kind === 'image' ? preparedFile.type || mimeType : mimeType;
     if (cancelled) {
       throw new Error('Upload cancelled.');
     }

@@ -316,6 +316,17 @@ const ALLOWED_UPLOAD_MIME_TO_EXT: Record<string, string> = {
   'audio/mpeg': '.mp3',
   'audio/wav': '.wav',
 };
+const SAFE_TEXT_CODE_EXTENSIONS = new Set([
+  '.txt', '.text', '.log', '.md', '.markdown', '.csv', '.tsv', '.json', '.jsonl', '.json5',
+  '.py', '.pyw', '.pyi', '.ipynb', '.c', '.h', '.cpp', '.cc', '.cxx', '.hpp', '.hh', '.hxx',
+  '.cs', '.java', '.kt', '.kts', '.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx',
+  '.html', '.htm', '.css', '.scss', '.sass', '.less', '.xml', '.svg', '.yaml', '.yml', '.toml',
+  '.ini', '.cfg', '.conf', '.env', '.properties', '.sh', '.bash', '.zsh', '.fish', '.bat',
+  '.cmd', '.ps1', '.sql', '.php', '.rb', '.rs', '.go', '.swift', '.dart', '.lua', '.r',
+  '.scala', '.vue', '.svelte', '.astro', '.dockerfile', '.makefile', '.cmake', '.gradle',
+  '.asm', '.s', '.pl', '.pm', '.ex', '.exs', '.erl', '.hs', '.clj', '.tex', '.diff', '.patch',
+  '.gitignore', '.gitattributes', '.editorconfig', '.npmrc', '.prisma', '.graphql', '.gql', '.proto',
+]);
 const INLINE_SAFE_MIME_PREFIXES = ['image/', 'video/', 'audio/'];
 
 async function startServer() {
@@ -383,8 +394,10 @@ async function startServer() {
         .basename(rawBase, path.extname(rawBase))
         .replace(/[^a-zA-Z0-9._-]/g, '_')
         .replace(/^[._-]+/, '');
+      const isKnownBinaryExt = Object.values(ALLOWED_UPLOAD_MIME_TO_EXT).includes(rawExt);
+      const isTextCodeExt = SAFE_TEXT_CODE_EXTENSIONS.has(rawExt);
       const safeExt =
-        (Object.values(ALLOWED_UPLOAD_MIME_TO_EXT).includes(rawExt) ? rawExt : '') ||
+        (isKnownBinaryExt || isTextCodeExt ? rawExt : '') ||
         ALLOWED_UPLOAD_MIME_TO_EXT[mimeRaw] ||
         '';
       if (!safeExt) {
@@ -437,7 +450,7 @@ async function startServer() {
     const ext = path.extname(fileName).toLowerCase();
     const matchedMime =
       Object.entries(ALLOWED_UPLOAD_MIME_TO_EXT).find(([, e]) => e === ext)?.[0] ||
-      'application/octet-stream';
+      (SAFE_TEXT_CODE_EXTENSIONS.has(ext) ? 'text/plain; charset=utf-8' : 'application/octet-stream');
 
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');

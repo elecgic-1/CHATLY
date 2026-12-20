@@ -67,6 +67,7 @@ export interface Conversation {
   directKey?: string;
   participants: string[];
   adminIds: string[];
+  bannedMemberIds?: string[];
   groupName?: string;
   groupAvatar?: string;
   themeId?: ChatThemeId;
@@ -79,6 +80,7 @@ export interface Conversation {
   lastMessageAt?: Timestamp | null;
   pinnedMessageId?: string;
   pinnedMessageText?: string;
+  lastPurgedUid?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

@@ -86,6 +86,7 @@
         "directKey": { "type": "string", "maxLength": 260 },
         "participants": { "type": "array" },
         "adminIds": { "type": "array" },
+        "bannedMemberIds": { "type": "array" },
         "groupName": { "type": "string", "maxLength": 80 },
         "groupAvatar": { "type": "string", "maxLength": 1000 },
         "themeId": { "type": "string", "maxLength": 32 },

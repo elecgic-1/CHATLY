@@ -709,6 +709,7 @@ export default function MainChatPage() {
               onUnblockPartner={() => {
                 if (partner) unblockUser(profile.uid, partner.uid);
               }}
+              onLeftGroup={() => navigate('/chat')}
             />
           ) : (
             <div className="flex-1 overflow-y-auto chat-canvas-bg p-8 xl:p-12 flex items-center justify-center">

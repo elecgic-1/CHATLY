@@ -29,9 +29,12 @@ import {
   ArrowDown,
   PhoneCall,
   Plus,
+  LogOut,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
+import { ConfirmModal } from '../common/ConfirmModal';
 import { StoredFileButton, StoredImage, StoredVideo } from '../common/StoredMedia';
+import { GroupOwnershipModal } from './GroupOwnershipModal';
 import { EmojiPickerPopover, QUICK_REACTIONS } from './EmojiPickerPopover';
 import { VoiceRecorderBar } from './VoiceRecorderBar';
 import { VoiceMessageBubble } from './VoiceMessageBubble';
@@ -52,6 +55,7 @@ import {
   voteInPoll,
 } from '../../services/messages/messageService';
 import {
+  leaveGroup,
   pinConversationMessage,
   unpinConversationMessage,
 } from '../../services/conversations/conversationService';
@@ -100,6 +104,7 @@ interface ChatWindowProps {
   onForwardMessage: (msg: ChatMessage) => void;
   onOpenLightbox: (url: string, title?: string, kind?: 'image' | 'video') => void;
   onUnblockPartner: () => void;
+  onLeftGroup?: () => void;
 }
 
 function renderMessageText(text: string, highlightTerm: string, isMine: boolean) {
@@ -168,9 +173,13 @@ export function ChatWindow({
   onForwardMessage,
   onOpenLightbox,
   onUnblockPartner,
+  onLeftGroup,
 }: ChatWindowProps) {
   const { showToast } = useToast();
   const { t } = useLanguage();
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  const [ownerLeaveModalOpen, setOwnerLeaveModalOpen] = useState(false);
+  const [leavingGroup, setLeavingGroup] = useState(false);
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<MessageReplyPreview | null>(null);
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
@@ -714,6 +723,23 @@ export function ChatWindow({
           >
             <Info className="w-4 h-4" />
           </button>
+          {isGroup && (
+            <button
+              type="button"
+              onClick={() => {
+                if (conversation.createdBy === currentUser.uid && conversation.participants.length > 1) {
+                  setOwnerLeaveModalOpen(true);
+                } else {
+                  setConfirmLeaveOpen(true);
+                }
+              }}
+              title={t('details.leaveGroup')}
+              aria-label={t('details.leaveGroup')}
+              className="p-1.5 sm:p-2 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -1720,6 +1746,51 @@ export function ChatWindow({
         )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={confirmLeaveOpen}
+        title={t('details.leaveTitle')}
+        description={t('det.leaveConfirmDesc')}
+        confirmLabel={t('details.leaveGroup')}
+        danger
+        loading={leavingGroup}
+        onConfirm={async () => {
+          setLeavingGroup(true);
+          try {
+            await leaveGroup(conversation.id, currentUser.uid, currentUser.displayName);
+            setConfirmLeaveOpen(false);
+            showToast(t('det.leftGroup'), 'info');
+            if (onLeftGroup) {
+              onLeftGroup();
+            } else {
+              onBackMobile();
+            }
+          } catch (err: unknown) {
+            showToast(t('det.leaveGroupFailed'), 'error', (err as Error).message);
+          } finally {
+            setLeavingGroup(false);
+          }
+        }}
+        onCancel={() => setConfirmLeaveOpen(false)}
+      />
+
+      <GroupOwnershipModal
+        open={ownerLeaveModalOpen}
+        mode="leave"
+        conversation={conversation}
+        currentUid={currentUser.uid}
+        currentDisplayName={currentUser.displayName}
+        profilesMap={profilesMap}
+        onSuccess={() => {
+          setOwnerLeaveModalOpen(false);
+          if (onLeftGroup) {
+            onLeftGroup();
+          } else {
+            onBackMobile();
+          }
+        }}
+        onClose={() => setOwnerLeaveModalOpen(false)}
+      />
     </section>
   );
 }

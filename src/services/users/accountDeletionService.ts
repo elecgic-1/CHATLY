@@ -267,6 +267,9 @@ async function removeUserFromConversation(
     adminIds: remainingAdmins,
     updatedAt: serverTimestamp(),
   };
+  if (conv.createdBy === targetUid) {
+    patch.createdBy = remainingAdmins[0];
+  }
   if (includePurgedMarker) {
     patch.lastPurgedUid = targetUid;
   }

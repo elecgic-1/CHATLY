@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Users, Plus, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Users, Plus, MessageSquare, LogOut } from 'lucide-react';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { Avatar } from '../../components/common/Avatar';
+import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { CreateGroupModal } from '../../components/chat/CreateGroupModal';
+import { GroupOwnershipModal } from '../../components/chat/GroupOwnershipModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { subscribeUserConversations } from '../../services/conversations/conversationService';
+import { useToast } from '../../contexts/ToastContext';
+import {
+  leaveGroup,
+  subscribeUserConversations,
+} from '../../services/conversations/conversationService';
 import type { Conversation } from '../../types/chatly';
 import { formatConversationTime } from '../../utils/validation';
 
@@ -14,8 +20,12 @@ export default function GroupChatPage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
   const { t } = useLanguage();
+  const { showToast } = useToast();
   const [groups, setGroups] = useState<Conversation[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
+  const [leaveTarget, setLeaveTarget] = useState<Conversation | null>(null);
+  const [ownerLeaveTarget, setOwnerLeaveTarget] = useState<Conversation | null>(null);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (!profile) return;
@@ -25,6 +35,20 @@ export default function GroupChatPage() {
   }, [profile?.uid]);
 
   if (!profile) return null;
+
+  const handleConfirmLeave = async () => {
+    if (!leaveTarget) return;
+    setLeaving(true);
+    try {
+      await leaveGroup(leaveTarget.id, profile.uid, profile.displayName);
+      setLeaveTarget(null);
+      showToast(t('det.leftGroup'), 'info');
+    } catch (err: unknown) {
+      showToast(t('det.leaveGroupFailed'), 'error', (err as Error).message);
+    } finally {
+      setLeaving(false);
+    }
+  };
 
   return (
     <div className="min-h-dvh bg-[#F7F7F5] dark:bg-[#111110] text-[#141413] dark:text-[#F5F4F0]">
@@ -107,14 +131,32 @@ export default function GroupChatPage() {
                     )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/chat/${group.id}`)}
-                  className="p-2.5 rounded-xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB] hover:text-white transition-colors shrink-0 cursor-pointer"
-                  aria-label={group.groupName || t('chat.groupChat')}
-                >
-                  <MessageSquare className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/chat/${group.id}`)}
+                    className="p-2.5 rounded-xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB] hover:text-white transition-colors cursor-pointer"
+                    title={t('chat.openConversation')}
+                    aria-label={group.groupName || t('chat.groupChat')}
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (group.createdBy === profile.uid && group.participants.length > 1) {
+                        setOwnerLeaveTarget(group);
+                      } else {
+                        setLeaveTarget(group);
+                      }
+                    }}
+                    className="p-2.5 rounded-xl border border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+                    title={t('details.leaveGroup')}
+                    aria-label={t('details.leaveGroup')}
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -131,6 +173,29 @@ export default function GroupChatPage() {
         }}
         onClose={() => setCreateOpen(false)}
       />
+
+      <ConfirmModal
+        open={Boolean(leaveTarget)}
+        title={t('details.leaveTitle')}
+        description={t('det.leaveConfirmDesc')}
+        confirmLabel={t('details.leaveGroup')}
+        danger
+        loading={leaving}
+        onConfirm={handleConfirmLeave}
+        onCancel={() => setLeaveTarget(null)}
+      />
+
+      {ownerLeaveTarget && (
+        <GroupOwnershipModal
+          open={Boolean(ownerLeaveTarget)}
+          mode="leave"
+          conversation={ownerLeaveTarget}
+          currentUid={profile.uid}
+          currentDisplayName={profile.displayName}
+          onSuccess={() => setOwnerLeaveTarget(null)}
+          onClose={() => setOwnerLeaveTarget(null)}
+        />
+      )}
     </div>
   );
 }

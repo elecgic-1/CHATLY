@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Bell,
@@ -16,11 +16,14 @@ import {
   Edit3,
   Link2,
   Play,
+  Crown,
+  RotateCcw,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { AvatarCropModal, type AvatarOutputSize } from '../common/AvatarCropModal';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { StoredFileButton, StoredImage, StoredVideo } from '../common/StoredMedia';
+import { GroupOwnershipModal } from './GroupOwnershipModal';
 import {
   ALLOWED_IMAGE_TYPES,
   CHAT_THEMES,
@@ -29,16 +32,23 @@ import {
 } from '../../utils/validation';
 import {
   addGroupMember,
+  banGroupMember,
   deleteConversation,
+  kickGroupMember,
   leaveGroup,
-  removeGroupMember,
   setGroupAdminRole,
   toggleMuteConversation,
+  unbanGroupMember,
   updateConversationCustomization,
   updateGroupDetails,
 } from '../../services/conversations/conversationService';
 import { uploadGroupAvatar } from '../../services/storage/storageService';
-import { blockUser, searchUsers, unblockUser } from '../../services/users/userService';
+import {
+  blockUser,
+  getUserPublicProfile,
+  searchUsers,
+  unblockUser,
+} from '../../services/users/userService';
 import type {
   ChatMessage,
   ChatThemeId,
@@ -96,11 +106,56 @@ export function ChatDetailsPanel({
   const [sharedTab, setSharedTab] = useState<'media' | 'files' | 'links'>('media');
   const [pendingGroupAvatarFile, setPendingGroupAvatarFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [ownershipModalState, setOwnershipModalState] = useState<{
+    open: boolean;
+    mode: 'transfer' | 'leave';
+    initialUid?: string;
+  }>({ open: false, mode: 'transfer' });
+  const [kickBanTarget, setKickBanTarget] = useState<{
+    uid: string;
+    name: string;
+    action: 'kick' | 'ban';
+  } | null>(null);
+  const [bannedProfiles, setBannedProfiles] = useState<Record<string, UserPublicProfile>>({});
 
   const isGroup = conversation.type === 'group';
-  const isGroupAdmin = conversation.adminIds.includes(currentUser.uid);
   const isGroupOwner = isGroup && conversation.createdBy === currentUser.uid;
+  const isGroupAdmin = isGroup && conversation.adminIds.includes(currentUser.uid);
+  const canManageGroup = isGroup && (isGroupOwner || isGroupAdmin);
   const canDeleteGroup = isGroup && (isGroupOwner || isPlatformAdmin);
+  const bannedMemberIds = conversation.bannedMemberIds || [];
+
+  useEffect(() => {
+    if (!canManageGroup || bannedMemberIds.length === 0) return;
+    const missing = bannedMemberIds.filter(
+      (uid) => !profilesMap[uid] && !bannedProfiles[uid]
+    );
+    if (missing.length === 0) return;
+    let active = true;
+    Promise.all(missing.map((uid) => getUserPublicProfile(uid).catch(() => null))).then((docs) => {
+      if (!active) return;
+      setBannedProfiles((prev) => {
+        const next = { ...prev };
+        for (const doc of docs) {
+          if (doc) next[doc.uid] = doc;
+        }
+        return next;
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [canManageGroup, bannedMemberIds, profilesMap, bannedProfiles]);
+
+  const sortedParticipants = useMemo(() => {
+    return [...conversation.participants].sort((a, b) => {
+      if (a === conversation.createdBy) return -1;
+      if (b === conversation.createdBy) return 1;
+      const aAdmin = conversation.adminIds.includes(a) ? 0 : 1;
+      const bAdmin = conversation.adminIds.includes(b) ? 0 : 1;
+      return aAdmin - bAdmin;
+    });
+  }, [conversation.participants, conversation.createdBy, conversation.adminIds]);
   const myMemberDoc = members.find((m) => m.uid === currentUser.uid);
   const isMuted = Boolean(myMemberDoc?.muted);
   const activeThemeId: ChatThemeId = conversation.themeId || 'signal';
@@ -200,7 +255,13 @@ export function ChatDetailsPanel({
     setMemberSearch(term);
     try {
       const found = await searchUsers(term, currentUser.uid);
-      setSearchResults(found.filter((u) => !conversation.participants.includes(u.uid)));
+      setSearchResults(
+        found.filter(
+          (u) =>
+            !conversation.participants.includes(u.uid) &&
+            !bannedMemberIds.includes(u.uid)
+        )
+      );
     } catch {
       setSearchResults([]);
     }
@@ -247,12 +308,43 @@ export function ChatDetailsPanel({
   const handleLeaveGroup = async () => {
     setBusy(true);
     try {
-      await leaveGroup(conversation.id, currentUser.uid);
+      await leaveGroup(conversation.id, currentUser.uid, currentUser.displayName);
       setConfirmLeaveOpen(false);
       showToast(t('det.leftGroup'), 'info');
       onDeleted();
     } catch (err: unknown) {
       showToast(t('det.leaveGroupFailed'), 'error', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmKickBan = async () => {
+    if (!kickBanTarget) return;
+    setBusy(true);
+    try {
+      if (kickBanTarget.action === 'ban') {
+        await banGroupMember({
+          conversationId: conversation.id,
+          actorUid: currentUser.uid,
+          actorName: currentUser.displayName,
+          targetUid: kickBanTarget.uid,
+          targetName: kickBanTarget.name,
+        });
+        showToast(t('det.memberBanned', { name: kickBanTarget.name }), 'info');
+      } else {
+        await kickGroupMember({
+          conversationId: conversation.id,
+          actorUid: currentUser.uid,
+          actorName: currentUser.displayName,
+          targetUid: kickBanTarget.uid,
+          targetName: kickBanTarget.name,
+        });
+        showToast(t('det.memberRemoved'), 'info');
+      }
+      setKickBanTarget(null);
+    } catch (err: unknown) {
+      showToast(t('det.actionFailed'), 'error', (err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -287,7 +379,7 @@ export function ChatDetailsPanel({
             size="xl"
             isGroup={isGroup}
           />
-          {isGroup && isGroupAdmin && (
+          {canManageGroup && (
             <>
               <input
                 ref={groupAvatarInputRef}
@@ -345,7 +437,7 @@ export function ChatDetailsPanel({
           </p>
         )}
 
-        {isGroup && isGroupAdmin && !editingGroupName && (
+        {canManageGroup && !editingGroupName && (
           <button
             type="button"
             onClick={() => {
@@ -519,7 +611,7 @@ export function ChatDetailsPanel({
             <h4 className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
               {t('details.members')} ({conversation.participants.length})
             </h4>
-            {isGroupAdmin && (
+            {canManageGroup && (
               <button
                 type="button"
                 onClick={() => {
@@ -535,7 +627,7 @@ export function ChatDetailsPanel({
             )}
           </div>
 
-          {showAddMember && isGroupAdmin && (
+          {showAddMember && canManageGroup && (
             <div className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] p-2.5 space-y-2 bg-[#F7F7F5] dark:bg-[#0C0C0B]">
               <input
                 type="text"
@@ -550,15 +642,19 @@ export function ChatDetailsPanel({
                     key={u.uid}
                     type="button"
                     onClick={async () => {
-                      await addGroupMember({
-                        conversationId: conversation.id,
-                        actorUid: currentUser.uid,
-                        actorName: currentUser.displayName,
-                        targetUid: u.uid,
-                        groupName: conversation.groupName || t('chat.groupChat'),
-                      });
-                      setShowAddMember(false);
-                      showToast(t('det.addedUser', { name: u.displayName }), 'success');
+                      try {
+                        await addGroupMember({
+                          conversationId: conversation.id,
+                          actorUid: currentUser.uid,
+                          actorName: currentUser.displayName,
+                          targetUid: u.uid,
+                          groupName: conversation.groupName || t('chat.groupChat'),
+                        });
+                        setShowAddMember(false);
+                        showToast(t('det.addedUser', { name: u.displayName }), 'success');
+                      } catch (err: unknown) {
+                        showToast(t('det.actionFailed'), 'error', (err as Error).message);
+                      }
                     }}
                     className="w-full flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-left text-xs cursor-pointer"
                   >
@@ -578,9 +674,17 @@ export function ChatDetailsPanel({
           )}
 
           <div className="space-y-2">
-            {conversation.participants.map((uid) => {
+            {sortedParticipants.map((uid) => {
               const p = uid === currentUser.uid ? currentUser : profilesMap[uid];
-              const memberIsAdmin = conversation.adminIds.includes(uid);
+              const targetIsOwner = uid === conversation.createdBy;
+              const targetIsAdmin = !targetIsOwner && conversation.adminIds.includes(uid);
+              const isSelf = uid === currentUser.uid;
+              const canTransferToTarget = isGroupOwner && !isSelf;
+              const canManageAdmin = isGroupOwner && !isSelf && !targetIsOwner;
+              const canModerateTarget =
+                !isSelf &&
+                (isGroupOwner || (isGroupAdmin && !targetIsOwner && !targetIsAdmin));
+
               return (
                 <div key={uid} className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -588,48 +692,163 @@ export function ChatDetailsPanel({
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
                         {p?.displayName || t('cw.member')}
-                        {uid === currentUser.uid ? t('cw.youParen') : ''}
+                        {isSelf ? t('cw.youParen') : ''}
                       </p>
                       <p className="text-[11px] text-[#9A9A92] truncate">
-                        {memberIsAdmin ? t('cw.adminRole') : t('cw.member')}
+                        {targetIsOwner ? (
+                          <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
+                            <Crown className="w-3 h-3" />
+                            {t('cw.ownerRole')}
+                          </span>
+                        ) : targetIsAdmin ? (
+                          <span className="inline-flex items-center gap-1 text-[#2563EB] dark:text-[#60A5FA] font-medium">
+                            <Shield className="w-3 h-3" />
+                            {t('cw.adminRole')}
+                          </span>
+                        ) : (
+                          t('cw.member')
+                        )}
                       </p>
                     </div>
                   </div>
-                  {isGroupAdmin && uid !== currentUser.uid && (
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setGroupAdminRole(conversation.id, uid, !memberIsAdmin).then(() =>
-                            showToast(
-                              memberIsAdmin ? t('det.removedAdmin') : t('det.promotedAdmin'),
-                              'info'
-                            )
-                          )
-                        }
-                        title={memberIsAdmin ? t('det.demoteAdmin') : t('det.makeAdmin')}
-                        className="p-1 rounded-lg text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
-                      >
-                        <Shield className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          removeGroupMember(conversation.id, uid).then(() =>
-                            showToast(t('det.memberRemoved'), 'info')
-                          )
-                        }
-                        title={t('det.removeMember')}
-                        className="p-1 rounded-lg text-[#9A9A92] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
-                      >
-                        <UserMinus className="w-3.5 h-3.5" />
-                      </button>
+                  {(canTransferToTarget || canManageAdmin || canModerateTarget) && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {canTransferToTarget && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOwnershipModalState({
+                              open: true,
+                              mode: 'transfer',
+                              initialUid: uid,
+                            })
+                          }
+                          title={t('det.transferOwnership')}
+                          aria-label={t('det.transferOwnership')}
+                          className="p-1 rounded-lg text-[#9A9A92] hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer"
+                        >
+                          <Crown className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {canManageAdmin && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGroupAdminRole(conversation.id, uid, !targetIsAdmin)
+                              .then(() =>
+                                showToast(
+                                  targetIsAdmin ? t('det.removedAdmin') : t('det.promotedAdmin'),
+                                  'info'
+                                )
+                              )
+                              .catch((err: unknown) =>
+                                showToast(t('det.actionFailed'), 'error', (err as Error).message)
+                              )
+                          }
+                          title={targetIsAdmin ? t('det.demoteAdmin') : t('det.makeAdmin')}
+                          aria-label={targetIsAdmin ? t('det.demoteAdmin') : t('det.makeAdmin')}
+                          className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                            targetIsAdmin
+                              ? 'text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/10'
+                              : 'text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
+                          }`}
+                        >
+                          <Shield className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {canModerateTarget && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setKickBanTarget({
+                                uid,
+                                name: p?.displayName || t('cw.member'),
+                                action: 'kick',
+                              })
+                            }
+                            title={t('det.kickMember')}
+                            aria-label={t('det.kickMember')}
+                            className="p-1 rounded-lg text-[#9A9A92] hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer"
+                          >
+                            <UserMinus className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setKickBanTarget({
+                                uid,
+                                name: p?.displayName || t('cw.member'),
+                                action: 'ban',
+                              })
+                            }
+                            title={t('det.banMember')}
+                            aria-label={t('det.banMember')}
+                            className="p-1 rounded-lg text-[#9A9A92] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
               );
             })}
           </div>
+
+          {canManageGroup && bannedMemberIds.length > 0 && (
+            <div className="pt-3 mt-3 border-t border-[#EFEFEC] dark:border-[#232320] space-y-2">
+              <h5 className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                {t('det.bannedMembers')} ({bannedMemberIds.length})
+              </h5>
+              <div className="space-y-1.5">
+                {bannedMemberIds.map((bannedUid) => {
+                  const p = profilesMap[bannedUid] || bannedProfiles[bannedUid];
+                  const targetName = p?.displayName || t('cw.member');
+                  return (
+                    <div key={bannedUid} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Avatar src={p?.avatar} name={targetName} size="xs" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
+                            {targetName}
+                          </p>
+                          {p?.username && (
+                            <p className="text-[10px] font-mono text-[#9A9A92] truncate">
+                              @{p.username}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          unbanGroupMember({
+                            conversationId: conversation.id,
+                            actorUid: currentUser.uid,
+                            actorName: currentUser.displayName,
+                            targetUid: bannedUid,
+                            targetName,
+                          })
+                            .then(() =>
+                              showToast(t('det.memberUnbanned', { name: targetName }), 'info')
+                            )
+                            .catch((err: unknown) =>
+                              showToast(t('det.actionFailed'), 'error', (err as Error).message)
+                            )
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/10 cursor-pointer shrink-0"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        {t('det.unbanMember')}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -761,10 +980,27 @@ export function ChatDetailsPanel({
           </button>
         )}
 
+        {isGroupOwner && conversation.participants.length > 1 && (
+          <button
+            type="button"
+            onClick={() => setOwnershipModalState({ open: true, mode: 'transfer' })}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors cursor-pointer"
+          >
+            <Crown className="w-4 h-4" />
+            {t('det.transferOwnership')}
+          </button>
+        )}
+
         {isGroup && (
           <button
             type="button"
-            onClick={() => setConfirmLeaveOpen(true)}
+            onClick={() => {
+              if (isGroupOwner && conversation.participants.length > 1) {
+                setOwnershipModalState({ open: true, mode: 'leave' });
+              } else {
+                setConfirmLeaveOpen(true);
+              }
+            }}
             className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
@@ -804,6 +1040,45 @@ export function ChatDetailsPanel({
         loading={busy}
         onConfirm={handleLeaveGroup}
         onCancel={() => setConfirmLeaveOpen(false)}
+      />
+
+      <ConfirmModal
+        open={Boolean(kickBanTarget)}
+        title={
+          kickBanTarget?.action === 'ban'
+            ? t('det.banMemberTitle', { name: kickBanTarget.name })
+            : t('det.kickMemberTitle', { name: kickBanTarget?.name || '' })
+        }
+        description={
+          kickBanTarget?.action === 'ban'
+            ? t('det.banMemberDesc', { name: kickBanTarget.name })
+            : t('det.kickMemberDesc', { name: kickBanTarget?.name || '' })
+        }
+        confirmLabel={
+          kickBanTarget?.action === 'ban' ? t('det.banMember') : t('det.kickMember')
+        }
+        danger
+        loading={busy}
+        onConfirm={handleConfirmKickBan}
+        onCancel={() => setKickBanTarget(null)}
+      />
+
+      <GroupOwnershipModal
+        open={ownershipModalState.open}
+        mode={ownershipModalState.mode}
+        conversation={conversation}
+        currentUid={currentUser.uid}
+        currentDisplayName={currentUser.displayName}
+        profilesMap={profilesMap}
+        initialSelectedUid={ownershipModalState.initialUid}
+        onSuccess={() => {
+          const wasLeaving = ownershipModalState.mode === 'leave';
+          setOwnershipModalState({ open: false, mode: 'transfer' });
+          if (wasLeaving) {
+            onDeleted();
+          }
+        }}
+        onClose={() => setOwnershipModalState({ open: false, mode: 'transfer' })}
       />
 
       <AvatarCropModal

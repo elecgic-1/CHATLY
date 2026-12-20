@@ -208,6 +208,37 @@ export async function updateGroupDetails(params: {
   }
 }
 
+async function postGroupSystemMessage(
+  conversationId: string,
+  senderId: string,
+  senderName: string,
+  content: string
+): Promise<void> {
+  const now = serverTimestamp();
+  const cleanName = senderName.trim().slice(0, 60) || 'Member';
+  const cleanContent = content.trim().slice(0, 500);
+  const sysMsgId = `msg_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+  await setDoc(doc(db, 'conversations', conversationId, 'messages', sysMsgId), {
+    conversationId,
+    senderId,
+    senderName: cleanName,
+    content: cleanContent,
+    type: 'system',
+    readBy: [senderId],
+    deliveredTo: [senderId],
+    unsent: false,
+    createdAt: now,
+    updatedAt: now,
+  }).catch(() => {});
+  await updateDoc(doc(db, 'conversations', conversationId), {
+    lastMessageText: cleanContent,
+    lastMessageType: 'system',
+    lastMessageSenderId: senderId,
+    lastMessageAt: now,
+    updatedAt: now,
+  }).catch(() => {});
+}
+
 export async function addGroupMember(params: {
   conversationId: string;
   actorUid: string;
@@ -215,9 +246,17 @@ export async function addGroupMember(params: {
   targetUid: string;
   groupName: string;
 }): Promise<void> {
-  const now = serverTimestamp();
+  const convRef = doc(db, 'conversations', params.conversationId);
   try {
-    await updateDoc(doc(db, 'conversations', params.conversationId), {
+    const snap = await getDoc(convRef);
+    if (!snap.exists()) return;
+    const conv = snap.data() as Omit<Conversation, 'id'>;
+    if ((conv.bannedMemberIds || []).includes(params.targetUid)) {
+      throw new Error('This user is banned from the group.');
+    }
+
+    const now = serverTimestamp();
+    await updateDoc(convRef, {
       participants: arrayUnion(params.targetUid),
       updatedAt: now,
     });
@@ -229,38 +268,295 @@ export async function addGroupMember(params: {
       joinedAt: now,
     });
   } catch (error) {
+    if (error instanceof Error && error.message.includes('banned')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);
   }
 }
 
-export async function removeGroupMember(conversationId: string, targetUid: string): Promise<void> {
+export async function kickGroupMember(params: {
+  conversationId: string;
+  actorUid: string;
+  actorName: string;
+  targetUid: string;
+  targetName: string;
+}): Promise<void> {
+  const convRef = doc(db, 'conversations', params.conversationId);
   try {
-    await updateDoc(doc(db, 'conversations', conversationId), {
-      participants: arrayRemove(targetUid),
-      adminIds: arrayRemove(targetUid),
+    const snap = await getDoc(convRef);
+    if (!snap.exists()) return;
+    const conv = snap.data() as Omit<Conversation, 'id'>;
+    if (conv.type !== 'group') return;
+
+    const isGroupOwner = conv.createdBy === params.actorUid;
+    const isGroupAdmin = (conv.adminIds || []).includes(params.actorUid);
+    if (!isGroupOwner && !isGroupAdmin) {
+      throw new Error('Only group owners or admins can remove members.');
+    }
+    if (params.targetUid === conv.createdBy) {
+      throw new Error('Cannot remove the group owner.');
+    }
+    if (!isGroupOwner && (conv.adminIds || []).includes(params.targetUid)) {
+      throw new Error('Group admins cannot remove other admins.');
+    }
+
+    const cleanActor = params.actorName.trim().slice(0, 60) || 'Admin';
+    const cleanTarget = params.targetName.trim().slice(0, 60) || 'member';
+    await postGroupSystemMessage(
+      params.conversationId,
+      params.actorUid,
+      cleanActor,
+      `${cleanActor} removed ${cleanTarget}`
+    );
+
+    const remaining = (conv.participants || []).filter((id) => id !== params.targetUid);
+    const updatePayload: Record<string, unknown> = {
+      participants: remaining,
       updatedAt: serverTimestamp(),
-    });
-    await deleteDoc(doc(db, 'conversations', conversationId, 'members', targetUid));
+    };
+    if (isGroupOwner && (conv.adminIds || []).includes(params.targetUid)) {
+      updatePayload.adminIds = (conv.adminIds || []).filter((id) => id !== params.targetUid);
+    }
+
+    await updateDoc(convRef, updatePayload);
+    await deleteDoc(doc(db, 'conversations', params.conversationId, 'members', params.targetUid)).catch(
+      () => {}
+    );
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}`);
+    if (
+      error instanceof Error &&
+      (error.message.includes('group owner') ||
+        error.message.includes('other admins') ||
+        error.message.includes('Only group owners'))
+    ) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);
   }
 }
 
-export async function leaveGroup(conversationId: string, currentUid: string): Promise<void> {
+export async function banGroupMember(params: {
+  conversationId: string;
+  actorUid: string;
+  actorName: string;
+  targetUid: string;
+  targetName: string;
+}): Promise<void> {
+  const convRef = doc(db, 'conversations', params.conversationId);
+  try {
+    const snap = await getDoc(convRef);
+    if (!snap.exists()) return;
+    const conv = snap.data() as Omit<Conversation, 'id'>;
+    if (conv.type !== 'group') return;
+
+    const isGroupOwner = conv.createdBy === params.actorUid;
+    const isGroupAdmin = (conv.adminIds || []).includes(params.actorUid);
+    if (!isGroupOwner && !isGroupAdmin) {
+      throw new Error('Only group owners or admins can ban members.');
+    }
+    if (params.targetUid === conv.createdBy) {
+      throw new Error('Cannot ban the group owner.');
+    }
+    if (!isGroupOwner && (conv.adminIds || []).includes(params.targetUid)) {
+      throw new Error('Group admins cannot ban other admins.');
+    }
+
+    const cleanActor = params.actorName.trim().slice(0, 60) || 'Admin';
+    const cleanTarget = params.targetName.trim().slice(0, 60) || 'member';
+    await postGroupSystemMessage(
+      params.conversationId,
+      params.actorUid,
+      cleanActor,
+      `${cleanActor} banned ${cleanTarget} from the group`
+    );
+
+    const remaining = (conv.participants || []).filter((id) => id !== params.targetUid);
+    const nextBanned = Array.from(new Set([...(conv.bannedMemberIds || []), params.targetUid])).slice(0, 50);
+    const updatePayload: Record<string, unknown> = {
+      participants: remaining,
+      bannedMemberIds: nextBanned,
+      updatedAt: serverTimestamp(),
+    };
+    if (isGroupOwner && (conv.adminIds || []).includes(params.targetUid)) {
+      updatePayload.adminIds = (conv.adminIds || []).filter((id) => id !== params.targetUid);
+    }
+
+    await updateDoc(convRef, updatePayload);
+    await deleteDoc(doc(db, 'conversations', params.conversationId, 'members', params.targetUid)).catch(
+      () => {}
+    );
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('group owner') ||
+        error.message.includes('other admins') ||
+        error.message.includes('Only group owners'))
+    ) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);
+  }
+}
+
+export async function unbanGroupMember(params: {
+  conversationId: string;
+  actorUid: string;
+  actorName: string;
+  targetUid: string;
+  targetName: string;
+}): Promise<void> {
+  const convRef = doc(db, 'conversations', params.conversationId);
+  try {
+    const snap = await getDoc(convRef);
+    if (!snap.exists()) return;
+    const conv = snap.data() as Omit<Conversation, 'id'>;
+    if (conv.type !== 'group') return;
+
+    const isGroupOwner = conv.createdBy === params.actorUid;
+    const isGroupAdmin = (conv.adminIds || []).includes(params.actorUid);
+    if (!isGroupOwner && !isGroupAdmin) {
+      throw new Error('Only group owners or admins can unban users.');
+    }
+
+    const nextBanned = (conv.bannedMemberIds || []).filter((id) => id !== params.targetUid);
+    await updateDoc(convRef, {
+      bannedMemberIds: nextBanned,
+      updatedAt: serverTimestamp(),
+    });
+
+    const cleanActor = params.actorName.trim().slice(0, 60) || 'Admin';
+    const cleanTarget = params.targetName.trim().slice(0, 60) || 'user';
+    await postGroupSystemMessage(
+      params.conversationId,
+      params.actorUid,
+      cleanActor,
+      `${cleanActor} unbanned ${cleanTarget}`
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);
+  }
+}
+
+export async function transferGroupOwnership(params: {
+  conversationId: string;
+  currentOwnerUid: string;
+  currentOwnerName: string;
+  newOwnerUid: string;
+  newOwnerName: string;
+}): Promise<void> {
+  const convRef = doc(db, 'conversations', params.conversationId);
+  try {
+    const snap = await getDoc(convRef);
+    if (!snap.exists()) return;
+    const conv = snap.data() as Omit<Conversation, 'id'>;
+    if (conv.type !== 'group') return;
+    if (conv.createdBy !== params.currentOwnerUid) {
+      throw new Error('Only the group owner can transfer ownership.');
+    }
+    if (
+      params.newOwnerUid === params.currentOwnerUid ||
+      !(conv.participants || []).includes(params.newOwnerUid)
+    ) {
+      throw new Error('Selected member is not eligible to become the group owner.');
+    }
+
+    await updateDoc(doc(db, 'conversations', params.conversationId, 'members', params.newOwnerUid), {
+      role: 'admin',
+    }).catch(() => {});
+
+    const cleanOwner = params.currentOwnerName.trim().slice(0, 60) || 'Owner';
+    const cleanNewOwner = params.newOwnerName.trim().slice(0, 60) || 'member';
+    await postGroupSystemMessage(
+      params.conversationId,
+      params.currentOwnerUid,
+      cleanOwner,
+      `${cleanOwner} transferred group ownership to ${cleanNewOwner}`
+    );
+
+    const nextAdmins = Array.from(new Set([...(conv.adminIds || []), params.newOwnerUid])).slice(0, 20);
+    await updateDoc(convRef, {
+      createdBy: params.newOwnerUid,
+      adminIds: nextAdmins,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('group owner') || error.message.includes('not eligible'))
+    ) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);
+  }
+}
+
+export async function leaveGroup(
+  conversationId: string,
+  currentUid: string,
+  actorName?: string,
+  transferToUid?: string,
+  transferToName?: string
+): Promise<void> {
   try {
     const convRef = doc(db, 'conversations', conversationId);
     const snap = await getDoc(convRef);
     if (!snap.exists()) return;
     const conv = snap.data() as Omit<Conversation, 'id'>;
+    if (conv.type !== 'group') return;
+
     const remaining = (conv.participants || []).filter((id) => id !== currentUid);
     if (remaining.length === 0) {
       await deleteDoc(convRef);
       return;
     }
+
+    const cleanName = (actorName || '').trim().slice(0, 60) || 'Member';
+    const isOwner = conv.createdBy === currentUid;
+
+    if (isOwner) {
+      if (!transferToUid || !remaining.includes(transferToUid)) {
+        throw new Error('Please select a new group owner before leaving.');
+      }
+      await updateDoc(doc(db, 'conversations', conversationId, 'members', transferToUid), {
+        role: 'admin',
+      }).catch(() => {});
+
+      const cleanSuccessor = (transferToName || '').trim().slice(0, 60) || 'member';
+      await postGroupSystemMessage(
+        conversationId,
+        currentUid,
+        cleanName,
+        `${cleanName} transferred ownership to ${cleanSuccessor} and left the group`
+      );
+
+      const nextAdmins = Array.from(
+        new Set([...(conv.adminIds || []).filter((id) => id !== currentUid), transferToUid])
+      ).slice(0, 20);
+
+      await updateDoc(convRef, {
+        createdBy: transferToUid,
+        participants: remaining,
+        adminIds: nextAdmins,
+        updatedAt: serverTimestamp(),
+      });
+      await deleteDoc(doc(db, 'conversations', conversationId, 'members', currentUid)).catch(() => {});
+      return;
+    }
+
+    await postGroupSystemMessage(
+      conversationId,
+      currentUid,
+      cleanName,
+      `${cleanName} left the group`
+    );
+
     let remainingAdmins = (conv.adminIds || []).filter((id) => id !== currentUid);
     if (remainingAdmins.length === 0) {
-      remainingAdmins = [remaining[0]];
+      const fallback = conv.createdBy && remaining.includes(conv.createdBy) ? conv.createdBy : remaining[0];
+      remainingAdmins = [fallback];
     }
+
     await updateDoc(convRef, {
       participants: remaining,
       adminIds: remainingAdmins,
@@ -268,6 +564,9 @@ export async function leaveGroup(conversationId: string, currentUid: string): Pr
     });
     await deleteDoc(doc(db, 'conversations', conversationId, 'members', currentUid)).catch(() => {});
   } catch (error) {
+    if (error instanceof Error && error.message.includes('new group owner')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}`);
   }
 }
@@ -277,8 +576,15 @@ export async function setGroupAdminRole(
   targetUid: string,
   makeAdmin: boolean
 ): Promise<void> {
+  const convRef = doc(db, 'conversations', conversationId);
   try {
-    await updateDoc(doc(db, 'conversations', conversationId), {
+    const snap = await getDoc(convRef);
+    if (!snap.exists()) return;
+    const conv = snap.data() as Omit<Conversation, 'id'>;
+    if (conv.createdBy === targetUid && !makeAdmin) {
+      throw new Error('Cannot remove admin role from the group owner.');
+    }
+    await updateDoc(convRef, {
       adminIds: makeAdmin ? arrayUnion(targetUid) : arrayRemove(targetUid),
       updatedAt: serverTimestamp(),
     });
@@ -286,6 +592,9 @@ export async function setGroupAdminRole(
       role: makeAdmin ? 'admin' : 'member',
     });
   } catch (error) {
+    if (error instanceof Error && error.message.includes('group owner')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}`);
   }
 }

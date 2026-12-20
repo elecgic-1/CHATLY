@@ -124,7 +124,7 @@ service cloud.firestore {
     function isValidConversation(data) {
       return data.keys().hasAll(['type', 'participants', 'adminIds', 'createdBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'type', 'directKey', 'participants', 'adminIds', 'groupName', 'groupAvatar',
+          'type', 'directKey', 'participants', 'adminIds', 'bannedMemberIds', 'groupName', 'groupAvatar',
           'themeId', 'quickEmoji', 'nicknames',
           'createdBy', 'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
           'lastMessageAt', 'pinnedMessageId', 'pinnedMessageText', 'lastPurgedUid',
@@ -135,6 +135,7 @@ service cloud.firestore {
         && data.participants[0] is string
         && data.adminIds is list && data.adminIds.size() >= 1 && data.adminIds.size() <= 20
         && data.adminIds[0] is string
+        && (!('bannedMemberIds' in data) || (data.bannedMemberIds is list && data.bannedMemberIds.size() <= 50 && (data.bannedMemberIds.size() == 0 || data.bannedMemberIds[0] is string)))
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
@@ -499,7 +500,6 @@ service cloud.firestore {
       allow update: if isSignedIn()
         && isValidId(conversationId)
         && isValidConversation(incoming())
-        && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().type == existing().type
         && incoming().updatedAt == request.time
@@ -507,23 +507,54 @@ service cloud.firestore {
           (
             request.auth.uid in existing().participants
             && (
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
-                'lastMessageAt', 'pinnedMessageId', 'pinnedMessageText',
-                'themeId', 'quickEmoji', 'nicknames', 'updatedAt'
-              ])
+              (
+                incoming().createdBy == existing().createdBy
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
+                  'lastMessageAt', 'pinnedMessageId', 'pinnedMessageText',
+                  'themeId', 'quickEmoji', 'nicknames', 'updatedAt'
+                ])
+              )
               ||
               (
                 existing().type == 'group'
+                && incoming().createdBy == existing().createdBy
+                && request.auth.uid != existing().createdBy
                 && incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'adminIds', 'updatedAt'])
                 && !(request.auth.uid in incoming().participants)
+                && !(request.auth.uid in incoming().adminIds)
                 && existing().participants.hasAll(incoming().participants)
                 && incoming().participants.size() == existing().participants.size() - 1
               )
               ||
               (
                 existing().type == 'group'
-                && incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'adminIds', 'lastPurgedUid', 'updatedAt'])
+                && request.auth.uid == existing().createdBy
+                && incoming().diff(existing()).affectedKeys().hasOnly(['createdBy', 'adminIds', 'updatedAt'])
+                && incoming().createdBy != existing().createdBy
+                && incoming().createdBy in existing().participants
+                && incoming().createdBy in incoming().participants
+                && incoming().createdBy in incoming().adminIds
+              )
+              ||
+              (
+                existing().type == 'group'
+                && request.auth.uid == existing().createdBy
+                && incoming().diff(existing()).affectedKeys().hasOnly(['createdBy', 'participants', 'adminIds', 'updatedAt'])
+                && incoming().createdBy != existing().createdBy
+                && incoming().createdBy in existing().participants
+                && incoming().createdBy in incoming().participants
+                && incoming().createdBy in incoming().adminIds
+                && !(request.auth.uid in incoming().participants)
+                && !(request.auth.uid in incoming().adminIds)
+                && existing().participants.hasAll(incoming().participants)
+                && incoming().participants.size() == existing().participants.size() - 1
+              )
+              ||
+              (
+                existing().type == 'group'
+                && incoming().createdBy == existing().createdBy
+                && incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'adminIds', 'lastPurgedUid', 'updatedAt', 'createdBy'])
                 && 'lastPurgedUid' in incoming()
                 && isExpiredDeletion(incoming().lastPurgedUid)
                 && incoming().lastPurgedUid in existing().participants
@@ -535,10 +566,51 @@ service cloud.firestore {
               ||
               (
                 existing().type == 'group'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'adminIds', 'lastPurgedUid', 'updatedAt', 'createdBy'])
+                && 'lastPurgedUid' in incoming()
+                && isExpiredDeletion(incoming().lastPurgedUid)
+                && incoming().lastPurgedUid == existing().createdBy
+                && incoming().createdBy in incoming().participants
+                && incoming().createdBy in incoming().adminIds
+                && !(incoming().lastPurgedUid in incoming().participants)
+                && !(incoming().lastPurgedUid in incoming().adminIds)
+                && existing().participants.hasAll(incoming().participants)
+                && incoming().participants.size() == existing().participants.size() - 1
+              )
+              ||
+              (
+                existing().type == 'group'
+                && incoming().createdBy == existing().createdBy
+                && request.auth.uid == existing().createdBy
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'participants', 'adminIds', 'bannedMemberIds', 'groupName', 'groupAvatar', 'updatedAt'
+                ])
+                && existing().createdBy in incoming().participants
+                && existing().createdBy in incoming().adminIds
+                && (!('bannedMemberIds' in incoming()) || (
+                  !incoming().participants.hasAny(incoming().bannedMemberIds)
+                  && !(existing().createdBy in incoming().bannedMemberIds)
+                ))
+              )
+              ||
+              (
+                existing().type == 'group'
+                && incoming().createdBy == existing().createdBy
                 && request.auth.uid in existing().adminIds
                 && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'participants', 'adminIds', 'groupName', 'groupAvatar', 'updatedAt'
+                  'participants', 'bannedMemberIds', 'groupName', 'groupAvatar', 'updatedAt'
                 ])
+                && incoming().adminIds == existing().adminIds
+                && incoming().participants.hasAll(existing().adminIds)
+                && (
+                  !(existing().createdBy in existing().participants)
+                  || existing().createdBy in incoming().participants
+                )
+                && (!('bannedMemberIds' in incoming()) || (
+                  !incoming().participants.hasAny(incoming().bannedMemberIds)
+                  && !incoming().bannedMemberIds.hasAny(existing().adminIds)
+                  && !(existing().createdBy in incoming().bannedMemberIds)
+                ))
               )
             )
           )
@@ -546,7 +618,7 @@ service cloud.firestore {
           (
             isAdmin()
             && existing().type == 'group'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'adminIds', 'lastPurgedUid', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'adminIds', 'lastPurgedUid', 'updatedAt', 'createdBy'])
             && existing().participants.hasAll(incoming().participants)
             && incoming().participants.size() == existing().participants.size() - 1
           )
@@ -572,6 +644,7 @@ service cloud.firestore {
           && isValidId(conversationId) && isValidId(uid)
           && isValidConversationMember(incoming(), uid)
           && incoming().joinedAt == request.time
+          && !(uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('bannedMemberIds', []))
           && (
             isOwner(uid)
             || request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.adminIds
@@ -586,8 +659,12 @@ service cloud.firestore {
             (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['muted', 'unreadCount', 'lastReadAt']))
             || incoming().diff(existing()).affectedKeys().hasOnly(['unreadCount'])
             || (
-              request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.adminIds
+              request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy
               && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'muted', 'unreadCount'])
+            )
+            || (
+              request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.adminIds
+              && incoming().diff(existing()).affectedKeys().hasOnly(['muted', 'unreadCount'])
             )
           );
         allow delete: if isSignedIn()
@@ -595,7 +672,12 @@ service cloud.firestore {
           && (
             isOwner(uid)
             || isAdmin()
-            || request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.adminIds
+            || request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy
+            || (
+              request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.adminIds
+              && !(uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.adminIds)
+              && uid != get(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy
+            )
             || (isConversationParticipant(conversationId) && isExpiredDeletion(uid))
           );
       }

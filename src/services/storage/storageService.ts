@@ -13,6 +13,7 @@ import {
   LIMITS,
   compressImageFile,
 } from '../../utils/validation';
+import { isPreviewableTextFile } from '../../utils/textFilePreview';
 import {
   MAX_FIRESTORE_FILE_BYTES,
   uploadFileToFirestore,
@@ -69,7 +70,7 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
 };
 
 export function resolveAttachmentMimeType(file: File): string {
-  const rawType = (file.type || '').toLowerCase().trim();
+  const rawType = (file.type || '').split(';')[0].toLowerCase().trim();
   if (rawType === 'application/x-zip-compressed') {
     return 'application/zip';
   }
@@ -79,6 +80,9 @@ export function resolveAttachmentMimeType(file: File): string {
   const ext = file.name.split('.').pop()?.toLowerCase() || '';
   if (ext && EXTENSION_MIME_MAP[ext]) {
     return EXTENSION_MIME_MAP[ext];
+  }
+  if (isPreviewableTextFile(file.name, rawType)) {
+    return 'text/plain';
   }
   return rawType;
 }
@@ -95,7 +99,7 @@ export function validateAttachmentFile(file: File): {
   const mimeType = resolveAttachmentMimeType(file).split(';')[0].trim();
   if (!ALLOWED_FILE_TYPES.includes(mimeType)) {
     throw new Error(
-      `Unsupported file type (${file.type || file.name.split('.').pop() || 'unknown'}). Allowed: JPG, PNG, WEBP, GIF, MP4, WEBM, MOV, Audio, PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV, MD, JSON, ZIP, RAR, 7Z.`
+      `Unsupported file type (${file.type || file.name.split('.').pop() || 'unknown'}). Allowed: Images, Videos, Audio, PDF, Office docs, Plain text & code files (TXT, PY, CPP, C, JS, TS, JSON, MD...), and Archives (ZIP, RAR, 7Z).`
     );
   }
   if (ALLOWED_IMAGE_TYPES.includes(mimeType)) {

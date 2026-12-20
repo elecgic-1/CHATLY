@@ -933,6 +933,7 @@ export function ChatDetailsPanel({
                   url={file.url}
                   name={file.name}
                   size={file.size}
+                  mimeType={file.mimeType}
                   variant="panel"
                   onMissing={() =>
                     showToast(

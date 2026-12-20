@@ -1058,6 +1058,20 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'del.scheduledSelfDesc': 'Your account will be permanently deleted in 24 hours unless you cancel.',
     'del.cancelledToast': 'Account deletion cancelled',
 
+    // Text & Code File Preview
+    'preview.openAction': 'Preview',
+    'preview.loading': 'Loading file preview...',
+    'preview.unavailable': 'This file is unavailable for preview.',
+    'preview.loadFailed': 'Unable to load preview. Try downloading the file instead.',
+    'preview.binaryNotSupported': 'This file appears to contain binary data and cannot be previewed as text.',
+    'preview.emptyFile': '(Empty file)',
+    'preview.truncatedNotice': 'Showing the beginning of a large file. Download to view the complete contents.',
+    'preview.wordWrap': 'Wrap lines',
+    'preview.copyContent': 'Copy file content',
+    'preview.copied': 'Copied',
+    'preview.lineCount': '{count} lines',
+    'preview.clickToPreview': 'Click to preview',
+
     // NotFound extended
     'notFound.code': 'Error 404',
     'notFound.backHome': 'Back to Home',
@@ -2118,6 +2132,20 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'del.scheduledSelfToast': 'Đã lên lịch xóa tài khoản',
     'del.scheduledSelfDesc': 'Tài khoản sẽ bị xóa vĩnh viễn sau 24 giờ nếu bạn không hủy.',
     'del.cancelledToast': 'Đã hủy yêu cầu xóa tài khoản',
+
+    // Text & Code File Preview
+    'preview.openAction': 'Xem trước',
+    'preview.loading': 'Đang tải bản xem trước...',
+    'preview.unavailable': 'Không thể xem trước tệp này.',
+    'preview.loadFailed': 'Không tải được bản xem trước. Hãy thử tải tệp về.',
+    'preview.binaryNotSupported': 'Tệp này có vẻ là dữ liệu nhị phân và không thể xem trước dưới dạng văn bản.',
+    'preview.emptyFile': '(Tệp trống)',
+    'preview.truncatedNotice': 'Đang hiển thị phần đầu của tệp lớn. Tải tệp về để xem toàn bộ nội dung.',
+    'preview.wordWrap': 'Ngắt dòng',
+    'preview.copyContent': 'Sao chép nội dung tệp',
+    'preview.copied': 'Đã sao chép',
+    'preview.lineCount': '{count} dòng',
+    'preview.clickToPreview': 'Nhấn để xem trước',
 
     // NotFound extended
     'notFound.code': 'Lỗi 404',

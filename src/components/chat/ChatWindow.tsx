@@ -23,6 +23,7 @@ import {
   RotateCcw,
   Forward,
   FileText,
+  FileCode2,
   Loader2,
   Mic,
   BarChart3,
@@ -34,6 +35,7 @@ import {
 import { Avatar } from '../common/Avatar';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { StoredFileButton, StoredImage, StoredVideo } from '../common/StoredMedia';
+import { TextFilePreviewModal } from '../common/TextFilePreviewModal';
 import { GroupOwnershipModal } from './GroupOwnershipModal';
 import { EmojiPickerPopover, QUICK_REACTIONS } from './EmojiPickerPopover';
 import { VoiceRecorderBar } from './VoiceRecorderBar';
@@ -45,6 +47,11 @@ import {
   formatMessageTime,
   getChatTheme,
 } from '../../utils/validation';
+import {
+  CODE_TEXT_ACCEPT_EXTENSIONS,
+  isPreviewableTextFile,
+  isSyntaxHighlightable,
+} from '../../utils/textFilePreview';
 import {
   deleteMessageForMe,
   editMessageContent,
@@ -194,6 +201,7 @@ export function ChatWindow({
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [showMobileActions, setShowMobileActions] = useState(false);
+  const [previewPendingFile, setPreviewPendingFile] = useState<File | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -1198,6 +1206,7 @@ export function ChatWindow({
                                   url={att.url}
                                   name={att.name}
                                   size={att.size}
+                                  mimeType={att.mimeType}
                                   variant={isMine ? 'mine' : 'other'}
                                   onMissing={() =>
                                     showToast(
@@ -1557,47 +1566,62 @@ export function ChatWindow({
             {/* Pending Upload Previews */}
             {pendingUploads.length > 0 && (
               <div className="flex flex-wrap gap-2">
-                {pendingUploads.map((item) => (
-                  <div
-                    key={item.id}
-                    className="relative flex items-center gap-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] p-2 pr-8 max-w-[220px]"
-                  >
-                    {item.previewUrl ? (
-                      <img
-                        src={item.previewUrl}
-                        alt={item.file.name}
-                        className="w-10 h-10 rounded-lg object-cover shrink-0"
-                      />
-                    ) : (
-                      <FileText className="w-8 h-8 text-[#2563EB] dark:text-[#60A5FA] shrink-0" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
-                        {item.file.name}
-                      </p>
-                      {item.error ? (
-                        <p className="mt-0.5 text-[11px] text-rose-600 dark:text-rose-400 truncate">
-                          {item.error}
-                        </p>
-                      ) : (
-                        <div className="mt-1 h-1.5 w-full rounded-full bg-[#E4E4E0] dark:bg-[#282825] overflow-hidden">
-                          <div
-                            className="h-full transition-all bg-[#2563EB] dark:bg-[#3B82F6]"
-                            style={{ width: `${item.progress}%` }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => cancelUpload(item)}
-                      aria-label={t('cw.cancelUpload')}
-                      className="absolute right-1.5 top-1.5 p-1 text-[#9A9A92] hover:text-rose-600 cursor-pointer"
+                {pendingUploads.map((item) => {
+                  const canPreviewText = isPreviewableTextFile(item.file.name, item.file.type);
+                  const isCodeFile = canPreviewText && isSyntaxHighlightable(item.file.name);
+                  return (
+                    <div
+                      key={item.id}
+                      onClick={() => {
+                        if (canPreviewText) setPreviewPendingFile(item.file);
+                      }}
+                      title={canPreviewText ? t('preview.clickToPreview') : undefined}
+                      className={`relative flex items-center gap-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] p-2 pr-8 max-w-[220px] ${
+                        canPreviewText ? 'cursor-pointer hover:bg-[#EFEFEC] dark:hover:bg-[#191917] transition-colors' : ''
+                      }`}
                     >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
+                      {item.previewUrl ? (
+                        <img
+                          src={item.previewUrl}
+                          alt={item.file.name}
+                          className="w-10 h-10 rounded-lg object-cover shrink-0"
+                        />
+                      ) : isCodeFile ? (
+                        <FileCode2 className="w-8 h-8 text-[#2563EB] dark:text-[#60A5FA] shrink-0" />
+                      ) : (
+                        <FileText className="w-8 h-8 text-[#2563EB] dark:text-[#60A5FA] shrink-0" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-medium text-[#141413] dark:text-[#F5F4F0] truncate">
+                          {item.file.name}
+                        </p>
+                        {item.error ? (
+                          <p className="mt-0.5 text-[11px] text-rose-600 dark:text-rose-400 truncate">
+                            {item.error}
+                          </p>
+                        ) : (
+                          <div className="mt-1 h-1.5 w-full rounded-full bg-[#E4E4E0] dark:bg-[#282825] overflow-hidden">
+                            <div
+                              className="h-full transition-all bg-[#2563EB] dark:bg-[#3B82F6]"
+                              style={{ width: `${item.progress}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          cancelUpload(item);
+                        }}
+                        aria-label={t('cw.cancelUpload')}
+                        className="absolute right-1.5 top-1.5 p-1 text-[#9A9A92] hover:text-rose-600 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -1625,7 +1649,7 @@ export function ChatWindow({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.md,.json,.zip,.rar,.7z"
+              accept={`.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.7z,${CODE_TEXT_ACCEPT_EXTENSIONS}`}
               multiple
               className="hidden"
               onChange={(e) => {
@@ -1839,6 +1863,15 @@ export function ChatWindow({
           }
         }}
         onClose={() => setOwnerLeaveModalOpen(false)}
+      />
+
+      <TextFilePreviewModal
+        open={Boolean(previewPendingFile)}
+        fileName={previewPendingFile?.name || ''}
+        fileSize={previewPendingFile?.size || 0}
+        mimeType={previewPendingFile?.type}
+        file={previewPendingFile || undefined}
+        onClose={() => setPreviewPendingFile(null)}
       />
     </section>
   );

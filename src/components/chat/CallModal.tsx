@@ -11,6 +11,7 @@ import {
   Minimize2,
   Maximize2,
   GripHorizontal,
+  ExternalLink,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import {
@@ -43,6 +44,8 @@ interface CallModalProps {
   outgoingTarget: OutgoingCallTarget | null;
   soundEnabled?: boolean;
   variant?: 'modal' | 'window';
+  autoAccept?: boolean;
+  onHandOffToWindow?: (autoAccept: boolean) => boolean;
   onCallLog?: (conversationId: string, summary: string) => void;
   onClose: () => void;
 }
@@ -66,6 +69,8 @@ export function CallModal({
   outgoingTarget,
   soundEnabled = true,
   variant = 'modal',
+  autoAccept = false,
+  onHandOffToWindow,
   onCallLog,
   onClose,
 }: CallModalProps) {
@@ -522,6 +527,7 @@ export function CallModal({
     };
   }, []);
 
+  const autoAcceptedRef = useRef(false);
   const hangupOnWindowCloseRef = useRef<() => void>(() => {});
   hangupOnWindowCloseRef.current = () => {
     if (closedRef.current) return;
@@ -537,15 +543,38 @@ export function CallModal({
     const offHangup = window.chatlyDesktop?.onCallHangupRequested?.(() => {
       hangupOnWindowCloseRef.current();
     });
+    const onPageHide = () => {
+      hangupOnWindowCloseRef.current();
+    };
+    window.addEventListener('pagehide', onPageHide);
     return () => {
       offHangup?.();
+      window.removeEventListener('pagehide', onPageHide);
     };
   }, [variant]);
+
+  useEffect(() => {
+    if (
+      autoAccept &&
+      !autoAcceptedRef.current &&
+      isIncomingRinging &&
+      incomingCall &&
+      !accepting
+    ) {
+      autoAcceptedRef.current = true;
+      void handleAccept();
+    }
+  });
 
   if (!outgoingTarget && !incomingCall) return null;
 
   const handleAccept = async () => {
     if (!incomingCall || accepting) return;
+    if (variant === 'modal' && onHandOffToWindow?.(true)) {
+      closedRef.current = true;
+      cleanupMedia();
+      return;
+    }
     setAccepting(true);
     setAcceptedLocally(true);
     setCallPhase('connecting');
@@ -890,15 +919,33 @@ export function CallModal({
         }
       >
         {variant === 'modal' && (
-          <button
-            type="button"
-            onClick={() => setFloating(true)}
-            title={t('call.minimizeWindow')}
-            aria-label={t('call.minimizeWindow')}
-            className="absolute top-3.5 right-3.5 z-20 p-2 rounded-full bg-[#0C0C0B]/70 hover:bg-[#232320] text-[#F5F4F0] border border-[#282825] transition-colors cursor-pointer"
-          >
-            <Minimize2 className="w-4 h-4" />
-          </button>
+          <div className="absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5">
+            {isIncomingRinging && onHandOffToWindow && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onHandOffToWindow(false)) {
+                    closedRef.current = true;
+                    cleanupMedia();
+                  }
+                }}
+                title={t('call.popOutWindow')}
+                aria-label={t('call.popOutWindow')}
+                className="p-2 rounded-full bg-[#0C0C0B]/70 hover:bg-[#232320] text-[#F5F4F0] border border-[#282825] transition-colors cursor-pointer"
+              >
+                <ExternalLink className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFloating(true)}
+              title={t('call.minimizeWindow')}
+              aria-label={t('call.minimizeWindow')}
+              className="p-2 rounded-full bg-[#0C0C0B]/70 hover:bg-[#232320] text-[#F5F4F0] border border-[#282825] transition-colors cursor-pointer"
+            >
+              <Minimize2 className="w-4 h-4" />
+            </button>
+          </div>
         )}
 
         {activeCallType === 'video' && !isIncomingRinging ? (

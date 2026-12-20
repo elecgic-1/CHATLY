@@ -1035,8 +1035,41 @@ function createMainWindow() {
     }
   });
 
-  // Allow OAuth popups (Google Sign-In); open all other external links in default browser
+  // Allow OAuth popups (Google Sign-In) and standalone /call windows; open external links in default browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isTrustedAppOrigin(url)) {
+      let isCallRoute = false;
+      let isVideoCall = false;
+      try {
+        const parsed = new URL(url);
+        isCallRoute = parsed.pathname.startsWith('/call');
+        isVideoCall = parsed.searchParams.get('callType') === 'video';
+      } catch {
+        // ignore URL parse error
+      }
+      if (isCallRoute) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            title: `${APP_TITLE} Call`,
+            autoHideMenuBar: true,
+            width: isVideoCall ? 820 : 440,
+            height: isVideoCall ? 600 : 560,
+            minWidth: isVideoCall ? 440 : 360,
+            minHeight: 460,
+            backgroundColor: '#111110',
+            icon: getWindowIcon(),
+            webPreferences: {
+              preload: path.join(__dirname, 'preload.cjs'),
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: true,
+              backgroundThrottling: false,
+            },
+          },
+        };
+      }
+    }
     if (isTrustedAppOrigin(url) || isOAuthPopupUrl(url)) {
       return {
         action: 'allow',

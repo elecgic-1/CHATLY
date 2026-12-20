@@ -40,6 +40,42 @@ function buildOutgoingCallRoute(target: OutgoingCallTarget): string {
   return `/call?${params.toString()}`;
 }
 
+function buildIncomingCallRoute(call: CallSession, autoAccept = false): string {
+  const params = new URLSearchParams({
+    mode: 'incoming',
+    callId: call.id,
+    callType: call.callType,
+  });
+  if (autoAccept) {
+    params.set('autoAccept', '1');
+  }
+  return `/call?${params.toString()}`;
+}
+
+function openSeparateCallPopup(routePath: string, callType: CallType): Window | null {
+  if (typeof window === 'undefined') return null;
+  const width = callType === 'video' ? 840 : 440;
+  const height = callType === 'video' ? 620 : 560;
+  const baseX = typeof window.screenX === 'number' ? window.screenX : 100;
+  const baseY = typeof window.screenY === 'number' ? window.screenY : 80;
+  const outerW = window.outerWidth || width;
+  const outerH = window.outerHeight || height;
+  const left = Math.max(20, Math.round(baseX + (outerW - width) / 2));
+  const top = Math.max(20, Math.round(baseY + (outerH - height) / 2));
+  const features = `popup=yes,width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=no`;
+
+  try {
+    const win = window.open(routePath, 'chatly_call_window', features);
+    if (!win || win.closed || typeof win.closed === 'undefined') {
+      return null;
+    }
+    win.focus?.();
+    return win;
+  } catch {
+    return null;
+  }
+}
+
 export function CallProvider({ children }: { children: React.ReactNode }) {
   const { profile, privateInfo, incomingCall } = useAuth();
   const { t } = useLanguage();
@@ -47,6 +83,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [latchedIncomingCall, setLatchedIncomingCall] = useState<CallSession | null>(null);
   const [dismissedCallId, setDismissedCallId] = useState<string | null>(null);
   const [desktopCallOpen, setDesktopCallOpen] = useState(false);
+  const [popupCallOpen, setPopupCallOpen] = useState(false);
+  const popupWindowRef = useRef<Window | null>(null);
   const notifiedCallIdsRef = useRef<Set<string>>(new Set());
 
   const isCallRoute =
@@ -61,19 +99,51 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       setLatchedIncomingCall(null);
       setDismissedCallId(null);
       setDesktopCallOpen(false);
+      setPopupCallOpen(false);
+      popupWindowRef.current = null;
       notifiedCallIdsRef.current.clear();
     }
   }, [profile?.uid]);
 
   useEffect(() => {
-    if (isCallRoute || !canOpenDesktopCallWindow) return;
+    if (isCallRoute) return;
+
     const offClosed = window.chatlyDesktop?.onCallWindowClosed?.(() => {
       setDesktopCallOpen(false);
     });
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel('chatly_call_sync');
+        channel.onmessage = (event) => {
+          if (event.data?.type === 'call-window-closed') {
+            setDesktopCallOpen(false);
+            setPopupCallOpen(false);
+            popupWindowRef.current = null;
+          }
+        };
+      }
+    } catch {
+      // ignore BroadcastChannel failures
+    }
+
     return () => {
       offClosed?.();
+      channel?.close();
     };
-  }, [isCallRoute, canOpenDesktopCallWindow]);
+  }, [isCallRoute]);
+
+  useEffect(() => {
+    if (!popupCallOpen) return;
+    const timer = window.setInterval(() => {
+      if (!popupWindowRef.current || popupWindowRef.current.closed) {
+        popupWindowRef.current = null;
+        setPopupCallOpen(false);
+      }
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [popupCallOpen]);
 
   useEffect(() => {
     if (
@@ -83,7 +153,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       incomingCall.id === dismissedCallId ||
       outgoingCallTarget ||
       latchedIncomingCall ||
-      desktopCallOpen
+      desktopCallOpen ||
+      popupCallOpen
     ) {
       return;
     }
@@ -106,16 +177,25 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       window.chatlyDesktop?.flashWindow?.();
     }
 
+    const incomingRoute = buildIncomingCallRoute(incomingCall, false);
+
     if (canOpenDesktopCallWindow && window.chatlyDesktop?.openCallWindow) {
       setDismissedCallId(incomingCall.id);
       setDesktopCallOpen(true);
-      const route = `/call?mode=incoming&callId=${encodeURIComponent(incomingCall.id)}`;
       window.chatlyDesktop
-        .openCallWindow(route, incomingCall.callType)
+        .openCallWindow(incomingRoute, incomingCall.callType)
         .catch(() => {
           setDesktopCallOpen(false);
           setLatchedIncomingCall(incomingCall);
         });
+      return;
+    }
+
+    const popupWin = openSeparateCallPopup(incomingRoute, incomingCall.callType);
+    if (popupWin) {
+      popupWindowRef.current = popupWin;
+      setPopupCallOpen(true);
+      setDismissedCallId(incomingCall.id);
       return;
     }
 
@@ -128,18 +208,18 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     outgoingCallTarget,
     latchedIncomingCall,
     desktopCallOpen,
+    popupCallOpen,
     canOpenDesktopCallWindow,
     t,
   ]);
 
   const startCall = useCallback(
-    async (target: OutgoingCallTarget) => {
+    (target: OutgoingCallTarget) => {
       if (!profile || isCallRoute) return;
 
       if (canOpenDesktopCallWindow && window.chatlyDesktop?.openCallWindow) {
-        const alreadyOpen = await window.chatlyDesktop.isCallWindowOpen?.().catch(() => false);
-        if (alreadyOpen || desktopCallOpen) {
-          await window.chatlyDesktop.focusCallWindow?.().catch(() => {});
+        if (desktopCallOpen) {
+          window.chatlyDesktop.focusCallWindow?.().catch(() => {});
           return;
         }
         setDesktopCallOpen(true);
@@ -149,6 +229,18 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
             setDesktopCallOpen(false);
             setOutgoingCallTarget(target);
           });
+        return;
+      }
+
+      if (popupWindowRef.current && !popupWindowRef.current.closed) {
+        popupWindowRef.current.focus?.();
+        return;
+      }
+
+      const popupWin = openSeparateCallPopup(buildOutgoingCallRoute(target), target.callType);
+      if (popupWin) {
+        popupWindowRef.current = popupWin;
+        setPopupCallOpen(true);
         return;
       }
 
@@ -169,7 +261,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const showEmbeddedModal = Boolean(
     profile && !isCallRoute && (outgoingCallTarget || activeIncomingCall)
   );
-  const hasActiveCall = Boolean(showEmbeddedModal || desktopCallOpen);
+  const hasActiveCall = Boolean(showEmbeddedModal || desktopCallOpen || popupCallOpen);
 
   return (
     <CallContext.Provider value={{ startCall, hasActiveCall }}>
@@ -188,6 +280,22 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           incomingCall={activeIncomingCall}
           outgoingTarget={outgoingCallTarget}
           soundEnabled={soundEnabled}
+          onHandOffToWindow={
+            activeIncomingCall
+              ? (autoAccept) => {
+                  const win = openSeparateCallPopup(
+                    buildIncomingCallRoute(activeIncomingCall, autoAccept),
+                    activeIncomingCall.callType
+                  );
+                  if (!win) return false;
+                  popupWindowRef.current = win;
+                  setPopupCallOpen(true);
+                  setDismissedCallId(activeIncomingCall.id);
+                  setLatchedIncomingCall(null);
+                  return true;
+                }
+              : undefined
+          }
           onCallLog={(convId, summary) => {
             sendCallLogMessage({
               conversationId: convId,

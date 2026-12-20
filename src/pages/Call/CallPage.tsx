@@ -7,7 +7,20 @@ import { subscribeCallSession } from '../../services/calls/webrtcService';
 import { sendCallLogMessage } from '../../services/messages/messageService';
 import type { CallSession, CallType } from '../../types/chatly';
 
+function notifyCallWindowClosed() {
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel('chatly_call_sync');
+      ch.postMessage({ type: 'call-window-closed' });
+      ch.close();
+    }
+  } catch {
+    // ignore BroadcastChannel errors
+  }
+}
+
 function closeStandaloneCallWindow(navigate: ReturnType<typeof useNavigate>) {
+  notifyCallWindowClosed();
   if (window.chatlyDesktop?.closeCallWindow) {
     window.chatlyDesktop.closeCallWindow().catch(() => {
       window.close();
@@ -29,6 +42,7 @@ export default function CallPage() {
 
   const mode = searchParams.get('mode') === 'incoming' ? 'incoming' : 'outgoing';
   const callIdParam = searchParams.get('callId') || '';
+  const autoAccept = searchParams.get('autoAccept') === '1';
 
   const outgoingTarget = useMemo(() => {
     if (mode !== 'outgoing') return null;
@@ -96,6 +110,28 @@ export default function CallPage() {
   }, [outgoingTarget?.calleeName, incomingCall?.callerName, t]);
 
   useEffect(() => {
+    if (window.opener && !window.chatlyDesktop?.openCallWindow) {
+      const targetCallType =
+        outgoingTarget?.callType ||
+        incomingCall?.callType ||
+        (searchParams.get('callType') === 'video' ? 'video' : 'voice');
+      const w = targetCallType === 'video' ? 840 : 440;
+      const h = targetCallType === 'video' ? 620 : 560;
+      try {
+        window.resizeTo(w, h);
+      } catch {
+        // ignore browser resize restrictions
+      }
+    }
+  }, [outgoingTarget?.callType, incomingCall?.callType, searchParams]);
+
+  useEffect(() => {
+    const handlePageHide = () => notifyCallWindowClosed();
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, []);
+
+  useEffect(() => {
     if (mode === 'outgoing' && !outgoingTarget) {
       closeStandaloneCallWindow(navigate);
     }
@@ -121,6 +157,7 @@ export default function CallPage() {
   return (
     <CallModal
       variant="window"
+      autoAccept={autoAccept}
       currentUid={profile.uid}
       currentDisplayName={profile.displayName}
       currentAvatar={profile.avatar}

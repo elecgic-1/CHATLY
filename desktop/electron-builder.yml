@@ -9,6 +9,7 @@ files:
   - main.cjs
   - preload.cjs
   - config.json
+  - build-info.json
   - offline.html
 extraResources:
   - from: icons/icon.ico

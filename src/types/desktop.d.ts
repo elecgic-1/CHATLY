@@ -12,6 +12,8 @@ export interface ChatlyDesktopBridge {
   platform?: string;
   getAppUrl?: () => Promise<string>;
   getAppVersion?: () => Promise<string>;
+  getBuildCode?: () => Promise<string>;
+  getBuildInfo?: () => Promise<{ version: string; buildCode: string }>;
   openExternal?: (url: string) => Promise<boolean>;
   retryConnection?: () => Promise<void>;
   reload?: () => Promise<void>;

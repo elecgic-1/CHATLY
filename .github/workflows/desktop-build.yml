@@ -4,7 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       app_url:
-        description: 'URL web Chatly trên Render (ví dụ: https://chatly.onrender.com)'
+        description: 'URL web Chatly (vd: https://chatly.devs.li)'
+        required: false
+        default: ''
+      build_code:
+        description: 'Mã định dạng riêng cho bản build (để trống sẽ dùng build-info.json hoặc tự tạo)'
         required: false
         default: ''
   push:
@@ -36,6 +40,12 @@ jobs:
         env:
           INPUT_URL: ${{ github.event.inputs.app_url }}
 
+      - name: Sync version format code (build-info.json)
+        shell: bash
+        run: node scripts/generate-version-txt.cjs --sync
+        env:
+          CHATLY_BUILD_CODE: ${{ github.event.inputs.build_code }}
+
       - name: Install dependencies
         run: npm install
 
@@ -45,14 +55,20 @@ jobs:
           ls -lh icons/icon.ico icons/icon.png icons/tray.png
           test -s icons/icon.ico
 
-      - name: Build Windows installer (.exe)
-        run: npm run build:win
+      - name: Build Windows installer (.exe) and version code .txt
+        shell: bash
+        run: |
+          npx electron-builder --win
+          node scripts/generate-version-txt.cjs
+        env:
+          CHATLY_BUILD_CODE: ${{ github.event.inputs.build_code }}
 
       - name: Verify packaged icons in win-unpacked
         shell: bash
         run: |
           ls -lh release/win-unpacked/resources/icons/
           test -s release/win-unpacked/resources/icons/icon.ico
+          ls -lh release/*.txt
 
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4
@@ -61,4 +77,5 @@ jobs:
           path: |
             desktop/release/*.exe
             desktop/release/*.blockmap
+            desktop/release/*.txt
           if-no-files-found: error

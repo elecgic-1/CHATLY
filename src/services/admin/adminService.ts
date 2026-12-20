@@ -320,6 +320,24 @@ export async function fetchPublicDesktopDownloadUrl(): Promise<string> {
   }
 }
 
+export function sanitizeNoticeParam(raw: string | undefined, _fallbackVersion?: string): string {
+  return (raw ?? '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-zA-Z0-9._-]/g, '')
+    .slice(0, 64);
+}
+
+export function generateFormatCodeForVersion(version: string): string {
+  const digits = version.trim().replace(/[^0-9]/g, '').slice(0, 8) || '100';
+  const rand = crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
+  return `CHLY-${digits}-${rand}`.slice(0, 64);
+}
+
+export function createNextNoticeParam(version: string, _currentParam?: string): string {
+  return generateFormatCodeForVersion(version);
+}
+
 export async function saveAdminConfig(
   actorUid: string,
   config: SaveAdminConfigInput
@@ -331,7 +349,7 @@ export async function saveAdminConfig(
   const cleanLatestVersion = (config.latestDesktopVersion ?? '').trim().replace(/^v/i, '').slice(0, 32);
   const cleanUpdateTitle = (config.updateTitle ?? '').trim().slice(0, 120);
   const cleanUpdateNotes = (config.updateNotes ?? '').trim().slice(0, 1000);
-  const cleanNoticeId = (config.updateNoticeId ?? '').trim().slice(0, 64);
+  const cleanNoticeId = sanitizeNoticeParam(config.updateNoticeId);
   try {
     await setDoc(doc(db, 'adminConfig', 'app'), {
       maintenanceMode: Boolean(config.maintenanceMode),
@@ -365,13 +383,16 @@ export async function publishDesktopUpdateNotice(
   if (!cleanVersion) {
     throw new Error('VERSION_REQUIRED');
   }
+  const noticeId = sanitizeNoticeParam(config.updateNoticeId);
+  if (!noticeId) {
+    throw new Error('FORMAT_CODE_REQUIRED');
+  }
   const cleanUrl = config.desktopDownloadUrl.trim();
   if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
     throw new Error('Download URL must start with http:// or https://');
   }
   const cleanUpdateTitle = (config.updateTitle ?? '').trim().slice(0, 120);
   const cleanUpdateNotes = (config.updateNotes ?? '').trim().slice(0, 1000);
-  const noticeId = `ntc_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
   try {
     await setDoc(doc(db, 'adminConfig', 'app'), {
@@ -391,7 +412,7 @@ export async function publishDesktopUpdateNotice(
       action: 'publish_update_notice',
       targetId: 'app',
       targetLabel: `v${cleanVersion}`,
-      details: `noticeId=${noticeId}${cleanUpdateTitle ? ` · ${cleanUpdateTitle}` : ''}`,
+      details: `code=${noticeId}${cleanUpdateTitle ? ` · ${cleanUpdateTitle}` : ''}`,
     });
     return { version: cleanVersion, noticeId };
   } catch (err) {

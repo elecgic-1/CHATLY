@@ -10,6 +10,9 @@ import type { AdminAppConfig } from '../../types/chatly';
 
 const SKIPPED_VERSION_STORAGE_KEY = 'chatly_update_skipped_version';
 const SEEN_NOTICE_STORAGE_KEY = 'chatly_update_seen_notice_id';
+const SEEN_NOTICES_MAP_STORAGE_KEY = 'chatly_update_seen_notices';
+const MAX_SEEN_NOTICE_ENTRIES = 100;
+const LEGACY_NO_CODE_MAX_VERSION = '1.0.5';
 
 function normalizeVersion(raw?: string): string {
   return (raw ?? '').trim().replace(/^v/i, '');
@@ -44,12 +47,51 @@ function saveSkippedVersion(version: string): void {
   writeStorage(SKIPPED_VERSION_STORAGE_KEY, normalizeVersion(version));
 }
 
-function readSeenNoticeId(): string {
-  return readStorage(SEEN_NOTICE_STORAGE_KEY);
+function readSeenNoticesMap(): Record<string, true> {
+  const map: Record<string, true> = {};
+  const legacySingle = readStorage(SEEN_NOTICE_STORAGE_KEY);
+  if (legacySingle) {
+    map[legacySingle] = true;
+  }
+  try {
+    const raw = localStorage.getItem(SEEN_NOTICES_MAP_STORAGE_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      Object.entries(parsed as Record<string, unknown>).forEach(([k, v]) => {
+        if (k && v) {
+          map[k] = true;
+        }
+      });
+    }
+  } catch {
+    // ignore malformed storage JSON
+  }
+  return map;
 }
 
-function saveSeenNoticeId(noticeKey: string): void {
+function saveSeenNoticeKey(noticeKey: string, current: Record<string, true>): Record<string, true> {
+  const next: Record<string, true> = { ...current, [noticeKey]: true };
+  const keys = Object.keys(next);
+  if (keys.length > MAX_SEEN_NOTICE_ENTRIES) {
+    const trimmed: Record<string, true> = {};
+    keys.slice(keys.length - MAX_SEEN_NOTICE_ENTRIES).forEach((k) => {
+      trimmed[k] = true;
+    });
+    try {
+      localStorage.setItem(SEEN_NOTICES_MAP_STORAGE_KEY, JSON.stringify(trimmed));
+    } catch {
+      // ignore storage failures
+    }
+    return trimmed;
+  }
+  try {
+    localStorage.setItem(SEEN_NOTICES_MAP_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage failures
+  }
   writeStorage(SEEN_NOTICE_STORAGE_KEY, noticeKey);
+  return next;
 }
 
 interface UpdatePromptModalProps {
@@ -232,10 +274,11 @@ export function UpdateNotifier() {
     !window.location.pathname.startsWith('/call');
   const [config, setConfig] = useState<AdminAppConfig | null>(null);
   const [currentVersion, setCurrentVersion] = useState<string | null>(null);
+  const [currentBuildCode, setCurrentBuildCode] = useState<string>('');
   const [versionChecked, setVersionChecked] = useState(false);
   const [dismissedNoticeKey, setDismissedNoticeKey] = useState<string>('');
-  const [seenNoticeKey, setSeenNoticeKey] = useState<string>(() => readSeenNoticeId());
-  const [skippedVersion, setSkippedVersion] = useState<string>(() => readSkippedVersion());
+  const [seenNotices, setSeenNotices] = useState<Record<string, true>>(() => readSeenNoticesMap());
+  const [, setSkippedVersion] = useState<string>(() => readSkippedVersion());
 
   useEffect(() => {
     if (!isDesktopApp) {
@@ -244,19 +287,38 @@ export function UpdateNotifier() {
     }
 
     let active = true;
-    if (window.chatlyDesktop?.getAppVersion) {
-      window.chatlyDesktop
-        .getAppVersion()
-        .then((ver) => {
-          if (active) setCurrentVersion(normalizeVersion(ver));
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (active) setVersionChecked(true);
-        });
-    } else {
-      setVersionChecked(true);
-    }
+    const bridge = window.chatlyDesktop;
+    const versionTask = bridge?.getBuildInfo
+      ? bridge
+          .getBuildInfo()
+          .then((info) => {
+            if (!active || !info) return;
+            if (info.version) setCurrentVersion(normalizeVersion(info.version));
+            if (info.buildCode) setCurrentBuildCode(info.buildCode.trim());
+          })
+          .catch(() => {})
+      : Promise.all([
+          bridge?.getAppVersion
+            ? bridge
+                .getAppVersion()
+                .then((ver) => {
+                  if (active) setCurrentVersion(normalizeVersion(ver));
+                })
+                .catch(() => {})
+            : Promise.resolve(),
+          bridge?.getBuildCode
+            ? bridge
+                .getBuildCode()
+                .then((code) => {
+                  if (active && code) setCurrentBuildCode(code.trim());
+                })
+                .catch(() => {})
+            : Promise.resolve(),
+        ]);
+
+    Promise.resolve(versionTask).finally(() => {
+      if (active) setVersionChecked(true);
+    });
 
     const unsubscribe = subscribePublicAppConfig((nextCfg) => {
       if (active) setConfig(nextCfg);
@@ -271,24 +333,40 @@ export function UpdateNotifier() {
   if (!isDesktopApp || !versionChecked || !config) return null;
 
   const latestVersion = normalizeVersion(config.latestDesktopVersion);
-  if (!latestVersion) return null;
+  const targetFormatCode = (config.updateNoticeId ?? '').trim();
+  // A valid Notice must specify both target version and build format code.
+  if (!latestVersion || !targetFormatCode) return null;
 
-  // Inside Desktop builds that expose getAppVersion(), compare strictly against installed version.
-  if (currentVersion && compareSemverVersions(latestVersion, currentVersion) <= 0) {
+  const normalizedCurrentCode = currentBuildCode.trim().toLowerCase();
+  const normalizedTargetCode = targetFormatCode.toLowerCase();
+
+  // Exact match: this Desktop build already has the noticed format code.
+  if (normalizedCurrentCode && normalizedCurrentCode === normalizedTargetCode) {
     return null;
   }
 
-  // Unique key per one-time published Notice (falls back to version string for legacy records).
-  const noticeId = (config.updateNoticeId ?? '').trim();
-  const noticeKey = noticeId || `ver:${latestVersion}`;
-
-  // Notice already shown and acknowledged once on this Desktop install.
-  if (seenNoticeKey === noticeKey) {
+  // Never prompt a newer Desktop version to update back to an older noticed version.
+  if (currentVersion && compareSemverVersions(latestVersion, currentVersion) < 0) {
     return null;
   }
 
-  // User chose "Skip this version" previously (only applies when no newer Notice ID was sent).
-  if (!noticeId && skippedVersion && skippedVersion === latestVersion) {
+  // Show popup ONLY when:
+  // 1) Legacy Desktop build (<= 1.0.5 or no version API) has no format code yet, OR
+  // 2) Desktop build carries an older / different format code than the noticed code.
+  const isLegacyNoCode =
+    !normalizedCurrentCode &&
+    (!currentVersion || compareSemverVersions(currentVersion, LEGACY_NO_CODE_MAX_VERSION) <= 0);
+  const isOldFormatCode =
+    Boolean(normalizedCurrentCode) && normalizedCurrentCode !== normalizedTargetCode;
+
+  if (!isLegacyNoCode && !isOldFormatCode) {
+    return null;
+  }
+
+  const noticeKey = targetFormatCode;
+
+  // This specific format code notice was already acknowledged once on this Desktop install.
+  if (seenNotices[noticeKey]) {
     return null;
   }
 
@@ -298,8 +376,7 @@ export function UpdateNotifier() {
   }
 
   const acknowledgeOnce = () => {
-    saveSeenNoticeId(noticeKey);
-    setSeenNoticeKey(noticeKey);
+    setSeenNotices((prev) => saveSeenNoticeKey(noticeKey, prev));
     setDismissedNoticeKey(noticeKey);
   };
   const remindLater = () => setDismissedNoticeKey(noticeKey);

@@ -1,7 +1,7 @@
 {
   "name": "chatly-desktop",
   "productName": "Chatly",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Chatly Desktop — Real-time messaging, voice notes, polls, and HD calls",
   "author": {
     "name": "Elecgic Company"
@@ -11,10 +11,11 @@
   "scripts": {
     "start": "electron .",
     "dev": "node -e \"process.env.CHATLY_APP_URL='http://localhost:3000'; const { spawn } = require('child_process'); const electron = require('electron'); spawn(electron, ['.'], { stdio: 'inherit' }).on('exit', (c) => process.exit(c ?? 0));\"",
-    "build": "electron-builder",
-    "build:win": "electron-builder --win",
-    "build:mac": "electron-builder --mac",
-    "build:linux": "electron-builder --linux"
+    "sync:build-info": "node scripts/generate-version-txt.cjs --sync",
+    "build": "node scripts/generate-version-txt.cjs --sync && electron-builder && node scripts/generate-version-txt.cjs",
+    "build:win": "node scripts/generate-version-txt.cjs --sync && electron-builder --win && node scripts/generate-version-txt.cjs",
+    "build:mac": "node scripts/generate-version-txt.cjs --sync && electron-builder --mac && node scripts/generate-version-txt.cjs",
+    "build:linux": "node scripts/generate-version-txt.cjs --sync && electron-builder --linux && node scripts/generate-version-txt.cjs"
   },
   "devDependencies": {
     "electron": "^45.8.2",

@@ -26,6 +26,7 @@ const APP_ICON_PATH = path.join(__dirname, 'icons', 'icon.png');
 const APP_ICON_ICO_PATH = path.join(__dirname, 'icons', 'icon.ico');
 const TRAY_ICON_PATH = path.join(__dirname, 'icons', 'tray.png');
 const DEFAULT_CONFIG_PATH = path.join(__dirname, 'config.json');
+const BUILD_INFO_PATH = path.join(__dirname, 'build-info.json');
 
 const TRAY_STRINGS = {
   en: {
@@ -128,6 +129,22 @@ function normalizeAppUrl(raw) {
   } catch {
     return '';
   }
+}
+
+function getBuildInfo() {
+  const raw = readJsonFile(BUILD_INFO_PATH, {});
+  const buildCode =
+    typeof raw.buildCode === 'string'
+      ? raw.buildCode
+          .trim()
+          .replace(/\s+/g, '-')
+          .replace(/[^a-zA-Z0-9._-]/g, '')
+          .slice(0, 64)
+      : '';
+  return {
+    version: app.getVersion(),
+    buildCode,
+  };
 }
 
 function getConfiguredAppUrl() {
@@ -760,6 +777,8 @@ function registerCustomProtocol() {
 function setupIpc() {
   ipcMain.handle('chatly:get-app-url', () => getConfiguredAppUrl());
   ipcMain.handle('chatly:get-app-version', () => app.getVersion());
+  ipcMain.handle('chatly:get-build-code', () => getBuildInfo().buildCode);
+  ipcMain.handle('chatly:get-build-info', () => getBuildInfo());
   ipcMain.handle('chatly:open-external', (_event, targetUrl) => {
     if (typeof targetUrl !== 'string') return false;
     try {

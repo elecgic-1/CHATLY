@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
   platform: process.platform,
   getAppUrl: () => ipcRenderer.invoke('chatly:get-app-url'),
   getAppVersion: () => ipcRenderer.invoke('chatly:get-app-version'),
+  getBuildCode: () => ipcRenderer.invoke('chatly:get-build-code'),
+  getBuildInfo: () => ipcRenderer.invoke('chatly:get-build-info'),
   openExternal: (url) => ipcRenderer.invoke('chatly:open-external', url),
   retryConnection: () => ipcRenderer.invoke('chatly:retry-connection'),
   reload: () => ipcRenderer.invoke('chatly:reload'),

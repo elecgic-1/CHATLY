@@ -48,6 +48,7 @@ import {
   cleanupExpiredBansAdmin,
   clearDesktopUpdateNotice,
   clearUserNoteAndBioAdmin,
+  createNextNoticeParam,
   deleteConversationAdmin,
   deleteUploadedFileAdmin,
   fetchAdminConfig,
@@ -62,6 +63,7 @@ import {
   isBanActive,
   kickUserAdmin,
   publishDesktopUpdateNotice,
+  sanitizeNoticeParam,
   saveAdminConfig,
   sendBroadcastNotificationAdmin,
   unbanUserAdmin,
@@ -156,6 +158,38 @@ export function AdminPage() {
   const [savingConfig, setSavingConfig] = useState(false);
   const [publishingNotice, setPublishingNotice] = useState(false);
   const [showUpdatePreview, setShowUpdatePreview] = useState(false);
+  const [detectedDesktopVersion, setDetectedDesktopVersion] = useState<string>('');
+  const [detectedBuildCode, setDetectedBuildCode] = useState<string>('');
+  const [activePublishedNotice, setActivePublishedNotice] = useState<{
+    version: string;
+    noticeId: string;
+  }>({ version: '', noticeId: '' });
+
+  useEffect(() => {
+    const bridge = window.chatlyDesktop;
+    if (!bridge) return;
+    let active = true;
+    if (bridge.getBuildInfo) {
+      bridge
+        .getBuildInfo()
+        .then((info) => {
+          if (!active || !info) return;
+          if (info.version) setDetectedDesktopVersion(info.version.trim().replace(/^v/i, ''));
+          if (info.buildCode) setDetectedBuildCode(info.buildCode.trim());
+        })
+        .catch(() => {});
+    } else if (bridge.getAppVersion) {
+      bridge
+        .getAppVersion()
+        .then((ver) => {
+          if (active && ver) setDetectedDesktopVersion(ver.trim().replace(/^v/i, ''));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Action modals
   const [kickTarget, setKickTarget] = useState<UserPublicProfile | null>(null);
@@ -217,6 +251,10 @@ export function AdminPage() {
       setLogs(l);
       setCallsCount(calls);
       setConfig(cfg);
+      setActivePublishedNotice({
+        version: (cfg.latestDesktopVersion ?? '').trim().replace(/^v/i, ''),
+        noticeId: (cfg.updateNoticeId ?? '').trim(),
+      });
     } catch (err) {
       console.error('Admin data load failed:', err);
       showToast(t('admin.loadErrorTitle'), 'error', t('admin.loadErrorDesc'));
@@ -328,6 +366,11 @@ export function AdminPage() {
     const pool = broadcastAudience === 'online' ? users.filter((u) => u.isOnline) : users;
     return pool.filter((u) => !bannedMap[u.uid]).map((u) => u.uid);
   }, [users, broadcastAudience, bannedMap]);
+
+  const recentPublishedNotices = useMemo(
+    () => logs.filter((entry) => entry.action === 'publish_update_notice').slice(0, 4),
+    [logs]
+  );
 
   const actorUid = firebaseUser?.uid || '';
 
@@ -530,6 +573,12 @@ export function AdminPage() {
       showToast(t('admin.noticeVersionRequired'), 'error');
       return;
     }
+    const cleanVer = config.latestDesktopVersion.trim().replace(/^v/i, '');
+    const targetParam = sanitizeNoticeParam(config.updateNoticeId);
+    if (!targetParam) {
+      showToast(t('admin.noticeFormatCodeRequired'), 'error');
+      return;
+    }
     setPublishingNotice(true);
     try {
       const { version, noticeId } = await publishDesktopUpdateNotice(actorUid, {
@@ -537,15 +586,17 @@ export function AdminPage() {
         maintenanceMessage: config.maintenanceMessage,
         minDesktopVersion: config.minDesktopVersion,
         desktopDownloadUrl: config.desktopDownloadUrl,
-        latestDesktopVersion: config.latestDesktopVersion ?? '',
+        latestDesktopVersion: cleanVer,
         updateTitle: config.updateTitle ?? '',
         updateNotes: config.updateNotes ?? '',
+        updateNoticeId: targetParam,
       });
       setConfig((prev) => ({
         ...prev,
         latestDesktopVersion: version,
         updateNoticeId: noticeId,
       }));
+      setActivePublishedNotice({ version, noticeId });
       showToast(t('admin.noticeSentToast', { version: `v${version}` }), 'success');
       await loadAll(true);
     } catch (err) {
@@ -572,6 +623,7 @@ export function AdminPage() {
         updateNotes: '',
         updateNoticeId: '',
       }));
+      setActivePublishedNotice({ version: '', noticeId: '' });
       showToast(t('admin.noticeClearedToast'), 'info');
       await loadAll(true);
     } catch (err) {
@@ -1259,40 +1311,95 @@ export function AdminPage() {
                             </p>
                           </div>
                         </div>
-                        {config.latestDesktopVersion?.trim() && (
-                          <span className="shrink-0 px-2 py-0.5 rounded-md bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA] font-mono text-[10.5px] font-semibold">
-                            v{config.latestDesktopVersion.trim().replace(/^v/i, '')}
-                          </span>
-                        )}
-                      </div>
-
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <label className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
-                            {t('admin.latestDesktopVersion')}
-                          </label>
-                          {config.latestDesktopVersion?.trim() && (
-                            <button
-                              type="button"
-                              disabled={publishingNotice}
-                              onClick={handleClearNotice}
-                              className="text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:underline cursor-pointer disabled:opacity-50"
-                            >
-                              {t('admin.clearUpdate')}
-                            </button>
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          {activePublishedNotice.version && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA] font-mono text-[10.5px] font-semibold">
+                              v{activePublishedNotice.version}
+                            </span>
+                          )}
+                          {detectedDesktopVersion && (
+                            <span className="font-mono text-[10px] text-[#85847E] text-right">
+                              {t('admin.currentDesktopApp', { version: detectedDesktopVersion })}
+                              {detectedBuildCode ? ` · ${detectedBuildCode}` : ''}
+                            </span>
                           )}
                         </div>
-                        <input
-                          type="text"
-                          maxLength={32}
-                          value={config.latestDesktopVersion ?? ''}
-                          onChange={(e) =>
-                            setConfig((prev) => ({ ...prev, latestDesktopVersion: e.target.value }))
-                          }
-                          placeholder={t('admin.latestVersionPlaceholder')}
-                          className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm font-mono focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
-                        />
                       </div>
+
+                      {activePublishedNotice.noticeId && (
+                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] border border-[#E4E4E0] dark:border-[#242421] text-[11px]">
+                          <span className="font-mono text-[#454540] dark:text-[#C8C7C0] truncate">
+                            {t('admin.activeParamLabel', { param: activePublishedNotice.noticeId })}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={publishingNotice}
+                            onClick={handleClearNotice}
+                            className="text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:underline cursor-pointer disabled:opacity-50 shrink-0"
+                          >
+                            {t('admin.clearUpdate')}
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-1">
+                            {t('admin.latestDesktopVersion')}
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={32}
+                            value={config.latestDesktopVersion ?? ''}
+                            onChange={(e) => {
+                              const nextVersion = e.target.value;
+                              setConfig((prev) => ({
+                                ...prev,
+                                latestDesktopVersion: nextVersion,
+                              }));
+                            }}
+                            placeholder={t('admin.latestVersionPlaceholder')}
+                            className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm font-mono focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <label className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] truncate">
+                              {t('admin.noticeParamLabel')}
+                            </label>
+                            <button
+                              type="button"
+                              disabled={!config.latestDesktopVersion?.trim()}
+                              onClick={() => {
+                                const ver = config.latestDesktopVersion?.trim() || '';
+                                if (!ver) return;
+                                const nextParam = createNextNoticeParam(ver, config.updateNoticeId);
+                                setConfig((prev) => ({ ...prev, updateNoticeId: nextParam }));
+                              }}
+                              className="text-[11px] font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer disabled:opacity-40 shrink-0"
+                            >
+                              {t('admin.newParamBtn')}
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            maxLength={64}
+                            value={config.updateNoticeId ?? ''}
+                            onChange={(e) => {
+                              setConfig((prev) => ({
+                                ...prev,
+                                updateNoticeId: e.target.value,
+                              }));
+                            }}
+                            placeholder={t('admin.noticeParamPlaceholder')}
+                            className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm font-mono focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-[#85847E] -mt-2">
+                        {t('admin.noticeParamHint')}
+                      </p>
 
                       <div>
                         <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-1">
@@ -1344,7 +1451,11 @@ export function AdminPage() {
                         </button>
                         <button
                           type="button"
-                          disabled={publishingNotice || !config.latestDesktopVersion?.trim()}
+                          disabled={
+                            publishingNotice ||
+                            !config.latestDesktopVersion?.trim() ||
+                            !sanitizeNoticeParam(config.updateNoticeId)
+                          }
                           onClick={handlePublishNotice}
                           className="inline-flex items-center justify-center gap-2 flex-1 py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
                         >
@@ -1356,6 +1467,36 @@ export function AdminPage() {
                           {t('admin.sendNoticeBtn')}
                         </button>
                       </div>
+
+                      {recentPublishedNotices.length > 0 && (
+                        <div className="pt-3 border-t border-[#EFEFEC] dark:border-[#242421] space-y-1.5">
+                          <p className="text-[11px] font-medium text-[#85847E]">
+                            {t('admin.recentNoticesTitle')}
+                          </p>
+                          <div className="space-y-1">
+                            {recentPublishedNotices.map((entry) => (
+                              <div
+                                key={entry.id}
+                                className="flex items-center justify-between gap-2 text-[11px] py-1"
+                              >
+                                <div className="min-w-0 truncate">
+                                  <span className="font-mono font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                                    {entry.targetLabel || '—'}
+                                  </span>
+                                  {entry.details && (
+                                    <span className="text-[#6E6E68] dark:text-[#9A9A92] ml-1.5 font-mono">
+                                      {entry.details}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="font-mono text-[10px] text-[#85847E] shrink-0">
+                                  {formatShortDate(entry.createdAt, isVi)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </section>
                   </div>
 

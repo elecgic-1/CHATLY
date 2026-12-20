@@ -18,7 +18,7 @@ function normalizeVersion(raw?: string): string {
   return (raw ?? '').trim().replace(/^v/i, '');
 }
 
-function getValidHttpUrl(raw?: string): string {
+export function getValidHttpUrl(raw?: string): string {
   const clean = (raw ?? '').trim();
   return /^https?:\/\//i.test(clean) ? clean : '';
 }
@@ -444,7 +444,7 @@ export function UpdateNotifier() {
       title={config.updateTitle}
       notes={config.updateNotes}
       downloadUrl={config.desktopDownloadUrl}
-      onClose={acknowledgeOnce}
+      onClose={remindLater}
       onRemindLater={remindLater}
       onSkipVersion={skipForever}
       onUpdateNow={acknowledgeOnce}

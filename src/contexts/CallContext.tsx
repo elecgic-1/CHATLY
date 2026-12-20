@@ -82,7 +82,7 @@ function openSeparateCallPopup(routePath: string, callType: CallType): Window | 
 }
 
 export function CallProvider({ children }: { children: React.ReactNode }) {
-  const { profile, privateInfo, incomingCall, friendIds, blockedUsers } = useAuth();
+  const { profile, privateInfo, incomingCall, friendIds, blockedUsers, appConfig, isAdmin } = useAuth();
   const { t } = useLanguage();
   const { showToast } = useToast();
   const [outgoingCallTarget, setOutgoingCallTarget] = useState<OutgoingCallTarget | null>(null);
@@ -100,7 +100,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const soundEnabled = privateInfo?.settings?.soundEnabled !== false;
 
   useEffect(() => {
-    if (!profile) {
+    if (!profile || (appConfig?.maintenanceMode && !isAdmin)) {
       setOutgoingCallTarget(null);
       setLatchedIncomingCall(null);
       setDismissedCallId(null);
@@ -109,7 +109,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       popupWindowRef.current = null;
       notifiedCallIdsRef.current.clear();
     }
-  }, [profile?.uid]);
+  }, [profile?.uid, appConfig?.maintenanceMode, isAdmin]);
 
   useEffect(() => {
     if (isCallRoute) return;
@@ -155,6 +155,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     if (
       isCallRoute ||
       !profile ||
+      (appConfig?.maintenanceMode && !isAdmin) ||
       !incomingCall ||
       incomingCall.id === dismissedCallId ||
       outgoingCallTarget ||
@@ -256,7 +257,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   const startCall = useCallback(
     (target: OutgoingCallTarget) => {
-      if (!profile || isCallRoute) return;
+      if (!profile || isCallRoute || (appConfig?.maintenanceMode && !isAdmin)) return;
 
       const isFriend = friendIds.has(target.calleeId);
       const isBlockedByMe = blockedUsers.some((b) => b.targetUid === target.calleeId);

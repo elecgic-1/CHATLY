@@ -26,6 +26,7 @@ import { createPortal } from 'react-dom';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import {
   evaluateDesktopUpdateStatus,
+  getValidHttpUrl,
   readDesktopBuildInfo,
   UpdatePromptModal,
 } from '../../components/common/UpdateNotifier';
@@ -762,14 +763,38 @@ export default function SettingsPage() {
                 <p className="text-xs font-medium text-[#2563EB] dark:text-[#60A5FA]">
                   {t('settings.updateAvailable', { version: `v${updateEval.latestVersion}` })}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setUpdateModalOpen(true)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  {t('settings.viewUpdate')}
-                </button>
+                {(() => {
+                  const directDownloadUrl = getValidHttpUrl(releaseConfig?.desktopDownloadUrl);
+                  if (directDownloadUrl) {
+                    return (
+                      <a
+                        href={directDownloadUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => {
+                          if (window.chatlyDesktop?.openExternal) {
+                            e.preventDefault();
+                            window.chatlyDesktop.openExternal(directDownloadUrl).catch(() => {});
+                          }
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {t('settings.viewUpdate')}
+                      </a>
+                    );
+                  }
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setUpdateModalOpen(true)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {t('settings.viewUpdate')}
+                    </button>
+                  );
+                })()}
               </div>
             ) : updateEval.status === 'up-to-date' ? (
               <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400">

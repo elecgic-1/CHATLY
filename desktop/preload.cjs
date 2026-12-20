@@ -36,4 +36,19 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
     ipcRenderer.on('chatly:google-auth-error', handler);
     return () => ipcRenderer.removeListener('chatly:google-auth-error', handler);
   },
+  openCallWindow: (routePath, callType) =>
+    ipcRenderer.invoke('chatly:open-call-window', routePath, callType),
+  closeCallWindow: () => ipcRenderer.invoke('chatly:close-call-window'),
+  focusCallWindow: () => ipcRenderer.invoke('chatly:focus-call-window'),
+  isCallWindowOpen: () => ipcRenderer.invoke('chatly:is-call-window-open'),
+  onCallWindowClosed: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('chatly:call-window-closed', handler);
+    return () => ipcRenderer.removeListener('chatly:call-window-closed', handler);
+  },
+  onCallHangupRequested: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('chatly:call-hangup-requested', handler);
+    return () => ipcRenderer.removeListener('chatly:call-hangup-requested', handler);
+  },
 });

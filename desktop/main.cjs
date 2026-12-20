@@ -78,6 +78,9 @@ const OAUTH_HOST_SUFFIXES = [
 ];
 
 let mainWindow = null;
+let callWindow = null;
+let allowCallWindowClose = false;
+let callCloseFallbackTimer = null;
 let tray = null;
 let isQuitting = false;
 let unreadCount = 0;
@@ -776,6 +779,153 @@ function setupIpc() {
     cleanupAuthSession();
     return true;
   });
+  ipcMain.handle('chatly:open-call-window', (event, routePath, callType) =>
+    openCallWindow(event, routePath, callType)
+  );
+  ipcMain.handle('chatly:close-call-window', () => {
+    closeCallWindowImmediately();
+    return true;
+  });
+  ipcMain.handle('chatly:focus-call-window', () => {
+    if (callWindow && !callWindow.isDestroyed()) {
+      if (callWindow.isMinimized()) callWindow.restore();
+      callWindow.show();
+      callWindow.focus();
+      return true;
+    }
+    return false;
+  });
+  ipcMain.handle('chatly:is-call-window-open', () =>
+    Boolean(callWindow && !callWindow.isDestroyed())
+  );
+}
+
+function resolveCallWindowUrl(event, routePath) {
+  const safePath = typeof routePath === 'string' && routePath.startsWith('/call') ? routePath : '/call';
+  try {
+    const senderUrl = event?.sender?.getURL?.() || '';
+    if (senderUrl) {
+      const parsed = new URL(senderUrl);
+      if (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        (isTrustedAppOrigin(senderUrl) || parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+      ) {
+        return `${parsed.origin}${safePath}`;
+      }
+    }
+  } catch {
+    // fall back to configured URL
+  }
+  return `${getConfiguredAppUrl()}${safePath}`;
+}
+
+function closeCallWindowImmediately() {
+  if (callCloseFallbackTimer) {
+    clearTimeout(callCloseFallbackTimer);
+    callCloseFallbackTimer = null;
+  }
+  allowCallWindowClose = true;
+  if (callWindow && !callWindow.isDestroyed()) {
+    callWindow.close();
+  }
+}
+
+function openCallWindow(event, routePath, callType) {
+  const targetUrl = resolveCallWindowUrl(event, routePath);
+  const isVideo = callType === 'video';
+  const width = isVideo ? 820 : 440;
+  const height = isVideo ? 600 : 560;
+
+  if (callWindow && !callWindow.isDestroyed()) {
+    if (callWindow.isMinimized()) callWindow.restore();
+    callWindow.show();
+    callWindow.focus();
+    return true;
+  }
+
+  allowCallWindowClose = false;
+  const icon = getWindowIcon();
+
+  callWindow = new BrowserWindow({
+    title: `${APP_TITLE} Call`,
+    width,
+    height,
+    minWidth: isVideo ? 440 : 360,
+    minHeight: 460,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#111110',
+    icon,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+      backgroundThrottling: false,
+    },
+  });
+
+  if (icon && typeof callWindow.setIcon === 'function') {
+    callWindow.setIcon(icon);
+  }
+
+  callWindow.once('ready-to-show', () => {
+    if (!callWindow || callWindow.isDestroyed()) return;
+    callWindow.webContents.setZoomFactor(1.0);
+    callWindow.show();
+    callWindow.focus();
+  });
+
+  callWindow.on('close', (closeEvent) => {
+    if (isQuitting || allowCallWindowClose) {
+      return;
+    }
+    closeEvent.preventDefault();
+    if (callWindow && !callWindow.isDestroyed()) {
+      try {
+        callWindow.webContents.send('chatly:call-hangup-requested');
+      } catch {
+        // ignore send errors
+      }
+    }
+    if (!callCloseFallbackTimer) {
+      callCloseFallbackTimer = setTimeout(() => {
+        closeCallWindowImmediately();
+      }, 500);
+    }
+  });
+
+  callWindow.on('closed', () => {
+    if (callCloseFallbackTimer) {
+      clearTimeout(callCloseFallbackTimer);
+      callCloseFallbackTimer = null;
+    }
+    allowCallWindowClose = false;
+    callWindow = null;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('chatly:call-window-closed');
+    }
+  });
+
+  callWindow.webContents.setWindowOpenHandler(({ url }) => {
+    safeOpenExternal(url);
+    return { action: 'deny' };
+  });
+
+  callWindow.webContents.on('will-navigate', (navEvent, url) => {
+    if (isTrustedAppOrigin(url) || url.startsWith('http://localhost') || url.startsWith('http://127.0.0.1')) {
+      return;
+    }
+    navEvent.preventDefault();
+    safeOpenExternal(url);
+  });
+
+  callWindow.loadURL(targetUrl).catch(() => {
+    closeCallWindowImmediately();
+  });
+
+  return true;
 }
 
 function createMainWindow() {
@@ -950,6 +1100,10 @@ if (!gotSingleInstanceLock) {
 
   app.on('before-quit', () => {
     isQuitting = true;
+    allowCallWindowClose = true;
+    if (callWindow && !callWindow.isDestroyed()) {
+      callWindow.destroy();
+    }
     cleanupAuthSession();
   });
 

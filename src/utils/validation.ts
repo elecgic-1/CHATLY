@@ -339,12 +339,61 @@ export function extractUrls(text: string): string[] {
   return Array.from(new Set(matches.map((u) => u.replace(/[),.;!?]+$/, ''))));
 }
 
+let sharedAudioCtx: AudioContext | null = null;
+let audioUnlockRegistered = false;
+
+function ensureAudioUnlock(): void {
+  if (audioUnlockRegistered || typeof window === 'undefined') return;
+  audioUnlockRegistered = true;
+  const unlock = () => {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      try {
+        sharedAudioCtx = new AudioCtx();
+      } catch {
+        return;
+      }
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+  };
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('keydown', unlock, { passive: true });
+}
+
+if (typeof window !== 'undefined') {
+  ensureAudioUnlock();
+}
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  ensureAudioUnlock();
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    try {
+      sharedAudioCtx = new AudioCtx();
+    } catch {
+      return null;
+    }
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
 export function playChimeSound(kind: 'message' | 'call' = 'message'): void {
-  if (typeof window === 'undefined') return;
-  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
   try {
-    const ctx = new AudioCtx();
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -355,7 +404,7 @@ export function playChimeSound(kind: 'message' | 'call' = 'message'): void {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(523.25, now);
       osc.frequency.setValueAtTime(659.25, now + 0.14);
-      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.setValueAtTime(0.08, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
       osc.start(now);
       osc.stop(now + 0.4);
@@ -368,11 +417,140 @@ export function playChimeSound(kind: 'message' | 'call' = 'message'): void {
       osc.start(now);
       osc.stop(now + 0.2);
     }
-    window.setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, 600);
   } catch {
     // Ignore autoplay restrictions before user interaction
   }
 }
 
+export function startCallRingtoneLoop(kind: 'incoming' | 'outgoing'): () => void {
+  let stopped = false;
+  const activeNodes = new Set<{ stop: () => void }>();
+
+  const stopActiveNotes = () => {
+    activeNodes.forEach((node) => {
+      try {
+        node.stop();
+      } catch {
+        // ignore
+      }
+    });
+    activeNodes.clear();
+  };
+
+  const playBurst = () => {
+    if (stopped) return;
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const schedule = () => {
+      if (stopped) return;
+      try {
+        const now = ctx.currentTime;
+        if (kind === 'outgoing') {
+          // Soft dual-tone telephone/Messenger ringback ("tút... tút...")
+          const master = ctx.createGain();
+          master.connect(ctx.destination);
+          master.gain.setValueAtTime(0.0001, now);
+          master.gain.linearRampToValueAtTime(0.08, now + 0.03);
+          master.gain.setValueAtTime(0.08, now + 0.9);
+          master.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
+
+          const oscA = ctx.createOscillator();
+          const oscB = ctx.createOscillator();
+          oscA.type = 'sine';
+          oscB.type = 'sine';
+          oscA.frequency.setValueAtTime(440, now);
+          oscB.frequency.setValueAtTime(480, now);
+          oscA.connect(master);
+          oscB.connect(master);
+
+          oscA.start(now);
+          oscB.start(now);
+          oscA.stop(now + 1.06);
+          oscB.stop(now + 1.06);
+
+          const cleaner = {
+            stop: () => {
+              try {
+                master.gain.cancelScheduledValues(ctx.currentTime);
+                master.gain.setValueAtTime(0.0001, ctx.currentTime);
+                oscA.stop();
+                oscB.stop();
+              } catch {
+                // ignore
+              }
+            },
+          };
+          activeNodes.add(cleaner);
+          oscA.onended = () => activeNodes.delete(cleaner);
+        } else {
+          // Pleasant two-phrase melodic incoming ringtone
+          const notes = [
+            { freq: 587.33, offset: 0, dur: 0.18 },
+            { freq: 739.99, offset: 0.11, dur: 0.18 },
+            { freq: 880, offset: 0.22, dur: 0.24 },
+            { freq: 1174.66, offset: 0.34, dur: 0.32 },
+            { freq: 587.33, offset: 0.78, dur: 0.18 },
+            { freq: 739.99, offset: 0.89, dur: 0.18 },
+            { freq: 880, offset: 1.0, dur: 0.24 },
+            { freq: 1174.66, offset: 1.12, dur: 0.34 },
+          ];
+          const master = ctx.createGain();
+          master.connect(ctx.destination);
+          master.gain.setValueAtTime(1, now);
+
+          const oscs: OscillatorNode[] = [];
+          for (const n of notes) {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(n.freq, now + n.offset);
+            g.gain.setValueAtTime(0.0001, now + n.offset);
+            g.gain.linearRampToValueAtTime(0.14, now + n.offset + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + n.offset + n.dur);
+            osc.connect(g);
+            g.connect(master);
+            osc.start(now + n.offset);
+            osc.stop(now + n.offset + n.dur + 0.02);
+            oscs.push(osc);
+          }
+
+          const cleaner = {
+            stop: () => {
+              try {
+                master.gain.cancelScheduledValues(ctx.currentTime);
+                master.gain.setValueAtTime(0.0001, ctx.currentTime);
+                oscs.forEach((o) => o.stop());
+              } catch {
+                // ignore
+              }
+            },
+          };
+          activeNodes.add(cleaner);
+          const lastOsc = oscs[oscs.length - 1];
+          if (lastOsc) {
+            lastOsc.onended = () => activeNodes.delete(cleaner);
+          }
+        }
+      } catch {
+        // Ignore playback errors
+      }
+    };
+
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(schedule).catch(() => {});
+    } else {
+      schedule();
+    }
+  };
+
+  playBurst();
+  const intervalMs = kind === 'outgoing' ? 3000 : 2400;
+  const timer = window.setInterval(playBurst, intervalMs);
+
+  return () => {
+    stopped = true;
+    window.clearInterval(timer);
+    stopActiveNotes();
+  };
+}

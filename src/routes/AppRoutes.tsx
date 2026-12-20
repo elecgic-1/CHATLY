@@ -23,6 +23,7 @@ const GroupChatPage = lazy(() => import('../pages/GroupChat/GroupChatPage'));
 const SettingsPage = lazy(() => import('../pages/Settings/SettingsPage'));
 const PrivacySettingsPage = lazy(() => import('../pages/Settings/PrivacySettingsPage'));
 const DesktopAuthPage = lazy(() => import('../pages/DesktopAuth/DesktopAuthPage'));
+const CallPage = lazy(() => import('../pages/Call/CallPage'));
 const AdminPage = lazy(() => import('../pages/Admin/AdminPage'));
 const NotFoundPage = lazy(() => import('../pages/NotFound/NotFoundPage'));
 
@@ -229,6 +230,14 @@ export function AppRoutes() {
           }
         />
         <Route path="/notifications" element={<Navigate to="/chat" replace />} />
+        <Route
+          path="/call"
+          element={
+            <ProtectedRoute>
+              <CallPage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/admin"
           element={

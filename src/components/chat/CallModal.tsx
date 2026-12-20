@@ -8,6 +8,9 @@ import {
   VideoOff,
   RefreshCw,
   Volume2,
+  Minimize2,
+  Maximize2,
+  GripHorizontal,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import {
@@ -21,7 +24,7 @@ import {
 import type { CallSession, CallType } from '../../types/chatly';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { playChimeSound } from '../../utils/validation';
+import { startCallRingtoneLoop } from '../../utils/validation';
 
 interface OutgoingCallTarget {
   conversationId: string;
@@ -39,6 +42,7 @@ interface CallModalProps {
   incomingCall: CallSession | null;
   outgoingTarget: OutgoingCallTarget | null;
   soundEnabled?: boolean;
+  variant?: 'modal' | 'window';
   onCallLog?: (conversationId: string, summary: string) => void;
   onClose: () => void;
 }
@@ -61,6 +65,7 @@ export function CallModal({
   incomingCall,
   outgoingTarget,
   soundEnabled = true,
+  variant = 'modal',
   onCallLog,
   onClose,
 }: CallModalProps) {
@@ -77,6 +82,14 @@ export function CallModal({
   const [durationSec, setDurationSec] = useState(0);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
+  const [floating, setFloating] = useState(false);
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const dragStartRef = useRef<{
+    pointerX: number;
+    pointerY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -103,6 +116,12 @@ export function CallModal({
     callState?.status !== 'accepted';
 
   const connected = callPhase === 'connected';
+  const isOutgoingRinging =
+    Boolean(outgoingTarget) &&
+    !incomingCall &&
+    callPhase === 'ringing' &&
+    callState?.status !== 'accepted' &&
+    !connected;
 
   const formatDuration = (secs: number) =>
     `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
@@ -112,13 +131,14 @@ export function CallModal({
   }, [durationSec]);
 
   useEffect(() => {
-    if (!isIncomingRinging || !soundEnabled) return;
-    playChimeSound('call');
-    const ringTimer = window.setInterval(() => {
-      playChimeSound('call');
-    }, 2400);
-    return () => window.clearInterval(ringTimer);
-  }, [isIncomingRinging, soundEnabled]);
+    if (!soundEnabled) return;
+    if (isIncomingRinging) {
+      return startCallRingtoneLoop('incoming');
+    }
+    if (isOutgoingRinging) {
+      return startCallRingtoneLoop('outgoing');
+    }
+  }, [isIncomingRinging, isOutgoingRinging, soundEnabled]);
 
   const syncMediaElements = () => {
     if (localVideoRef.current && localStreamRef.current) {
@@ -151,7 +171,28 @@ export function CallModal({
 
   useEffect(() => {
     syncMediaElements();
-  }, [isIncomingRinging, connected, activeCallId, activeCallType, hasRemoteVideo]);
+  }, [isIncomingRinging, connected, activeCallId, activeCallType, hasRemoteVideo, floating]);
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragStartRef.current) return;
+      const dx = e.clientX - dragStartRef.current.pointerX;
+      const dy = e.clientY - dragStartRef.current.pointerY;
+      setDragOffset({
+        x: Math.min(20, Math.max(-(window.innerWidth - 340), dragStartRef.current.originX + dx)),
+        y: Math.min(20, Math.max(-(window.innerHeight - 240), dragStartRef.current.originY + dy)),
+      });
+    };
+    const onPointerUp = () => {
+      dragStartRef.current = null;
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+  }, []);
 
   const cleanupMedia = () => {
     if (localStreamRef.current) {
@@ -481,6 +522,26 @@ export function CallModal({
     };
   }, []);
 
+  const hangupOnWindowCloseRef = useRef<() => void>(() => {});
+  hangupOnWindowCloseRef.current = () => {
+    if (closedRef.current) return;
+    if (isIncomingRinging) {
+      void handleReject();
+    } else {
+      void handleEnd();
+    }
+  };
+
+  useEffect(() => {
+    if (variant !== 'window') return;
+    const offHangup = window.chatlyDesktop?.onCallHangupRequested?.(() => {
+      hangupOnWindowCloseRef.current();
+    });
+    return () => {
+      offHangup?.();
+    };
+  }, [variant]);
+
   if (!outgoingTarget && !incomingCall) return null;
 
   const handleAccept = async () => {
@@ -668,17 +729,184 @@ export function CallModal({
               ? t('call.ringing')
               : t('call.connecting');
 
+  const isFloatingMini = variant === 'modal' && floating;
+
+  if (isFloatingMini) {
+    return (
+      <div className="fixed inset-0 z-50 pointer-events-none">
+        <audio ref={remoteAudioRef} autoPlay playsInline className="sr-only" />
+        <div
+          style={{ transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)` }}
+          className="pointer-events-auto fixed bottom-4 right-4 w-[312px] sm:w-[340px] rounded-2xl border border-[#282825] bg-[#181816]/96 backdrop-blur-md text-[#F5F4F0] shadow-2xl overflow-hidden"
+          role="dialog"
+          aria-modal="false"
+        >
+          <div
+            onPointerDown={(e) => {
+              dragStartRef.current = {
+                pointerX: e.clientX,
+                pointerY: e.clientY,
+                originX: dragOffset.x,
+                originY: dragOffset.y,
+              };
+            }}
+            className="px-3 py-2 bg-[#111110] border-b border-[#282825] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <GripHorizontal className="w-4 h-4 text-[#7F7E77] shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold truncate">{partnerName}</p>
+                <p className="text-[11px] text-[#9A9A92] font-mono tabular-nums truncate">
+                  {statusSubtitle}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => setFloating(false)}
+              title={t('call.expandWindow')}
+              aria-label={t('call.expandWindow')}
+              className="p-1.5 rounded-lg text-[#9A9A92] hover:text-[#F5F4F0] hover:bg-[#232320] cursor-pointer shrink-0"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {activeCallType === 'video' && !isIncomingRinging ? (
+            <div className="relative aspect-video bg-[#0C0C0B] flex items-center justify-center">
+              <video
+                ref={remoteVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover"
+              />
+              {(!connected || !hasRemoteVideo) && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0C0C0B]/75">
+                  <Avatar src={partnerAvatar} name={partnerName} size="lg" />
+                </div>
+              )}
+              <video
+                ref={localVideoRef}
+                autoPlay
+                muted
+                playsInline
+                className="absolute bottom-2 right-2 w-20 aspect-video rounded-lg object-cover border border-[#2C2C28] bg-[#181816] shadow-md"
+              />
+            </div>
+          ) : (
+            <div className="px-4 py-3 flex items-center gap-3">
+              <Avatar src={partnerAvatar} name={partnerName} size="md" />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold truncate">{partnerName}</p>
+                <p className="text-xs text-[#9A9A92] font-mono tabular-nums">{statusSubtitle}</p>
+              </div>
+            </div>
+          )}
+
+          <div className="px-3 py-2.5 bg-[#111110] border-t border-[#282825] flex items-center justify-center gap-2">
+            {isIncomingRinging ? (
+              <>
+                <button
+                  type="button"
+                  disabled={accepting}
+                  onClick={handleReject}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-medium cursor-pointer disabled:opacity-60"
+                >
+                  <PhoneOff className="w-3.5 h-3.5" />
+                  {t('call.decline')}
+                </button>
+                <button
+                  type="button"
+                  disabled={accepting}
+                  onClick={handleAccept}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-medium cursor-pointer disabled:opacity-60"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  {accepting ? t('call.connecting') : t('call.accept')}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  aria-label={muted ? t('call.unmute') : t('call.mute')}
+                  className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+                    muted ? 'bg-[#DC2626]/20 text-[#F87171]' : 'bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0]'
+                  }`}
+                >
+                  {muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                </button>
+                {activeCallType === 'video' && (
+                  <button
+                    type="button"
+                    onClick={toggleCamera}
+                    aria-label={cameraOff ? t('call.cameraOn') : t('call.cameraOff')}
+                    className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+                      cameraOff
+                        ? 'bg-[#DC2626]/20 text-[#F87171]'
+                        : 'bg-[#232320] hover:bg-[#2F2F2B] text-[#F5F4F0]'
+                    }`}
+                  >
+                    {cameraOff ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleEnd}
+                  aria-label={t('call.hangUp')}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-medium cursor-pointer"
+                >
+                  <PhoneOff className="w-4 h-4" />
+                  {t('call.hangUp')}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/92 backdrop-blur-md p-3 sm:p-4"
+      className={
+        variant === 'window'
+          ? 'min-h-dvh h-dvh w-full bg-[#111110] flex flex-col'
+          : 'fixed inset-0 z-50 flex items-center justify-center bg-[#0C0C0B]/92 backdrop-blur-md p-3 sm:p-4'
+      }
       role="dialog"
       aria-modal="true"
     >
       <audio ref={remoteAudioRef} autoPlay playsInline className="sr-only" />
 
-      <div className="relative w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-3xl border border-[#282825] bg-[#181816] text-[#F5F4F0] overflow-hidden shadow-2xl">
+      <div
+        className={
+          variant === 'window'
+            ? 'relative w-full h-full flex flex-col bg-[#181816] text-[#F5F4F0] overflow-hidden'
+            : 'relative w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-3xl border border-[#282825] bg-[#181816] text-[#F5F4F0] overflow-hidden shadow-2xl'
+        }
+      >
+        {variant === 'modal' && (
+          <button
+            type="button"
+            onClick={() => setFloating(true)}
+            title={t('call.minimizeWindow')}
+            aria-label={t('call.minimizeWindow')}
+            className="absolute top-3.5 right-3.5 z-20 p-2 rounded-full bg-[#0C0C0B]/70 hover:bg-[#232320] text-[#F5F4F0] border border-[#282825] transition-colors cursor-pointer"
+          >
+            <Minimize2 className="w-4 h-4" />
+          </button>
+        )}
+
         {activeCallType === 'video' && !isIncomingRinging ? (
-          <div className="relative aspect-[3/4] sm:aspect-video max-h-[68dvh] bg-[#0C0C0B] flex items-center justify-center">
+          <div
+            className={`relative bg-[#0C0C0B] flex items-center justify-center ${
+              variant === 'window' ? 'flex-1 min-h-0' : 'aspect-[3/4] sm:aspect-video max-h-[68dvh]'
+            }`}
+          >
             <video
               ref={remoteVideoRef}
               autoPlay
@@ -707,14 +935,18 @@ export function CallModal({
             />
           </div>
         ) : (
-          <div className="py-12 sm:py-14 px-5 sm:px-6 flex flex-col items-center justify-center text-center">
+          <div
+            className={`px-5 sm:px-6 flex flex-col items-center justify-center text-center ${
+              variant === 'window' ? 'flex-1 min-h-0 py-8' : 'py-12 sm:py-14'
+            }`}
+          >
             <Avatar src={partnerAvatar} name={partnerName} size="xl" />
             <h2 className="mt-5 font-display text-xl sm:text-2xl font-semibold tracking-tight break-words max-w-full">{partnerName}</h2>
             <p className="mt-1.5 text-sm text-[#9A9A92] font-mono tabular-nums">{statusSubtitle}</p>
           </div>
         )}
 
-        <div className="px-4 sm:px-6 pt-4 sm:py-5 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#111110] border-t border-[#282825] flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5">
+        <div className="px-4 sm:px-6 pt-4 sm:py-5 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#111110] border-t border-[#282825] flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5 shrink-0">
           {audioBlocked && !isIncomingRinging && (
             <button
               type="button"

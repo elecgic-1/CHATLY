@@ -31,6 +31,12 @@ export interface ChatlyDesktopBridge {
   cancelGoogleAuth?: () => Promise<boolean>;
   onGoogleAuthResult?: (callback: (payload: ChatlyGoogleAuthResult) => void) => () => void;
   onGoogleAuthError?: (callback: (payload: ChatlyGoogleAuthError) => void) => () => void;
+  openCallWindow?: (routePath: string, callType: 'voice' | 'video') => Promise<boolean>;
+  closeCallWindow?: () => Promise<boolean>;
+  focusCallWindow?: () => Promise<boolean>;
+  isCallWindowOpen?: () => Promise<boolean>;
+  onCallWindowClosed?: (callback: () => void) => () => void;
+  onCallHangupRequested?: (callback: () => void) => () => void;
 }
 
 declare global {

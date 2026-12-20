@@ -210,7 +210,9 @@ export function UpdatePromptModal({
 
 export function UpdateNotifier() {
   const isDesktopApp =
-    typeof window !== 'undefined' && Boolean(window.chatlyDesktop?.isDesktop);
+    typeof window !== 'undefined' &&
+    Boolean(window.chatlyDesktop?.isDesktop) &&
+    !window.location.pathname.startsWith('/call');
   const [config, setConfig] = useState<AdminAppConfig | null>(null);
   const [currentVersion, setCurrentVersion] = useState<string | null>(null);
   const [versionChecked, setVersionChecked] = useState(false);

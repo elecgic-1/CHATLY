@@ -1424,21 +1424,70 @@ export function ChatWindow({
           })
         )}
 
-        {/* Typing Indicator */}
-        {typingUsers.length > 0 && (
-          <div className="flex items-center gap-2 pt-2 pl-9 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-            <div className="inline-flex items-center gap-1 rounded-2xl bg-[#FFFFFF] dark:bg-[#181816] border border-[#E4E4E0] dark:border-[#282825] px-3 py-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#9A9A92] animate-bounce [animation-delay:-0.3s]" />
-              <span className="w-1.5 h-1.5 rounded-full bg-[#9A9A92] animate-bounce [animation-delay:-0.15s]" />
-              <span className="w-1.5 h-1.5 rounded-full bg-[#9A9A92] animate-bounce" />
+        {/* Messenger-style Typing Indicator */}
+        {typingUsers.length > 0 && (() => {
+          const typingNames = typingUsers
+            .map((tUser) => getDisplayName(tUser.uid, tUser.displayName))
+            .join(', ');
+          const typingLabel = t(
+            typingUsers.length === 1 ? 'cw.typingIs' : 'cw.typingAre',
+            { names: typingNames }
+          );
+          return (
+            <div
+              className="flex items-end gap-2 pt-2 animate-chatly-in"
+              aria-label={typingLabel}
+              title={typingLabel}
+            >
+              {typingUsers.length === 1 ? (
+                <div className="w-7 shrink-0">
+                  <Avatar
+                    src={profilesMap[typingUsers[0].uid]?.avatar}
+                    name={getDisplayName(typingUsers[0].uid, typingUsers[0].displayName)}
+                    size="xs"
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center -space-x-1.5 shrink-0 min-w-7">
+                  {typingUsers.slice(0, 3).map((tUser) => (
+                    <span
+                      key={tUser.uid}
+                      className="inline-flex rounded-full ring-2 ring-[#F7F7F5] dark:ring-[#111110]"
+                    >
+                      <Avatar
+                        src={profilesMap[tUser.uid]?.avatar}
+                        name={getDisplayName(tUser.uid, tUser.displayName)}
+                        size="2xs"
+                      />
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-col items-start min-w-0">
+                {isGroup && (
+                  <span className="text-[11px] font-medium text-[#6E6E68] dark:text-[#9A9A92] ml-1 mb-0.5 truncate max-w-[220px]">
+                    {typingNames}
+                  </span>
+                )}
+                <div className="inline-flex items-center gap-1.5 rounded-[18px] rounded-bl-sm bg-[#EFEFEC] dark:bg-[#232320] border border-[#E4E4E0]/80 dark:border-[#2C2C28] px-3.5 py-2.5 shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+                  <span
+                    className="w-[7px] h-[7px] rounded-full bg-[#85847E] dark:bg-[#9A9A92] messenger-typing-dot"
+                    style={{ animationDelay: '0ms' }}
+                  />
+                  <span
+                    className="w-[7px] h-[7px] rounded-full bg-[#85847E] dark:bg-[#9A9A92] messenger-typing-dot"
+                    style={{ animationDelay: '160ms' }}
+                  />
+                  <span
+                    className="w-[7px] h-[7px] rounded-full bg-[#85847E] dark:bg-[#9A9A92] messenger-typing-dot"
+                    style={{ animationDelay: '320ms' }}
+                  />
+                </div>
+              </div>
             </div>
-            <span>
-              {t(typingUsers.length === 1 ? 'cw.typingIs' : 'cw.typingAre', {
-                names: typingUsers.map((tUser) => getDisplayName(tUser.uid, tUser.displayName)).join(', '),
-              })}
-            </span>
-          </div>
-        )}
+          );
+        })()}
 
         <div ref={messagesEndRef} />
         </div>

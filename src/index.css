@@ -126,6 +126,21 @@
   animation: chatlyFadeSlide 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes messengerTypingDot {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+.messenger-typing-dot {
+  animation: messengerTypingDot 1.2s ease-in-out infinite;
+}
+
 /* Minimal sleek scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

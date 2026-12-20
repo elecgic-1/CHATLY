@@ -11,6 +11,7 @@ import {
   Download,
   Eye,
   FileText,
+  Flag,
   HardDrive,
   History,
   LayoutDashboard,
@@ -76,6 +77,12 @@ import {
   scheduleAdminAccountDeletion,
   sweepExpiredDeletionsAdmin,
 } from '../../services/users/accountDeletionService';
+import {
+  deleteUserReportAdmin,
+  fetchUserReportsAdmin,
+  reviewUserReportAdmin,
+  subscribeUserReportsAdmin,
+} from '../../services/reports/reportService';
 import type {
   AccountDeletionRecord,
   AdminAppConfig,
@@ -84,10 +91,13 @@ import type {
   Conversation,
   UploadedFileRecord,
   UserPublicProfile,
+  UserReportCategory,
+  UserReportRecord,
+  UserReportStatus,
 } from '../../types/chatly';
 import type { Timestamp } from 'firebase/firestore';
 
-type AdminSection = 'overview' | 'users' | 'chats' | 'release' | 'system';
+type AdminSection = 'overview' | 'users' | 'reports' | 'chats' | 'release' | 'system';
 
 function formatShortDate(ts?: Timestamp | null, isVi = false): string {
   if (!ts || typeof ts.toDate !== 'function') return '—';
@@ -126,6 +136,7 @@ export function AdminPage() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [files, setFiles] = useState<UploadedFileRecord[]>([]);
   const [logs, setLogs] = useState<AdminAuditLog[]>([]);
+  const [reports, setReports] = useState<UserReportRecord[]>([]);
   const [callsCount, setCallsCount] = useState(0);
   const [config, setConfig] = useState<AdminAppConfig>({
     maintenanceMode: false,
@@ -202,6 +213,10 @@ export function AdminPage() {
   const [actionBusy, setActionBusy] = useState(false);
   const [deleteConvTarget, setDeleteConvTarget] = useState<Conversation | null>(null);
   const [deleteFileTarget, setDeleteFileTarget] = useState<UploadedFileRecord | null>(null);
+  const [reportStatusFilter, setReportStatusFilter] = useState<'all' | UserReportStatus>('pending');
+  const [reportNoteDrafts, setReportNoteDrafts] = useState<Record<string, string>>({});
+  const [reportBusyId, setReportBusyId] = useState<string | null>(null);
+  const [deleteReportTarget, setDeleteReportTarget] = useState<UserReportRecord | null>(null);
 
   const loadAll = useCallback(async (isManualRefresh = false) => {
     if (!isAdmin) {
@@ -211,7 +226,7 @@ export function AdminPage() {
     if (isManualRefresh) setRefreshing(true);
     else setLoading(true);
     try {
-      const [u, b, c, f, l, calls, cfg, dels] = await Promise.all([
+      const [u, b, c, f, l, calls, cfg, dels, rpts] = await Promise.all([
         fetchAllUsersAdmin(150),
         fetchBannedUsersAdmin(),
         fetchConversationsAdmin(200),
@@ -220,6 +235,7 @@ export function AdminPage() {
         fetchCallsCountAdmin(),
         fetchAdminConfig(),
         fetchAllAccountDeletionsAdmin(),
+        fetchUserReportsAdmin(200).catch(() => [] as UserReportRecord[]),
       ]);
       const activeBans = b.filter((rec) => isBanActive(rec));
       const expiredBans = b.filter((rec) => !isBanActive(rec));
@@ -249,6 +265,7 @@ export function AdminPage() {
       setDeletions(activeDels);
       setFiles(f);
       setLogs(l);
+      setReports(rpts);
       setCallsCount(calls);
       setConfig(cfg);
       setActivePublishedNotice({
@@ -267,6 +284,16 @@ export function AdminPage() {
   useEffect(() => {
     loadAll(false);
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    return subscribeUserReportsAdmin(
+      (items) => {
+        setReports(items);
+      },
+      200
+    );
+  }, [isAdmin]);
 
   const hasTimedBan = useMemo(
     () =>
@@ -371,6 +398,16 @@ export function AdminPage() {
     () => logs.filter((entry) => entry.action === 'publish_update_notice').slice(0, 4),
     [logs]
   );
+
+  const pendingReportsCount = useMemo(
+    () => reports.filter((r) => r.status === 'pending').length,
+    [reports]
+  );
+
+  const filteredReports = useMemo(() => {
+    if (reportStatusFilter === 'all') return reports;
+    return reports.filter((r) => r.status === reportStatusFilter);
+  }, [reports, reportStatusFilter]);
 
   const actorUid = firebaseUser?.uid || '';
 
@@ -666,6 +703,88 @@ export function AdminPage() {
     setSection('chats');
   };
 
+  const handleReviewReport = async (report: UserReportRecord, status: UserReportStatus) => {
+    if (!actorUid) return;
+    setReportBusyId(report.id);
+    try {
+      const note =
+        reportNoteDrafts[report.id] !== undefined
+          ? reportNoteDrafts[report.id]
+          : report.adminNote || '';
+      await reviewUserReportAdmin({ actorUid, report, status, adminNote: note });
+      showToast(t('admin.reportUpdatedToast'), 'success');
+    } catch (err) {
+      showToast(
+        t('admin.reportActionFailed'),
+        'error',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setReportBusyId(null);
+    }
+  };
+
+  const handleConfirmDeleteReport = async () => {
+    if (!deleteReportTarget || !actorUid) return;
+    setActionBusy(true);
+    try {
+      await deleteUserReportAdmin(actorUid, deleteReportTarget);
+      setDeleteReportTarget(null);
+      showToast(t('admin.reportDeletedToast'), 'info');
+    } catch (err) {
+      showToast(
+        t('admin.reportActionFailed'),
+        'error',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const reportCategoryLabel = (cat: UserReportCategory): string => {
+    switch (cat) {
+      case 'spam':
+        return t('report.catSpam');
+      case 'harassment':
+        return t('report.catHarassment');
+      case 'inappropriate':
+        return t('report.catInappropriate');
+      case 'scam':
+        return t('report.catScam');
+      case 'impersonation':
+        return t('report.catImpersonation');
+      default:
+        return t('report.catOther');
+    }
+  };
+
+  const reportStatusBadgeClass = (status: UserReportStatus): string => {
+    if (status === 'pending') {
+      return 'bg-rose-500/12 text-rose-600 dark:text-rose-400 border-rose-500/25';
+    }
+    if (status === 'resolved') {
+      return 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border-emerald-500/25';
+    }
+    if (status === 'reviewed') {
+      return 'bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA] border-[#2563EB]/25';
+    }
+    return 'bg-[#EFEFEC] dark:bg-[#232320] text-[#6E6E68] dark:text-[#9A9A92] border-[#DFDFDA] dark:border-[#2C2C28]';
+  };
+
+  const reportStatusLabel = (status: UserReportStatus): string => {
+    switch (status) {
+      case 'pending':
+        return t('admin.reportsFilterPending');
+      case 'reviewed':
+        return t('admin.reportsFilterReviewed');
+      case 'resolved':
+        return t('admin.reportsFilterResolved');
+      default:
+        return t('admin.reportsFilterDismissed');
+    }
+  };
+
   if (!isAdmin) {
     return (
       <div className="min-h-dvh bg-[#F4F4F1] dark:bg-[#0C0C0B] flex items-center justify-center p-4">
@@ -700,6 +819,7 @@ export function AdminPage() {
   }[] = [
     { group: 'moderation', id: 'overview', label: t('admin.navOverview'), icon: LayoutDashboard },
     { group: 'moderation', id: 'users', label: t('admin.navUsers'), icon: Users, count: stats.totalUsers },
+    { group: 'moderation', id: 'reports', label: t('admin.navReports'), icon: Flag, count: pendingReportsCount },
     { group: 'moderation', id: 'chats', label: t('admin.navChats'), icon: MessageSquare, count: stats.totalConversations },
     { group: 'platform', id: 'release', label: t('admin.navRelease'), icon: Download },
     { group: 'platform', id: 'system', label: t('admin.navSystem'), icon: HardDrive, count: stats.totalFiles },
@@ -1217,6 +1337,255 @@ export function AdminPage() {
                       </div>
                     )}
                   </div>
+                </div>
+              )}
+
+              {/* 2b. USER REPORTS */}
+              {section === 'reports' && (
+                <div className="space-y-4 animate-chatly-in">
+                  <div className="rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <h2 className="font-display text-base font-semibold">
+                        {t('admin.reportsTitle')}
+                      </h2>
+                      <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5">
+                        {t('admin.reportsSubtitle')}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B]">
+                      {(['pending', 'all', 'reviewed', 'resolved', 'dismissed'] as const).map((statusKey) => {
+                        const active = reportStatusFilter === statusKey;
+                        const label =
+                          statusKey === 'all'
+                            ? t('admin.reportsFilterAll')
+                            : reportStatusLabel(statusKey);
+                        const cnt =
+                          statusKey === 'all'
+                            ? reports.length
+                            : reports.filter((r) => r.status === statusKey).length;
+                        return (
+                          <button
+                            key={statusKey}
+                            type="button"
+                            onClick={() => setReportStatusFilter(statusKey)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                              active
+                                ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] shadow-xs'
+                                : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                            }`}
+                          >
+                            <span>{label}</span>
+                            <span className="font-mono text-[10px] opacity-75 tabular-nums">{cnt}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {filteredReports.length === 0 ? (
+                    <div className="rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-12 text-center">
+                      <Flag className="w-8 h-8 mx-auto text-[#9A9A92] mb-2" />
+                      <p className="text-sm text-[#6E6E68] dark:text-[#9A9A92]">
+                        {t('admin.reportsEmpty')}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {filteredReports.map((report) => {
+                        const reportedProfile = usersMap[report.reportedUid];
+                        const reporterProfile = usersMap[report.reporterUid];
+                        const linkedConv = report.conversationId
+                          ? conversations.find((c) => c.id === report.conversationId)
+                          : undefined;
+                        const noteValue =
+                          reportNoteDrafts[report.id] !== undefined
+                            ? reportNoteDrafts[report.id]
+                            : report.adminNote || '';
+                        const isBusy = reportBusyId === report.id;
+
+                        return (
+                          <div
+                            key={report.id}
+                            className="rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-5 space-y-4"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`inline-flex items-center px-2.5 py-0.5 rounded-md border text-[11px] font-semibold ${reportStatusBadgeClass(report.status)}`}
+                                >
+                                  {reportStatusLabel(report.status)}
+                                </span>
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] text-[#454540] dark:text-[#D5D4CE] text-[11px] font-medium">
+                                  {reportCategoryLabel(report.category)}
+                                </span>
+                              </div>
+                              <span className="font-mono text-[11px] text-[#85847E]">
+                                {formatShortDate(report.createdAt, isVi)}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="rounded-xl bg-[#F7F7F5] dark:bg-[#0C0C0B] border border-[#EFEFEC] dark:border-[#242421] p-3 flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <Avatar
+                                    src={reportedProfile?.avatar}
+                                    name={report.reportedDisplayName}
+                                    size="xs"
+                                  />
+                                  <div className="min-w-0">
+                                    <p className="text-[10.5px] uppercase tracking-wider text-rose-600 dark:text-rose-400 font-semibold">
+                                      {t('admin.reportReportedUser')}
+                                    </p>
+                                    <p className="text-sm font-semibold truncate">
+                                      {report.reportedDisplayName}
+                                    </p>
+                                    <p className="text-xs font-mono text-[#6E6E68] dark:text-[#9A9A92] truncate">
+                                      @{report.reportedUsername}
+                                    </p>
+                                  </div>
+                                </div>
+                                {reportedProfile && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedUser(reportedProfile)}
+                                    className="p-1.5 rounded-lg border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-[#6E6E68] hover:text-[#2563EB] cursor-pointer shrink-0"
+                                    title={t('admin.userDetailsTitle')}
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="rounded-xl bg-[#F7F7F5] dark:bg-[#0C0C0B] border border-[#EFEFEC] dark:border-[#242421] p-3 flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <Avatar
+                                    src={reporterProfile?.avatar}
+                                    name={report.reporterDisplayName}
+                                    size="xs"
+                                  />
+                                  <div className="min-w-0">
+                                    <p className="text-[10.5px] uppercase tracking-wider text-[#85847E] font-semibold">
+                                      {t('admin.reportReporter')}
+                                    </p>
+                                    <p className="text-sm font-semibold truncate">
+                                      {report.reporterDisplayName}
+                                    </p>
+                                    <p className="text-xs font-mono text-[#6E6E68] dark:text-[#9A9A92] truncate">
+                                      @{report.reporterUsername}
+                                    </p>
+                                  </div>
+                                </div>
+                                {reporterProfile && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedUser(reporterProfile)}
+                                    className="p-1.5 rounded-lg border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-[#6E6E68] hover:text-[#2563EB] cursor-pointer shrink-0"
+                                    title={t('admin.userDetailsTitle')}
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="rounded-xl bg-[#FAFAF8] dark:bg-[#10100F] border border-[#EFEFEC] dark:border-[#242421] p-3.5 space-y-1">
+                              <p className="text-[11px] font-medium text-[#85847E]">
+                                {t('admin.reportReasonHeading')}
+                              </p>
+                              <p className="text-sm text-[#141413] dark:text-[#F5F4F0] whitespace-pre-wrap break-words leading-relaxed">
+                                {report.reason}
+                              </p>
+                            </div>
+
+                            <div className="space-y-2">
+                              <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+                                {t('admin.reportAdminNoteLabel')}
+                              </label>
+                              <textarea
+                                rows={2}
+                                maxLength={500}
+                                value={noteValue}
+                                onChange={(e) =>
+                                  setReportNoteDrafts((prev) => ({
+                                    ...prev,
+                                    [report.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder={t('admin.reportAdminNotePlaceholder')}
+                                className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-2 text-xs text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#9A9A92] focus:outline-none focus:border-[#2563EB]"
+                              />
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleReviewReport(report, 'reviewed')}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2563EB]/35 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/10 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  {t('admin.reportMarkReviewed')}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleReviewReport(report, 'resolved')}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  {t('admin.reportMarkResolved')}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleReviewReport(report, 'dismissed')}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DFDFDA] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  {t('admin.reportMarkDismissed')}
+                                </button>
+                                {linkedConv && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openConversationAudit(linkedConv)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DFDFDA] dark:border-[#2C2C28] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-xs font-medium cursor-pointer"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5" />
+                                    {t('admin.reportInspectChat')}
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                {reportedProfile && !bannedMap[reportedProfile.uid] && reportedProfile.usernameLowercase !== ADMIN_USERNAME && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBanTarget(reportedProfile);
+                                      setBanReason(`[${reportCategoryLabel(report.category)}] ${report.reason}`.slice(0, 300));
+                                      setBanDuration('0');
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-500/35 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer"
+                                  >
+                                    <Ban className="w-3.5 h-3.5" />
+                                    Ban
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => setDeleteReportTarget(report)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#DFDFDA] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:text-rose-600 hover:border-rose-300 dark:hover:border-rose-800 text-xs font-medium cursor-pointer disabled:opacity-50"
+                                  title={t('admin.reportDelete')}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2170,6 +2539,20 @@ export function AdminPage() {
         loading={sendingBroadcast}
         onConfirm={handleSendBroadcast}
         onCancel={() => setShowBroadcastConfirm(false)}
+      />
+
+      {/* Delete Report Modal */}
+      <ConfirmModal
+        open={Boolean(deleteReportTarget)}
+        title={t('admin.reportDeleteTitle')}
+        description={t('admin.reportDeleteDesc', {
+          username: deleteReportTarget?.reportedUsername || '',
+        })}
+        confirmLabel={t('admin.reportDelete')}
+        danger
+        loading={actionBusy}
+        onConfirm={handleConfirmDeleteReport}
+        onCancel={() => setDeleteReportTarget(null)}
       />
 
       {/* Preview Update Announcement Modal */}

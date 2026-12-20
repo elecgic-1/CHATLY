@@ -322,3 +322,32 @@ export interface GroupInviteRecord {
   updatedAt: Timestamp;
 }
 
+export type UserReportCategory =
+  | 'spam'
+  | 'harassment'
+  | 'inappropriate'
+  | 'scam'
+  | 'impersonation'
+  | 'other';
+
+export type UserReportStatus = 'pending' | 'reviewed' | 'resolved' | 'dismissed';
+
+export interface UserReportRecord {
+  id: string;
+  reporterUid: string;
+  reporterUsername: string;
+  reporterDisplayName: string;
+  reportedUid: string;
+  reportedUsername: string;
+  reportedDisplayName: string;
+  conversationId?: string;
+  category: UserReportCategory;
+  reason: string;
+  status: UserReportStatus;
+  adminNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: Timestamp | null;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+

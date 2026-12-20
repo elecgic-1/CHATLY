@@ -341,6 +341,34 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["code", "conversationId", "groupName", "memberCount", "createdBy", "enabled", "createdAt", "updatedAt"]
+    },
+    "UserReport": {
+      "title": "UserReport",
+      "description": "User abuse/conduct report submitted from chat sidebars for admin @elecgic review.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "reporterDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "reportedUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportedUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "reportedDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["spam", "harassment", "inappropriate", "scam", "impersonation", "other"] },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "reviewed", "resolved", "dismissed"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "reviewedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewedAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "reporterUid", "reporterUsername", "reporterDisplayName",
+        "reportedUid", "reportedUsername", "reportedDisplayName",
+        "category", "reason", "status", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -423,6 +451,10 @@
     "/groupInvites/{inviteCode}": {
       "schema": { "$ref": "#/entities/GroupInvite" },
       "description": "Shareable invite link metadata for joining groups."
+    },
+    "/userReports/{reportId}": {
+      "schema": { "$ref": "#/entities/UserReport" },
+      "description": "User reports with categories and reasons submitted for admin review."
     }
   }
 }

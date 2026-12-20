@@ -23,12 +23,14 @@ import {
   UserCheck,
   Clock,
   Lock,
+  Flag,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { AvatarCropModal, type AvatarOutputSize } from '../common/AvatarCropModal';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { StoredFileButton, StoredImage, StoredVideo } from '../common/StoredMedia';
 import { GroupOwnershipModal } from './GroupOwnershipModal';
+import { ReportUserModal } from './ReportUserModal';
 import {
   ALLOWED_IMAGE_TYPES,
   CHAT_THEMES,
@@ -112,6 +114,7 @@ export function ChatDetailsPanel({
   const groupAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const [friendBusy, setFriendBusy] = useState(false);
   const [confirmUnfriendOpen, setConfirmUnfriendOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<UserPublicProfile | null>(null);
 
   const [editingGroupName, setEditingGroupName] = useState(false);
   const [groupNameDraft, setGroupNameDraft] = useState(conversation.groupName || '');
@@ -852,8 +855,19 @@ export function ChatDetailsPanel({
                       </p>
                     </div>
                   </div>
-                  {(canTransferToTarget || canManageAdmin || canModerateTarget) && (
+                  {(canTransferToTarget || canManageAdmin || canModerateTarget || (!isSelf && p)) && (
                     <div className="flex items-center gap-0.5 shrink-0">
+                      {!isSelf && p && (
+                        <button
+                          type="button"
+                          onClick={() => setReportTarget(p)}
+                          title={t('report.actionLabel')}
+                          aria-label={t('report.actionLabel')}
+                          className="p-1 rounded-lg text-[#9A9A92] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                        >
+                          <Flag className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       {canTransferToTarget && (
                         <button
                           type="button"
@@ -1225,14 +1239,26 @@ export function ChatDetailsPanel({
       {/* Danger Zone */}
       <div className="p-4 space-y-1">
         {!isGroup && partner && (
-          <button
-            type="button"
-            onClick={handleToggleBlock}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors cursor-pointer"
-          >
-            <Ban className="w-4 h-4" />
-            {isBlocked ? t('details.unblockUser') : t('details.blockUser')}
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={handleToggleBlock}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors cursor-pointer"
+            >
+              <Ban className="w-4 h-4" />
+              {isBlocked ? t('details.unblockUser') : t('details.blockUser')}
+            </button>
+            {partner.uid !== currentUser.uid && (
+              <button
+                type="button"
+                onClick={() => setReportTarget(partner)}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+              >
+                <Flag className="w-4 h-4" />
+                {t('details.reportUser')}
+              </button>
+            )}
+          </>
         )}
 
         {isGroupOwner && conversation.participants.length > 1 && (
@@ -1367,6 +1393,14 @@ export function ChatDetailsPanel({
           onCancel={() => setConfirmUnfriendOpen(false)}
         />
       )}
+
+      <ReportUserModal
+        open={Boolean(reportTarget)}
+        reporter={currentUser}
+        target={reportTarget}
+        conversationId={conversation.id}
+        onClose={() => setReportTarget(null)}
+      />
     </aside>
   );
 }

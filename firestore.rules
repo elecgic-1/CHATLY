@@ -516,6 +516,38 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidUserReport(data, reportId) {
+      return data.keys().hasAll([
+          'id', 'reporterUid', 'reporterUsername', 'reporterDisplayName',
+          'reportedUid', 'reportedUsername', 'reportedDisplayName',
+          'category', 'reason', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'reporterUid', 'reporterUsername', 'reporterDisplayName',
+          'reportedUid', 'reportedUsername', 'reportedDisplayName',
+          'conversationId', 'category', 'reason', 'status',
+          'adminNote', 'reviewedBy', 'reviewedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == reportId
+        && isValidId(data.reporterUid)
+        && isValidId(data.reportedUid)
+        && data.reporterUid != data.reportedUid
+        && data.reporterUsername is string && data.reporterUsername.size() >= 3 && data.reporterUsername.size() <= 24
+        && data.reporterDisplayName is string && data.reporterDisplayName.size() >= 1 && data.reporterDisplayName.size() <= 60
+        && data.reportedUsername is string && data.reportedUsername.size() >= 3 && data.reportedUsername.size() <= 24
+        && data.reportedDisplayName is string && data.reportedDisplayName.size() >= 1 && data.reportedDisplayName.size() <= 60
+        && (!('conversationId' in data) || isValidId(data.conversationId))
+        && data.category in ['spam', 'harassment', 'inappropriate', 'scam', 'impersonation', 'other']
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 500
+        && data.status in ['pending', 'reviewed', 'resolved', 'dismissed']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500))
+        && (!('reviewedBy' in data) || isValidId(data.reviewedBy))
+        && (!('reviewedAt' in data) || data.reviewedAt == null || data.reviewedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid);
@@ -1195,6 +1227,43 @@ service cloud.firestore {
         && isValidId(inviteCode)
         && isConversationParticipant(existing().conversationId)
         && request.auth.uid in get(/databases/$(database)/documents/conversations/$(existing().conversationId)).data.adminIds;
+    }
+
+    match /userReports/{reportId} {
+      allow get: if isSignedIn()
+        && isValidId(reportId)
+        && (isAdmin() || existing().reporterUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && request.query.limit != null && request.query.limit <= 200
+        && (isAdmin() || resource.data.reporterUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && isValidUserReport(incoming(), reportId)
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !('adminNote' in incoming())
+        && !('reviewedBy' in incoming())
+        && !('reviewedAt' in incoming())
+        && exists(/databases/$(database)/documents/users/$(incoming().reportedUid))
+        && (!('conversationId' in incoming()) || isConversationParticipant(incoming().conversationId));
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidUserReport(incoming(), reportId)
+        && incoming().id == existing().id
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().reportedUid == existing().reportedUid
+        && incoming().category == existing().category
+        && incoming().reason == existing().reason
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().reviewedBy == request.auth.uid
+        && incoming().reviewedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminNote', 'reviewedBy', 'reviewedAt', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(reportId);
     }
   }
 }

@@ -36,6 +36,7 @@ import { CreateGroupModal } from '../../components/chat/CreateGroupModal';
 import { CreatePollModal } from '../../components/chat/CreatePollModal';
 import { StatusNoteModal } from '../../components/chat/StatusNoteModal';
 import { ForwardModal } from '../../components/chat/ForwardModal';
+import { ReportUserModal } from '../../components/chat/ReportUserModal';
 import {
   getOrCreateDirectConversation,
   subscribeConversationMembers,
@@ -119,6 +120,10 @@ export default function MainChatPage() {
   const [showCreatePollModal, setShowCreatePollModal] = useState(false);
   const [showStatusNoteModal, setShowStatusNoteModal] = useState(false);
   const [forwardingMessage, setForwardingMessage] = useState<ChatMessage | null>(null);
+  const [sidebarReportTarget, setSidebarReportTarget] = useState<{
+    user: UserPublicProfile;
+    conversationId: string;
+  } | null>(null);
   const [lightboxMedia, setLightboxMedia] = useState<{
     url: string;
     title?: string;
@@ -703,6 +708,9 @@ export default function MainChatPage() {
               onOpenCreateGroup={() => setShowCreateGroupModal(true)}
               onOpenStatusNote={() => setShowStatusNoteModal(true)}
               onStartDirectWithUser={handleStartDirectChat}
+              onReportUser={(user, convId) =>
+                setSidebarReportTarget({ user, conversationId: convId })
+              }
             />
           </div>
 
@@ -1091,6 +1099,14 @@ export default function MainChatPage() {
           showToast(t('chat.msgForwarded'), 'success');
         }}
         onClose={() => setForwardingMessage(null)}
+      />
+
+      <ReportUserModal
+        open={Boolean(sidebarReportTarget)}
+        reporter={profile}
+        target={sidebarReportTarget?.user || null}
+        conversationId={sidebarReportTarget?.conversationId}
+        onClose={() => setSidebarReportTarget(null)}
       />
 
       {/* Lightbox Image & Video Preview */}

@@ -12,6 +12,7 @@ import {
   Archive,
   ArchiveRestore,
   MoreHorizontal,
+  Flag,
 } from 'lucide-react';
 import { ChatlyLogo } from '../common/ChatlyLogo';
 import { Avatar } from '../common/Avatar';
@@ -42,6 +43,7 @@ interface ChatSidebarProps {
   onOpenCreateGroup: () => void;
   onOpenStatusNote: () => void;
   onStartDirectWithUser: (user: UserPublicProfile) => void;
+  onReportUser?: (user: UserPublicProfile, conversationId: string) => void;
 }
 
 export function ChatSidebar({
@@ -62,6 +64,7 @@ export function ChatSidebar({
   onOpenCreateGroup,
   onOpenStatusNote,
   onStartDirectWithUser,
+  onReportUser,
 }: ChatSidebarProps) {
   const { t } = useLanguage();
   const { friendIds } = useAuth();
@@ -566,6 +569,24 @@ export function ChatSidebar({
                         </>
                       )}
                     </button>
+                    {conv.type === 'direct' && onReportUser && (() => {
+                      const partnerUid = conv.participants.find((id) => id !== currentUser.uid);
+                      const partner = partnerUid ? profilesMap[partnerUid] : undefined;
+                      if (!partner || partner.uid === currentUser.uid) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuConvId(null);
+                            onReportUser(partner, conv.id);
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                        >
+                          <Flag className="w-3.5 h-3.5" />
+                          <span>{t('details.reportUser')}</span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 )}
               </div>

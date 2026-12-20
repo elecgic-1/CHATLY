@@ -18,9 +18,17 @@ import {
   MailCheck,
   Loader2,
   X,
+  ArrowUpCircle,
+  CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
+import {
+  evaluateDesktopUpdateStatus,
+  readDesktopBuildInfo,
+  UpdatePromptModal,
+} from '../../components/common/UpdateNotifier';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -35,7 +43,7 @@ import {
 } from '../../services/users/userService';
 import { requestPushNotificationsPermission } from '../../services/notifications/notificationService';
 import { logoutCurrentUser, requestRegistrationOtp } from '../../services/auth/authService';
-import { fetchPublicDesktopDownloadUrl } from '../../services/admin/adminService';
+import { fetchAdminConfig, fetchPublicDesktopDownloadUrl } from '../../services/admin/adminService';
 import {
   cancelSelfAccountDeletion,
   formatDeletionRemaining,
@@ -43,7 +51,13 @@ import {
   scheduleSelfAccountDeletion,
   verifyOwnEmailForDeletion,
 } from '../../services/users/accountDeletionService';
-import type { AppLanguage, DeviceSessionRecord, ThemeMode, UserSettings } from '../../types/chatly';
+import type {
+  AdminAppConfig,
+  AppLanguage,
+  DeviceSessionRecord,
+  ThemeMode,
+  UserSettings,
+} from '../../types/chatly';
 import { formatConversationTime } from '../../utils/validation';
 
 export default function SettingsPage() {
@@ -61,6 +75,14 @@ export default function SettingsPage() {
   const [revoking, setRevoking] = useState(false);
   const [downloadUrl, setDownloadUrl] = useState('');
 
+  // Desktop version & update check state
+  const [currentVersion, setCurrentVersion] = useState('');
+  const [currentBuildCode, setCurrentBuildCode] = useState('');
+  const [releaseConfig, setReleaseConfig] = useState<AdminAppConfig | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckError, setUpdateCheckError] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+
   // Permanent account deletion modal state
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
@@ -75,7 +97,18 @@ export default function SettingsPage() {
     typeof window !== 'undefined' && Boolean(window.chatlyDesktop?.isDesktop);
 
   useEffect(() => {
-    if (isDesktopApp) return;
+    if (isDesktopApp) {
+      let cancelled = false;
+      Promise.all([readDesktopBuildInfo(), fetchAdminConfig()]).then(([info, cfg]) => {
+        if (cancelled) return;
+        setCurrentVersion(info.version);
+        setCurrentBuildCode(info.buildCode);
+        setReleaseConfig(cfg);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     let cancelled = false;
     fetchPublicDesktopDownloadUrl().then((url) => {
       if (!cancelled && url) setDownloadUrl(url);
@@ -212,6 +245,49 @@ export default function SettingsPage() {
       showToast(t('settings.pushEnabled'), 'success');
     } else {
       persistSettings({ ...settings, pushNotifications: false });
+    }
+  };
+
+  const updateEval = evaluateDesktopUpdateStatus({
+    currentVersion,
+    currentBuildCode,
+    config: releaseConfig,
+  });
+
+  const handleCheckForUpdate = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateCheckError(false);
+    try {
+      const [info, cfg] = await Promise.all([readDesktopBuildInfo(), fetchAdminConfig()]);
+      setCurrentVersion(info.version);
+      setCurrentBuildCode(info.buildCode);
+      setReleaseConfig(cfg);
+      const nextEval = evaluateDesktopUpdateStatus({
+        currentVersion: info.version,
+        currentBuildCode: info.buildCode,
+        config: cfg,
+      });
+      if (nextEval.status === 'update-available') {
+        showToast(
+          t('settings.updateAvailableToast', { version: `v${nextEval.latestVersion}` }),
+          'info'
+        );
+      } else if (nextEval.status === 'up-to-date') {
+        showToast(
+          t('settings.upToDateToast', {
+            version: info.version ? `v${info.version}` : `v${nextEval.latestVersion}`,
+          }),
+          'success'
+        );
+      } else {
+        showToast(t('settings.noUpdateInfo'), 'info');
+      }
+    } catch {
+      setUpdateCheckError(true);
+      showToast(t('settings.checkUpdateFailed'), 'error');
+    } finally {
+      setCheckingUpdate(false);
     }
   };
 
@@ -553,6 +629,90 @@ export default function SettingsPage() {
           </div>
         </section>
 
+        {/* Version & Updates (Desktop App) */}
+        {isDesktopApp && (
+          <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ArrowUpCircle className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                    {t('settings.versionTitle')}
+                  </h2>
+                  <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                    {t('settings.versionDesc')}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={handleCheckForUpdate}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                {checkingUpdate ? t('settings.checkingUpdate') : t('settings.checkForUpdate')}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] p-4 space-y-1">
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                  {t('settings.currentVersion')}
+                </p>
+                <p className="font-mono text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                  {currentVersion ? `v${currentVersion}` : '—'}
+                </p>
+                <p className="font-mono text-[11px] text-[#85847E] truncate">
+                  {currentBuildCode || t('settings.noFormatCode')}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] p-4 space-y-1">
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                  {t('settings.newestVersion')}
+                </p>
+                <p className="font-mono text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                  {updateEval.latestVersion ? `v${updateEval.latestVersion}` : '—'}
+                </p>
+                <p className="font-mono text-[11px] text-[#85847E] truncate">
+                  {updateEval.targetFormatCode || t('settings.noFormatCode')}
+                </p>
+              </div>
+            </div>
+
+            {updateCheckError ? (
+              <p className="text-xs text-rose-600 dark:text-rose-400">
+                {t('settings.checkUpdateFailed')}
+              </p>
+            ) : updateEval.status === 'update-available' ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-3">
+                <p className="text-xs font-medium text-[#2563EB] dark:text-[#60A5FA]">
+                  {t('settings.updateAvailable', { version: `v${updateEval.latestVersion}` })}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setUpdateModalOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {t('settings.viewUpdate')}
+                </button>
+              </div>
+            ) : updateEval.status === 'up-to-date' ? (
+              <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{t('settings.upToDate')}</span>
+              </div>
+            ) : releaseConfig ? (
+              <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                {t('settings.noUpdateInfo')}
+              </p>
+            ) : null}
+          </section>
+        )}
+
         {/* Danger Zone: Permanent Account Deletion */}
         {!isAdmin && (
           <section className="rounded-2xl border border-rose-500/30 bg-white dark:bg-[#181816] p-6 space-y-4">
@@ -726,6 +886,22 @@ export default function SettingsPage() {
           </div>,
           document.body
         )}
+
+      {/* Manual Update Modal from Settings */}
+      {isDesktopApp && releaseConfig && updateEval.status === 'update-available' && (
+        <UpdatePromptModal
+          open={updateModalOpen}
+          latestVersion={updateEval.latestVersion}
+          currentVersion={currentVersion}
+          title={releaseConfig.updateTitle}
+          notes={releaseConfig.updateNotes}
+          downloadUrl={releaseConfig.desktopDownloadUrl}
+          onClose={() => setUpdateModalOpen(false)}
+          onRemindLater={() => setUpdateModalOpen(false)}
+          onSkipVersion={() => setUpdateModalOpen(false)}
+          onUpdateNow={() => setUpdateModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

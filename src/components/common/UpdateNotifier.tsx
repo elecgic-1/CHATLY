@@ -267,6 +267,99 @@ export function UpdatePromptModal({
   );
 }
 
+export interface DesktopUpdateEvaluation {
+  status: 'none' | 'up-to-date' | 'update-available';
+  latestVersion: string;
+  targetFormatCode: string;
+}
+
+export async function readDesktopBuildInfo(): Promise<{ version: string; buildCode: string }> {
+  const bridge = typeof window !== 'undefined' ? window.chatlyDesktop : undefined;
+  if (!bridge) return { version: '', buildCode: '' };
+
+  if (bridge.getBuildInfo) {
+    try {
+      const info = await bridge.getBuildInfo();
+      return {
+        version: normalizeVersion(info?.version),
+        buildCode: (info?.buildCode ?? '').trim(),
+      };
+    } catch {
+      // fall through to individual getters
+    }
+  }
+
+  let version = '';
+  let buildCode = '';
+  await Promise.all([
+    bridge.getAppVersion
+      ? bridge
+          .getAppVersion()
+          .then((ver) => {
+            version = normalizeVersion(ver);
+          })
+          .catch(() => {})
+      : Promise.resolve(),
+    bridge.getBuildCode
+      ? bridge
+          .getBuildCode()
+          .then((code) => {
+            buildCode = (code ?? '').trim();
+          })
+          .catch(() => {})
+      : Promise.resolve(),
+  ]);
+  return { version, buildCode };
+}
+
+export function evaluateDesktopUpdateStatus(params: {
+  currentVersion: string | null | undefined;
+  currentBuildCode: string | null | undefined;
+  config: AdminAppConfig | null | undefined;
+}): DesktopUpdateEvaluation {
+  const latestVersion = normalizeVersion(params.config?.latestDesktopVersion);
+  const targetFormatCode = (params.config?.updateNoticeId ?? '').trim();
+
+  if (!latestVersion) {
+    return { status: 'none', latestVersion: '', targetFormatCode: '' };
+  }
+
+  const normalizedCurrentVer = normalizeVersion(params.currentVersion ?? '');
+  const normalizedCurrentCode = (params.currentBuildCode ?? '').trim().toLowerCase();
+  const normalizedTargetCode = targetFormatCode.toLowerCase();
+
+  if (!targetFormatCode) {
+    // Version is configured without a format code: compare versions only for Settings display.
+    if (normalizedCurrentVer && compareSemverVersions(latestVersion, normalizedCurrentVer) <= 0) {
+      return { status: 'up-to-date', latestVersion, targetFormatCode: '' };
+    }
+    return { status: 'none', latestVersion, targetFormatCode: '' };
+  }
+
+  // Exact match: this Desktop build already carries the noticed format code.
+  if (normalizedCurrentCode && normalizedCurrentCode === normalizedTargetCode) {
+    return { status: 'up-to-date', latestVersion, targetFormatCode };
+  }
+
+  // Never prompt a newer Desktop version to downgrade to an older noticed version.
+  if (normalizedCurrentVer && compareSemverVersions(latestVersion, normalizedCurrentVer) < 0) {
+    return { status: 'up-to-date', latestVersion, targetFormatCode };
+  }
+
+  const isLegacyNoCode =
+    !normalizedCurrentCode &&
+    (!normalizedCurrentVer ||
+      compareSemverVersions(normalizedCurrentVer, LEGACY_NO_CODE_MAX_VERSION) <= 0);
+  const isOldFormatCode =
+    Boolean(normalizedCurrentCode) && normalizedCurrentCode !== normalizedTargetCode;
+
+  if (isLegacyNoCode || isOldFormatCode) {
+    return { status: 'update-available', latestVersion, targetFormatCode };
+  }
+
+  return { status: 'up-to-date', latestVersion, targetFormatCode };
+}
+
 export function UpdateNotifier() {
   const isDesktopApp =
     typeof window !== 'undefined' &&
@@ -287,38 +380,15 @@ export function UpdateNotifier() {
     }
 
     let active = true;
-    const bridge = window.chatlyDesktop;
-    const versionTask = bridge?.getBuildInfo
-      ? bridge
-          .getBuildInfo()
-          .then((info) => {
-            if (!active || !info) return;
-            if (info.version) setCurrentVersion(normalizeVersion(info.version));
-            if (info.buildCode) setCurrentBuildCode(info.buildCode.trim());
-          })
-          .catch(() => {})
-      : Promise.all([
-          bridge?.getAppVersion
-            ? bridge
-                .getAppVersion()
-                .then((ver) => {
-                  if (active) setCurrentVersion(normalizeVersion(ver));
-                })
-                .catch(() => {})
-            : Promise.resolve(),
-          bridge?.getBuildCode
-            ? bridge
-                .getBuildCode()
-                .then((code) => {
-                  if (active && code) setCurrentBuildCode(code.trim());
-                })
-                .catch(() => {})
-            : Promise.resolve(),
-        ]);
-
-    Promise.resolve(versionTask).finally(() => {
-      if (active) setVersionChecked(true);
-    });
+    readDesktopBuildInfo()
+      .then((info) => {
+        if (!active) return;
+        if (info.version) setCurrentVersion(info.version);
+        if (info.buildCode) setCurrentBuildCode(info.buildCode);
+      })
+      .finally(() => {
+        if (active) setVersionChecked(true);
+      });
 
     const unsubscribe = subscribePublicAppConfig((nextCfg) => {
       if (active) setConfig(nextCfg);
@@ -332,38 +402,18 @@ export function UpdateNotifier() {
 
   if (!isDesktopApp || !versionChecked || !config) return null;
 
-  const latestVersion = normalizeVersion(config.latestDesktopVersion);
-  const targetFormatCode = (config.updateNoticeId ?? '').trim();
-  // A valid Notice must specify both target version and build format code.
-  if (!latestVersion || !targetFormatCode) return null;
+  const evaluation = evaluateDesktopUpdateStatus({
+    currentVersion,
+    currentBuildCode,
+    config,
+  });
 
-  const normalizedCurrentCode = currentBuildCode.trim().toLowerCase();
-  const normalizedTargetCode = targetFormatCode.toLowerCase();
-
-  // Exact match: this Desktop build already has the noticed format code.
-  if (normalizedCurrentCode && normalizedCurrentCode === normalizedTargetCode) {
+  if (evaluation.status !== 'update-available' || !evaluation.targetFormatCode) {
     return null;
   }
 
-  // Never prompt a newer Desktop version to update back to an older noticed version.
-  if (currentVersion && compareSemverVersions(latestVersion, currentVersion) < 0) {
-    return null;
-  }
-
-  // Show popup ONLY when:
-  // 1) Legacy Desktop build (<= 1.0.5 or no version API) has no format code yet, OR
-  // 2) Desktop build carries an older / different format code than the noticed code.
-  const isLegacyNoCode =
-    !normalizedCurrentCode &&
-    (!currentVersion || compareSemverVersions(currentVersion, LEGACY_NO_CODE_MAX_VERSION) <= 0);
-  const isOldFormatCode =
-    Boolean(normalizedCurrentCode) && normalizedCurrentCode !== normalizedTargetCode;
-
-  if (!isLegacyNoCode && !isOldFormatCode) {
-    return null;
-  }
-
-  const noticeKey = targetFormatCode;
+  const latestVersion = evaluation.latestVersion;
+  const noticeKey = evaluation.targetFormatCode;
 
   // This specific format code notice was already acknowledged once on this Desktop install.
   if (seenNotices[noticeKey]) {

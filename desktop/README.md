@@ -39,4 +39,4 @@ Dự án đã có sẵn file `.github/workflows/desktop-build.yml`.
 1. Đẩy code lên GitHub.
 2. Vào tab **Actions** → chọn **Build Chatly Desktop**.
 3. Bấm **Run workflow** (có thể nhập luôn link Render của bạn).
-4. Đợi vài phút rồi tải file cài `Chatly-Setup.exe` ở mục **Artifacts**.
+4. Đợi vài phút rồi tải file cài `chatly_setup_v<phiên-bản>.exe` (ví dụ `chatly_setup_v1.0.5.exe`) ở mục **Artifacts**.

@@ -7,6 +7,10 @@ on:
         description: 'URL web Chatly (vd: https://chatly.devs.li)'
         required: false
         default: ''
+      version:
+        description: 'Phiên bản build (vd: 26.12.2 — để trống dùng version trong desktop/package.json)'
+        required: false
+        default: ''
       build_code:
         description: 'Mã định dạng riêng cho bản build (để trống sẽ tự tạo mã mới mỗi lần build)'
         required: false
@@ -39,6 +43,28 @@ jobs:
           node -e "const fs = require('fs'); fs.writeFileSync('config.json', JSON.stringify({ appUrl: process.env.INPUT_URL }, null, 2));"
         env:
           INPUT_URL: ${{ github.event.inputs.app_url }}
+
+      - name: Set desktop version (if provided)
+        if: github.event.inputs.version != ''
+        shell: bash
+        run: |
+          node -e "
+            const fs = require('fs');
+            const raw = String(process.env.INPUT_VERSION || '').trim().replace(/^v/i, '');
+            const m = raw.match(/^(\d+)\.(\d+)\.(\d+)$/);
+            if (!m) {
+              console.error('[Chatly] Invalid version format:', raw, '(expected YY.MM.X, e.g. 26.12.2)');
+              process.exit(1);
+            }
+            const normalized = [Number(m[1]), Number(m[2]), Number(m[3])].join('.');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const prev = pkg.version;
+            pkg.version = normalized;
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+            console.log('[Chatly] Set build version: v' + prev + ' -> v' + normalized);
+          "
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
 
       - name: Sync version format code (build-info.json)
         shell: bash

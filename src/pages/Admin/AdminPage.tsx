@@ -624,63 +624,72 @@ export function AdminPage() {
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actorUid) return;
+
+    const cleanVer = (config.latestDesktopVersion ?? '').trim().replace(/^v/i, '');
+    const cleanCode = sanitizeNoticeParam(config.updateNoticeId);
+
+    if (cleanVer && !cleanCode) {
+      showToast(t('admin.noticeFormatCodeRequired'), 'error');
+      return;
+    }
+    if (cleanCode && !cleanVer) {
+      showToast(t('admin.noticeVersionRequired'), 'error');
+      return;
+    }
+
+    const isPublishingNotice =
+      Boolean(cleanVer && cleanCode) &&
+      (cleanVer !== activePublishedNotice.version || cleanCode !== activePublishedNotice.noticeId);
+
     setSavingConfig(true);
     try {
-      await saveAdminConfig(actorUid, {
-        maintenanceMode: config.maintenanceMode,
-        maintenanceMessage: config.maintenanceMessage,
-        minDesktopVersion: config.minDesktopVersion,
-        desktopDownloadUrl: config.desktopDownloadUrl,
-        latestDesktopVersion: config.latestDesktopVersion ?? '',
-        updateTitle: config.updateTitle ?? '',
-        updateNotes: config.updateNotes ?? '',
-        updateNoticeId: config.updateNoticeId ?? '',
-      });
-      showToast(t('admin.configSaved'), 'success');
+      if (isPublishingNotice) {
+        const { version, noticeId } = await publishDesktopUpdateNotice(actorUid, {
+          maintenanceMode: config.maintenanceMode,
+          maintenanceMessage: config.maintenanceMessage,
+          minDesktopVersion: config.minDesktopVersion,
+          desktopDownloadUrl: config.desktopDownloadUrl,
+          latestDesktopVersion: cleanVer,
+          updateTitle: config.updateTitle ?? '',
+          updateNotes: config.updateNotes ?? '',
+          updateNoticeId: cleanCode,
+        });
+        setConfig((prev) => ({
+          ...prev,
+          latestDesktopVersion: version,
+          updateNoticeId: noticeId,
+        }));
+        setActivePublishedNotice({ version, noticeId });
+        showToast(t('admin.releaseSavedNoticeToast', { version: `v${version}` }), 'success');
+      } else {
+        await saveAdminConfig(actorUid, {
+          maintenanceMode: config.maintenanceMode,
+          maintenanceMessage: config.maintenanceMessage,
+          minDesktopVersion: config.minDesktopVersion,
+          desktopDownloadUrl: config.desktopDownloadUrl,
+          latestDesktopVersion: cleanVer,
+          updateTitle: config.updateTitle ?? '',
+          updateNotes: config.updateNotes ?? '',
+          updateNoticeId: cleanCode,
+        });
+        setConfig((prev) => ({
+          ...prev,
+          latestDesktopVersion: cleanVer,
+          updateNoticeId: cleanCode,
+        }));
+        setActivePublishedNotice({ version: cleanVer, noticeId: cleanCode });
+        showToast(
+          cleanVer && cleanCode
+            ? t('admin.releaseSavedNoticeToast', { version: `v${cleanVer}` })
+            : t('admin.configSaved'),
+          'success'
+        );
+      }
       await loadAll(true);
     } catch (err) {
       showToast(t('admin.configSaveFailed'), 'error', err instanceof Error ? err.message : undefined);
     } finally {
       setSavingConfig(false);
-    }
-  };
-
-  const handlePublishNotice = async () => {
-    if (!actorUid) return;
-    if (!config.latestDesktopVersion?.trim()) {
-      showToast(t('admin.noticeVersionRequired'), 'error');
-      return;
-    }
-    const cleanVer = config.latestDesktopVersion.trim().replace(/^v/i, '');
-    const targetParam = sanitizeNoticeParam(config.updateNoticeId);
-    if (!targetParam) {
-      showToast(t('admin.noticeFormatCodeRequired'), 'error');
-      return;
-    }
-    setPublishingNotice(true);
-    try {
-      const { version, noticeId } = await publishDesktopUpdateNotice(actorUid, {
-        maintenanceMode: config.maintenanceMode,
-        maintenanceMessage: config.maintenanceMessage,
-        minDesktopVersion: config.minDesktopVersion,
-        desktopDownloadUrl: config.desktopDownloadUrl,
-        latestDesktopVersion: cleanVer,
-        updateTitle: config.updateTitle ?? '',
-        updateNotes: config.updateNotes ?? '',
-        updateNoticeId: targetParam,
-      });
-      setConfig((prev) => ({
-        ...prev,
-        latestDesktopVersion: version,
-        updateNoticeId: noticeId,
-      }));
-      setActivePublishedNotice({ version, noticeId });
-      showToast(t('admin.noticeSentToast', { version: `v${version}` }), 'success');
-      await loadAll(true);
-    } catch (err) {
-      showToast(t('admin.configSaveFailed'), 'error', err instanceof Error ? err.message : undefined);
-    } finally {
-      setPublishingNotice(false);
     }
   };
 
@@ -1657,76 +1666,20 @@ export function AdminPage() {
               {section === 'release' && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 animate-chatly-in">
                   <div className="space-y-5">
-                    {/* Download Link */}
+                    {/* Unified Desktop Release & Update Notification */}
                     <form
                       onSubmit={handleSaveConfig}
                       className="rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-5 sm:p-6 space-y-4"
                     >
-                      <div className="flex items-start gap-2.5">
-                        <Download className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
-                        <div>
-                          <h2 className="font-display text-base font-semibold">
-                            {t('admin.releaseDownloadTitle')}
-                          </h2>
-                          <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                            {t('admin.releaseDownloadDesc')}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-1">
-                          {t('admin.desktopDownloadUrl')}
-                        </label>
-                        <input
-                          type="url"
-                          maxLength={500}
-                          value={config.desktopDownloadUrl}
-                          onChange={(e) =>
-                            setConfig((prev) => ({ ...prev, desktopDownloadUrl: e.target.value }))
-                          }
-                          placeholder="https://github.com/..."
-                          className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-1">
-                          {t('admin.minDesktopVersion')}
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={32}
-                          value={config.minDesktopVersion}
-                          onChange={(e) =>
-                            setConfig((prev) => ({ ...prev, minDesktopVersion: e.target.value }))
-                          }
-                          placeholder="26.12.1"
-                          className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm font-mono focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
-                        />
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={savingConfig}
-                        className="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] hover:bg-[#2563EB] dark:hover:bg-[#3B82F6] text-white dark:text-[#141413] dark:hover:text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        {savingConfig && <Loader2 className="w-4 h-4 animate-spin" />}
-                        {t('admin.saveSettings')}
-                      </button>
-                    </form>
-
-                    {/* One-time Update Notification */}
-                    <section className="rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-5 sm:p-6 space-y-4">
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-start gap-2.5">
                           <ArrowUpCircle className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
                           <div>
                             <h2 className="font-display text-base font-semibold">
-                              {t('admin.updateSectionTitle')}
+                              {t('admin.releaseCardTitle')}
                             </h2>
                             <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                              {t('admin.updateOnceDesc')}
+                              {t('admin.releaseCardDesc')}
                             </p>
                           </div>
                         </div>
@@ -1752,7 +1705,7 @@ export function AdminPage() {
                           </span>
                           <button
                             type="button"
-                            disabled={publishingNotice}
+                            disabled={publishingNotice || savingConfig}
                             onClick={handleClearNotice}
                             className="text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:underline cursor-pointer disabled:opacity-50 shrink-0"
                           >
@@ -1761,10 +1714,26 @@ export function AdminPage() {
                         </div>
                       )}
 
+                      <div>
+                        <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-1">
+                          {t('admin.releaseLinkLabel')}
+                        </label>
+                        <input
+                          type="url"
+                          maxLength={500}
+                          value={config.desktopDownloadUrl}
+                          onChange={(e) =>
+                            setConfig((prev) => ({ ...prev, desktopDownloadUrl: e.target.value }))
+                          }
+                          placeholder="https://github.com/..."
+                          className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
+                        />
+                      </div>
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-1">
-                            {t('admin.latestDesktopVersion')}
+                            {t('admin.releaseVersionLabel')}
                           </label>
                           <input
                             type="text"
@@ -1785,7 +1754,7 @@ export function AdminPage() {
                         <div>
                           <div className="flex items-center justify-between gap-2 mb-1">
                             <label className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] truncate">
-                              {t('admin.noticeParamLabel')}
+                              {t('admin.releaseFormatCodeLabel')}
                             </label>
                             <button
                               type="button"
@@ -1869,21 +1838,12 @@ export function AdminPage() {
                           {t('admin.previewUpdate')}
                         </button>
                         <button
-                          type="button"
-                          disabled={
-                            publishingNotice ||
-                            !config.latestDesktopVersion?.trim() ||
-                            !sanitizeNoticeParam(config.updateNoticeId)
-                          }
-                          onClick={handlePublishNotice}
+                          type="submit"
+                          disabled={savingConfig || publishingNotice}
                           className="inline-flex items-center justify-center gap-2 flex-1 py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
                         >
-                          {publishingNotice ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Megaphone className="w-4 h-4" />
-                          )}
-                          {t('admin.sendNoticeBtn')}
+                          {savingConfig && <Loader2 className="w-4 h-4 animate-spin" />}
+                          {t('admin.saveReleaseBtn')}
                         </button>
                       </div>
 
@@ -1916,7 +1876,7 @@ export function AdminPage() {
                           </div>
                         </div>
                       )}
-                    </section>
+                    </form>
                   </div>
 
                   <div className="space-y-5">

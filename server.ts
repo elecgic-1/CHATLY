@@ -1,6 +1,8 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -842,6 +844,428 @@ async function startServer() {
     }
 
     res.json({ iceServers });
+  });
+
+  // Safe authenticated link preview metadata endpoint
+  interface LinkPreviewPayload {
+    url: string;
+    domain: string;
+    title: string;
+    description: string;
+    image: string;
+    siteName: string;
+    isVideo: boolean;
+    videoId?: string;
+    isShort?: boolean;
+  }
+
+  const linkPreviewCache = new Map<string, { data: LinkPreviewPayload | null; expiresAt: number }>();
+  const LINK_PREVIEW_TTL_MS = 30 * 60 * 1000;
+  const LINK_PREVIEW_NEG_TTL_MS = 2 * 60 * 1000;
+  const LINK_PREVIEW_MAX_CACHE = 300;
+  const LINK_PREVIEW_MAX_BYTES = 512 * 1024;
+  const LINK_PREVIEW_TIMEOUT_MS = 5000;
+  const LINK_PREVIEW_MAX_REDIRECTS = 3;
+
+  function setLinkPreviewCache(key: string, data: LinkPreviewPayload | null): void {
+    if (linkPreviewCache.size >= LINK_PREVIEW_MAX_CACHE) {
+      const oldestKey = linkPreviewCache.keys().next().value;
+      if (oldestKey) linkPreviewCache.delete(oldestKey);
+    }
+    linkPreviewCache.set(key, {
+      data,
+      expiresAt: Date.now() + (data ? LINK_PREVIEW_TTL_MS : LINK_PREVIEW_NEG_TTL_MS),
+    });
+  }
+
+  function isPrivateOrReservedIpv4(ip: string): boolean {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 0 && (parts[2] === 0 || parts[2] === 2)) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 198 && (b === 18 || b === 19 || (b === 51 && parts[2] === 100))) return true;
+    if (a === 203 && b === 0 && parts[2] === 113) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+
+  function isPrivateOrReservedIp(ip: string): boolean {
+    const kind = net.isIP(ip);
+    if (kind === 4) return isPrivateOrReservedIpv4(ip);
+    if (kind === 6) {
+      const lower = ip.toLowerCase();
+      if (lower === '::' || lower === '::1') return true;
+      if (lower.startsWith('::ffff:')) {
+        const mapped = lower.slice('::ffff:'.length);
+        if (net.isIP(mapped) === 4) return isPrivateOrReservedIpv4(mapped);
+        return true;
+      }
+      if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
+      if (lower.startsWith('fe8') || lower.startsWith('fe9') || lower.startsWith('fea') || lower.startsWith('feb')) {
+        return true;
+      }
+      if (lower.startsWith('ff')) return true;
+      return false;
+    }
+    return true;
+  }
+
+  async function validatePublicHttpUrl(raw: string): Promise<URL | null> {
+    if (!raw || raw.length > 2048) return null;
+    let parsed: URL;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      return null;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    if (parsed.port && parsed.port !== '80' && parsed.port !== '443') return null;
+
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')
+    ) {
+      return null;
+    }
+
+    if (net.isIP(host)) {
+      return isPrivateOrReservedIp(host) ? null : parsed;
+    }
+
+    try {
+      const records = await dns.lookup(host, { all: true, verbatim: true });
+      if (!records.length) return null;
+      for (const rec of records) {
+        if (isPrivateOrReservedIp(rec.address)) {
+          return null;
+        }
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function sanitizeExternalUrl(raw: string, baseUrl?: string): string {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    try {
+      const resolved = baseUrl ? new URL(trimmed, baseUrl) : new URL(trimmed);
+      if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return '';
+      if (resolved.username || resolved.password) return '';
+      return resolved.toString();
+    } catch {
+      return '';
+    }
+  }
+
+  function decodeHtmlEntities(input: string): string {
+    return input
+      .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+        const code = parseInt(hex, 16);
+        return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&#(\d+);/g, (_m, dec) => {
+        const code = parseInt(dec, 10);
+        return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&nbsp;/g, ' ')
+      .trim();
+  }
+
+  function parseHtmlMeta(html: string): {
+    title: string;
+    description: string;
+    image: string;
+    siteName: string;
+    type: string;
+  } {
+    const metaValues = new Map<string, string>();
+    const metaTagRegex = /<meta\b[^>]*>/gi;
+    let tagMatch: RegExpExecArray | null;
+    while ((tagMatch = metaTagRegex.exec(html)) !== null) {
+      const tag = tagMatch[0];
+      const attrRegex = /([a-zA-Z_:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+      let key = '';
+      let content = '';
+      let attrMatch: RegExpExecArray | null;
+      while ((attrMatch = attrRegex.exec(tag)) !== null) {
+        const name = attrMatch[1].toLowerCase();
+        const val = attrMatch[2] ?? attrMatch[3] ?? attrMatch[4] ?? '';
+        if (name === 'property' || name === 'name') key = val.toLowerCase().trim();
+        if (name === 'content') content = val;
+      }
+      if (key && content && !metaValues.has(key)) {
+        metaValues.set(key, decodeHtmlEntities(content));
+      }
+    }
+
+    let docTitle = '';
+    const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+    if (titleMatch?.[1]) {
+      docTitle = decodeHtmlEntities(titleMatch[1].replace(/\s+/g, ' '));
+    }
+
+    return {
+      title: (
+        metaValues.get('og:title') ||
+        metaValues.get('twitter:title') ||
+        docTitle ||
+        ''
+      ).slice(0, 200),
+      description: (
+        metaValues.get('og:description') ||
+        metaValues.get('twitter:description') ||
+        metaValues.get('description') ||
+        ''
+      ).slice(0, 320),
+      image:
+        metaValues.get('og:image:secure_url') ||
+        metaValues.get('og:image') ||
+        metaValues.get('twitter:image:src') ||
+        metaValues.get('twitter:image') ||
+        '',
+      siteName: (metaValues.get('og:site_name') || '').slice(0, 80),
+      type: (metaValues.get('og:type') || '').toLowerCase(),
+    };
+  }
+
+  function extractYouTubeInfo(parsed: URL): { videoId: string; isShort: boolean } | null {
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      return /^[a-zA-Z0-9_-]{11}$/.test(id) ? { videoId: id, isShort: false } : null;
+    }
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'shorts' && parts[1] && /^[a-zA-Z0-9_-]{11}$/.test(parts[1])) {
+        return { videoId: parts[1], isShort: true };
+      }
+      if ((parts[0] === 'embed' || parts[0] === 'live') && parts[1] && /^[a-zA-Z0-9_-]{11}$/.test(parts[1])) {
+        return { videoId: parts[1], isShort: false };
+      }
+      if (parts[0] === 'watch') {
+        const v = parsed.searchParams.get('v') || '';
+        return /^[a-zA-Z0-9_-]{11}$/.test(v) ? { videoId: v, isShort: false } : null;
+      }
+    }
+    return null;
+  }
+
+  async function fetchSafeHtml(initialUrl: URL): Promise<{ html: string; finalUrl: URL } | null> {
+    let currentUrl = initialUrl;
+    for (let hop = 0; hop <= LINK_PREVIEW_MAX_REDIRECTS; hop += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), LINK_PREVIEW_TIMEOUT_MS);
+      let resp: Response;
+      try {
+        resp = await fetch(currentUrl.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (compatible; ChatlyLinkPreview/1.0; +https://chatly.app)',
+            Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+            'Accept-Language': 'vi,en;q=0.9',
+          },
+        });
+      } catch {
+        clearTimeout(timer);
+        return null;
+      }
+
+      if (resp.status >= 300 && resp.status < 400) {
+        clearTimeout(timer);
+        const location = resp.headers.get('location');
+        if (!location || hop === LINK_PREVIEW_MAX_REDIRECTS) return null;
+        let nextRaw: string;
+        try {
+          nextRaw = new URL(location, currentUrl).toString();
+        } catch {
+          return null;
+        }
+        const validatedNext = await validatePublicHttpUrl(nextRaw);
+        if (!validatedNext) return null;
+        currentUrl = validatedNext;
+        continue;
+      }
+
+      if (!resp.ok) {
+        clearTimeout(timer);
+        return null;
+      }
+
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
+        clearTimeout(timer);
+        return null;
+      }
+
+      const reader = resp.body?.getReader();
+      if (!reader) {
+        clearTimeout(timer);
+        return null;
+      }
+
+      const chunks: Uint8Array[] = [];
+      let totalBytes = 0;
+      try {
+        while (totalBytes < LINK_PREVIEW_MAX_BYTES) {
+          const { done, value } = await reader.read();
+          if (done || !value) break;
+          const remaining = LINK_PREVIEW_MAX_BYTES - totalBytes;
+          if (value.byteLength > remaining) {
+            chunks.push(value.subarray(0, remaining));
+            totalBytes += remaining;
+            await reader.cancel().catch(() => {});
+            break;
+          }
+          chunks.push(value);
+          totalBytes += value.byteLength;
+        }
+      } catch {
+        // Use what was read if stream ended abruptly after head tags
+      } finally {
+        clearTimeout(timer);
+      }
+
+      const merged = Buffer.concat(chunks);
+      const html = merged.toString('utf-8');
+      return { html, finalUrl: currentUrl };
+    }
+    return null;
+  }
+
+  app.get('/api/link-preview', async (req, res) => {
+    const decoded = await verifyBearerToken(req);
+    if (!decoded) {
+      res.status(401).json({ message: 'Authentication required.' });
+      return;
+    }
+
+    if (!checkRateLimit(`link-preview:${decoded.uid}`, 40, 60 * 1000)) {
+      res.status(429).json({ message: 'Too many link preview requests. Please wait a moment.' });
+      return;
+    }
+
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const validatedUrl = await validatePublicHttpUrl(rawUrl);
+    if (!validatedUrl) {
+      res.status(400).json({ message: 'Invalid or unsupported URL.' });
+      return;
+    }
+
+    const cacheKey = validatedUrl.toString();
+    const cached = linkPreviewCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      if (!cached.data) {
+        res.status(404).json({ message: 'No preview available for this link.' });
+        return;
+      }
+      res.json(cached.data);
+      return;
+    }
+
+    const yt = extractYouTubeInfo(validatedUrl);
+    if (yt) {
+      const canonicalYt = yt.isShort
+        ? `https://www.youtube.com/shorts/${yt.videoId}`
+        : `https://www.youtube.com/watch?v=${yt.videoId}`;
+      const fallbackThumb = `https://i.ytimg.com/vi/${yt.videoId}/hqdefault.jpg`;
+
+      const oembedPromise = (async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), LINK_PREVIEW_TIMEOUT_MS);
+        try {
+          const resp = await fetch(
+            `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalYt)}&format=json`,
+            { signal: controller.signal }
+          );
+          if (!resp.ok) return null;
+          return (await resp.json()) as {
+            title?: string;
+            author_name?: string;
+            thumbnail_url?: string;
+          };
+        } catch {
+          return null;
+        } finally {
+          clearTimeout(timer);
+        }
+      })();
+
+      const [oembed, htmlResult] = await Promise.all([oembedPromise, fetchSafeHtml(validatedUrl)]);
+      const parsedMeta = htmlResult ? parseHtmlMeta(htmlResult.html) : null;
+      const safeImage =
+        sanitizeExternalUrl(oembed?.thumbnail_url || '') ||
+        sanitizeExternalUrl(parsedMeta?.image || '', htmlResult?.finalUrl.toString()) ||
+        fallbackThumb;
+      const title = (oembed?.title || parsedMeta?.title || 'YouTube Video').slice(0, 200);
+      const description = (
+        parsedMeta?.description ||
+        (oembed?.author_name ? oembed.author_name : '')
+      ).slice(0, 280);
+
+      const payload: LinkPreviewPayload = {
+        url: validatedUrl.toString(),
+        domain: validatedUrl.hostname.toLowerCase(),
+        title,
+        description,
+        image: safeImage,
+        siteName: 'YouTube',
+        isVideo: true,
+        videoId: yt.videoId,
+        isShort: yt.isShort,
+      };
+      setLinkPreviewCache(cacheKey, payload);
+      res.json(payload);
+      return;
+    }
+
+    const htmlResult = await fetchSafeHtml(validatedUrl);
+    if (!htmlResult) {
+      setLinkPreviewCache(cacheKey, null);
+      res.status(404).json({ message: 'No preview available for this link.' });
+      return;
+    }
+
+    const meta = parseHtmlMeta(htmlResult.html);
+    const safeImage = sanitizeExternalUrl(meta.image, htmlResult.finalUrl.toString());
+    if (!meta.title && !meta.description && !safeImage) {
+      setLinkPreviewCache(cacheKey, null);
+      res.status(404).json({ message: 'No preview available for this link.' });
+      return;
+    }
+
+    const payload: LinkPreviewPayload = {
+      url: htmlResult.finalUrl.toString(),
+      domain: htmlResult.finalUrl.hostname.toLowerCase(),
+      title: meta.title || htmlResult.finalUrl.hostname.toLowerCase(),
+      description: meta.description.slice(0, 280),
+      image: safeImage,
+      siteName: meta.siteName || htmlResult.finalUrl.hostname.toLowerCase(),
+      isVideo: meta.type.startsWith('video'),
+    };
+    setLinkPreviewCache(cacheKey, payload);
+    res.json(payload);
   });
 
   // Vite middleware in dev, static assets in production

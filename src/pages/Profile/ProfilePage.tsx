@@ -18,6 +18,8 @@ import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { uploadUserAvatar } from '../../services/storage/storageService';
 import {
+  formatCooldownRemaining,
+  getNameChangeCooldownInfo,
   isStatusNoteActive,
   isUsernameAvailable,
   updateStatusNote,
@@ -71,6 +73,10 @@ export default function ProfilePage() {
     Boolean(firebaseUser?.providerData.some((p) => p.providerId === 'password'));
   const strength = evaluatePasswordStrength(newPassword);
   const activeNote = isStatusNoteActive(profile);
+  const isVi = language === 'vi';
+  const hasNameBypass = Boolean(profile.allowUnlimitedNameChange);
+  const displayNameCooldown = getNameChangeCooldownInfo(profile.displayNameChangedAt, hasNameBypass);
+  const usernameCooldown = getNameChangeCooldownInfo(profile.usernameChangedAt, hasNameBypass);
 
   const handleAvatarFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -112,21 +118,47 @@ export default function ProfilePage() {
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const nameErr = validateDisplayName(displayName);
-    if (nameErr) {
-      setError(nameErr);
-      return;
+    const trimmedName = displayName.trim();
+    const trimmedUser = username.trim();
+    const changingName = trimmedName !== (profile.displayName || '').trim();
+    const changingUsername = trimmedUser.toLowerCase() !== profile.usernameLowercase;
+
+    if (changingName) {
+      if (displayNameCooldown.locked) {
+        setError(
+          t('profile.nameCooldownErr', {
+            time: formatCooldownRemaining(displayNameCooldown.remainingMs, isVi),
+          })
+        );
+        return;
+      }
+      const nameErr = validateDisplayName(trimmedName);
+      if (nameErr) {
+        setError(nameErr);
+        return;
+      }
     }
-    const userErr = validateUsername(username);
-    if (userErr) {
-      setError(userErr);
-      return;
+
+    if (changingUsername) {
+      if (usernameCooldown.locked) {
+        setError(
+          t('profile.usernameCooldownErr', {
+            time: formatCooldownRemaining(usernameCooldown.remainingMs, isVi),
+          })
+        );
+        return;
+      }
+      const userErr = validateUsername(trimmedUser);
+      if (userErr) {
+        setError(userErr);
+        return;
+      }
     }
 
     setSavingProfile(true);
     try {
-      if (username.trim().toLowerCase() !== profile.usernameLowercase) {
-        const available = await isUsernameAvailable(username);
+      if (changingUsername) {
+        const available = await isUsernameAvailable(trimmedUser);
         if (!available) {
           setError(t('auth.usernameTaken'));
           setSavingProfile(false);
@@ -137,8 +169,9 @@ export default function ProfilePage() {
       await updateUserProfile({
         uid: profile.uid,
         currentUsername: profile.username,
-        displayName: displayName.trim(),
-        username: username.trim(),
+        currentDisplayName: profile.displayName,
+        ...(changingName ? { displayName: trimmedName } : {}),
+        ...(changingUsername ? { username: trimmedUser } : {}),
         bio: bio.trim(),
       });
       showToast(t('profile.saved'), 'success');
@@ -353,11 +386,21 @@ export default function ProfilePage() {
                 <input
                   type="text"
                   required
+                  disabled={displayNameCooldown.locked}
                   maxLength={LIMITS.DISPLAY_NAME_MAX}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40 disabled:opacity-60 disabled:cursor-not-allowed"
                 />
+                <p className="mt-1.5 text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">
+                  {displayNameCooldown.locked
+                    ? t('profile.nameCooldownHint', {
+                        time: formatCooldownRemaining(displayNameCooldown.remainingMs, isVi),
+                      })
+                    : hasNameBypass
+                      ? t('profile.unlimitedNameBypassHint')
+                      : t('profile.nameCooldownRule')}
+                </p>
               </div>
 
               <div>
@@ -371,12 +414,22 @@ export default function ProfilePage() {
                   <input
                     type="text"
                     required
+                    disabled={usernameCooldown.locked}
                     maxLength={LIMITS.USERNAME_MAX}
                     value={username}
                     onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
-                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-8 pr-3.5 py-2.5 font-mono text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
+                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] pl-8 pr-3.5 py-2.5 font-mono text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
+                <p className="mt-1.5 text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">
+                  {usernameCooldown.locked
+                    ? t('profile.nameCooldownHint', {
+                        time: formatCooldownRemaining(usernameCooldown.remainingMs, isVi),
+                      })
+                    : hasNameBypass
+                      ? t('profile.unlimitedNameBypassHint')
+                      : t('profile.nameCooldownRule')}
+                </p>
               </div>
             </div>
 

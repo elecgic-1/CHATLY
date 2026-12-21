@@ -25,6 +25,7 @@ import type {
   ChatMessage,
   Conversation,
   ConversationMember,
+  DesktopBuildRecord,
   DeviceSessionRecord,
   KickedUserRecord,
   UploadedFileRecord,
@@ -33,6 +34,14 @@ import type {
 } from '../../types/chatly';
 
 export const ADMIN_USERNAME = 'elecgic';
+export const LEGACY_NO_CODE_LOCK_KEY = '__LEGACY_NO_CODE__';
+
+export function toBuildDocId(formatCode: string): string {
+  return formatCode
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 64);
+}
 
 export interface AdminOverviewStats {
   totalUsers: number;
@@ -230,6 +239,7 @@ export type SaveAdminConfigInput = {
   updateTitle?: string;
   updateNotes?: string;
   updateNoticeId?: string;
+  lockedFormatCodes?: string[];
 };
 
 export function compareSemverVersions(a: string, b: string): number {
@@ -274,6 +284,7 @@ export function subscribePublicAppConfig(
         updateTitle: '',
         updateNotes: '',
         updateNoticeId: '',
+        lockedFormatCodes: [],
         updatedBy: '',
         updatedAt: null,
         ...(snap.data() as Partial<AdminAppConfig>),
@@ -295,6 +306,7 @@ export async function fetchAdminConfig(): Promise<AdminAppConfig> {
     updateTitle: '',
     updateNotes: '',
     updateNoticeId: '',
+    lockedFormatCodes: [],
     updatedBy: '',
     updatedAt: null,
   };
@@ -338,6 +350,68 @@ export function createNextNoticeParam(version: string, _currentParam?: string): 
   return generateFormatCodeForVersion(version);
 }
 
+function sanitizeLockedCodes(raw?: string[]): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().slice(0, 64);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+export async function upsertDesktopBuildAdmin(
+  actorUid: string,
+  version: string,
+  formatCode: string
+): Promise<void> {
+  const cleanVer = version.trim().replace(/^v/i, '').slice(0, 32);
+  const cleanCode = sanitizeNoticeParam(formatCode);
+  if (!cleanVer || !cleanCode) return;
+  const docId = toBuildDocId(cleanCode);
+  if (!docId) return;
+  const ref = doc(db, 'desktopBuilds', docId);
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        version: cleanVer,
+        formatCode: cleanCode,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        formatCode: cleanCode,
+        version: cleanVer,
+        createdBy: actorUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn('Desktop build history upsert skipped:', err);
+  }
+}
+
+export async function fetchDesktopBuildsAdmin(maxCount = 200): Promise<DesktopBuildRecord[]> {
+  try {
+    const q = query(collection(db, 'desktopBuilds'), limit(maxCount));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<DesktopBuildRecord, 'id'>) }))
+      .sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
+  } catch {
+    return [];
+  }
+}
+
 export async function saveAdminConfig(
   actorUid: string,
   config: SaveAdminConfigInput
@@ -350,6 +424,7 @@ export async function saveAdminConfig(
   const cleanUpdateTitle = (config.updateTitle ?? '').trim().slice(0, 120);
   const cleanUpdateNotes = (config.updateNotes ?? '').trim().slice(0, 1000);
   const cleanNoticeId = sanitizeNoticeParam(config.updateNoticeId);
+  const lockedFormatCodes = sanitizeLockedCodes(config.lockedFormatCodes);
   try {
     await setDoc(doc(db, 'adminConfig', 'app'), {
       maintenanceMode: Boolean(config.maintenanceMode),
@@ -360,9 +435,13 @@ export async function saveAdminConfig(
       updateTitle: cleanUpdateTitle,
       updateNotes: cleanUpdateNotes,
       updateNoticeId: cleanNoticeId,
+      lockedFormatCodes,
       updatedBy: actorUid,
       updatedAt: serverTimestamp(),
     });
+    if (cleanLatestVersion && cleanNoticeId) {
+      await upsertDesktopBuildAdmin(actorUid, cleanLatestVersion, cleanNoticeId);
+    }
     await logAdminAction({
       actorUid,
       action: 'update_config',
@@ -393,6 +472,7 @@ export async function publishDesktopUpdateNotice(
   }
   const cleanUpdateTitle = (config.updateTitle ?? '').trim().slice(0, 120);
   const cleanUpdateNotes = (config.updateNotes ?? '').trim().slice(0, 1000);
+  const lockedFormatCodes = sanitizeLockedCodes(config.lockedFormatCodes);
 
   try {
     await setDoc(doc(db, 'adminConfig', 'app'), {
@@ -404,9 +484,11 @@ export async function publishDesktopUpdateNotice(
       updateTitle: cleanUpdateTitle,
       updateNotes: cleanUpdateNotes,
       updateNoticeId: noticeId,
+      lockedFormatCodes,
       updatedBy: actorUid,
       updatedAt: serverTimestamp(),
     });
+    await upsertDesktopBuildAdmin(actorUid, cleanVersion, noticeId);
     await logAdminAction({
       actorUid,
       action: 'publish_update_notice',
@@ -425,6 +507,7 @@ export async function clearDesktopUpdateNotice(
   config: SaveAdminConfigInput
 ): Promise<void> {
   const cleanUrl = config.desktopDownloadUrl.trim();
+  const lockedFormatCodes = sanitizeLockedCodes(config.lockedFormatCodes);
   try {
     await setDoc(doc(db, 'adminConfig', 'app'), {
       maintenanceMode: Boolean(config.maintenanceMode),
@@ -435,6 +518,7 @@ export async function clearDesktopUpdateNotice(
       updateTitle: '',
       updateNotes: '',
       updateNoticeId: '',
+      lockedFormatCodes,
       updatedBy: actorUid,
       updatedAt: serverTimestamp(),
     });
@@ -447,6 +531,55 @@ export async function clearDesktopUpdateNotice(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'adminConfig/app');
+  }
+}
+
+export async function setBuildLockAdmin(
+  actorUid: string,
+  config: SaveAdminConfigInput,
+  formatCode: string,
+  locked: boolean,
+  versionLabel?: string
+): Promise<string[]> {
+  const cleanTarget = formatCode.trim().slice(0, 64);
+  if (!cleanTarget) return sanitizeLockedCodes(config.lockedFormatCodes);
+  const current = sanitizeLockedCodes(config.lockedFormatCodes);
+  const targetLower = cleanTarget.toLowerCase();
+  const next = locked
+    ? current.some((c) => c.toLowerCase() === targetLower)
+      ? current
+      : [...current, cleanTarget].slice(0, 100)
+    : current.filter((c) => c.toLowerCase() !== targetLower);
+
+  const cleanUrl = config.desktopDownloadUrl.trim();
+  try {
+    await setDoc(doc(db, 'adminConfig', 'app'), {
+      maintenanceMode: Boolean(config.maintenanceMode),
+      maintenanceMessage: config.maintenanceMessage.trim().slice(0, 300),
+      minDesktopVersion: (config.minDesktopVersion.trim() || '1.0.0').slice(0, 32),
+      desktopDownloadUrl: (/^https?:\/\//i.test(cleanUrl) ? cleanUrl : '').slice(0, 500),
+      latestDesktopVersion: (config.latestDesktopVersion ?? '').trim().replace(/^v/i, '').slice(0, 32),
+      updateTitle: (config.updateTitle ?? '').trim().slice(0, 120),
+      updateNotes: (config.updateNotes ?? '').trim().slice(0, 1000),
+      updateNoticeId: sanitizeNoticeParam(config.updateNoticeId),
+      lockedFormatCodes: next,
+      updatedBy: actorUid,
+      updatedAt: serverTimestamp(),
+    });
+    if (versionLabel && cleanTarget !== LEGACY_NO_CODE_LOCK_KEY) {
+      await upsertDesktopBuildAdmin(actorUid, versionLabel, cleanTarget);
+    }
+    await logAdminAction({
+      actorUid,
+      action: locked ? 'lock_version' : 'unlock_version',
+      targetId: toBuildDocId(cleanTarget) || 'build',
+      targetLabel: versionLabel ? `v${versionLabel.replace(/^v/i, '')}` : cleanTarget,
+      details: `code=${cleanTarget}, locked=${locked}`,
+    });
+    return next;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'adminConfig/app');
+    return current;
   }
 }
 
@@ -685,33 +818,27 @@ export async function clearUserNoteAndBioAdmin(
   }
 }
 
-export async function updateUserDisplayNameAdmin(
+export async function setUserUnlimitedNameChangeAdmin(
   actorUid: string,
   target: UserPublicProfile,
-  newDisplayName: string
-): Promise<string> {
-  const cleanName = newDisplayName.trim().slice(0, 60);
-  if (!cleanName) {
-    throw new Error('DISPLAY_NAME_EMPTY');
-  }
-  const oldName = target.displayName;
+  allow: boolean
+): Promise<void> {
   try {
     await updateDoc(doc(db, 'users', target.uid), {
-      displayName: cleanName,
-      displayNameLowercase: cleanName.toLowerCase(),
+      allowUnlimitedNameChange: Boolean(allow),
       updatedAt: serverTimestamp(),
     });
     await logAdminAction({
       actorUid,
-      action: 'update_display_name',
+      action: allow ? 'grant_name_change_bypass' : 'revoke_name_change_bypass',
       targetId: target.uid,
       targetLabel: `@${target.username}`,
-      details: `Changed display name from "${oldName}" to "${cleanName}"`,
+      details: allow
+        ? 'Allowed unlimited username & display name changes'
+        : 'Restored 7-day cooldown for username & display name changes',
     });
-    return cleanName;
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${target.uid}`);
-    return cleanName;
   }
 }
 

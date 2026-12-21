@@ -22,6 +22,12 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
   reload: () => ipcRenderer.invoke('chatly:reload'),
   focusWindow: () => ipcRenderer.send('chatly:focus-window'),
   flashWindow: () => ipcRenderer.send('chatly:flash-window'),
+  showNotification: (payload) => ipcRenderer.send('chatly:show-notification', payload),
+  onNotificationClicked: (callback) => {
+    const handler = (_event, routePath) => callback(routePath);
+    ipcRenderer.on('chatly:notification-clicked', handler);
+    return () => ipcRenderer.removeListener('chatly:notification-clicked', handler);
+  },
   setUnreadCount: (count) => ipcRenderer.send('chatly:set-unread', count),
   getZoomFactor: () => ipcRenderer.invoke('chatly:get-zoom'),
   setZoomFactor: (factor) => ipcRenderer.invoke('chatly:set-zoom', factor),

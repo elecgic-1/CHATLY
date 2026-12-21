@@ -23,7 +23,10 @@
         "privacyAllowCalls": { "type": "string", "enum": ["everyone", "messaged", "contacts", "nobody"] },
         "privacyFriendRequests": { "type": "string", "enum": ["everyone", "nobody"] },
         "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "displayNameChangedAt": { "type": "string", "format": "date-time" },
+        "usernameChangedAt": { "type": "string", "format": "date-time" },
+        "allowUnlimitedNameChange": { "type": "boolean" }
       },
       "required": ["uid", "displayName", "displayNameLowercase", "username", "usernameLowercase", "isOnline", "createdAt", "updatedAt"]
     },
@@ -278,10 +281,24 @@
         "updateTitle": { "type": "string", "maxLength": 120 },
         "updateNotes": { "type": "string", "maxLength": 1000 },
         "updateNoticeId": { "type": "string", "maxLength": 64 },
+        "lockedFormatCodes": { "type": "array" },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["maintenanceMode", "maintenanceMessage", "minDesktopVersion", "desktopDownloadUrl", "updatedBy", "updatedAt"]
+    },
+    "DesktopBuild": {
+      "title": "DesktopBuild",
+      "description": "Historical desktop build version and format code record managed by admin.",
+      "type": "object",
+      "properties": {
+        "formatCode": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["formatCode", "version", "createdBy", "createdAt", "updatedAt"]
     },
     "AdminLog": {
       "title": "AdminLog",
@@ -435,6 +452,10 @@
     "/adminConfig/{configId}": {
       "schema": { "$ref": "#/entities/AdminConfig" },
       "description": "Global system configuration controlled by admin @elecgic."
+    },
+    "/desktopBuilds/{buildId}": {
+      "schema": { "$ref": "#/entities/DesktopBuild" },
+      "description": "Historical desktop release builds and format codes managed by admin @elecgic."
     },
     "/adminLogs/{logId}": {
       "schema": { "$ref": "#/entities/AdminLog" },

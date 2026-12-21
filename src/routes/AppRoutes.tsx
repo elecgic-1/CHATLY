@@ -242,12 +242,20 @@ export function AppRoutes() {
   useEffect(() => {
     const onNavigate = (event: Event) => {
       const detail = (event as CustomEvent<{ path?: string }>).detail;
-      if (detail?.path && detail.path.startsWith('/')) {
+      if (detail?.path && detail.path.startsWith('/') && !detail.path.startsWith('//')) {
         navigate(detail.path);
       }
     };
     window.addEventListener('chatly:navigate', onNavigate);
-    return () => window.removeEventListener('chatly:navigate', onNavigate);
+    const unsubscribeDesktopNotif = window.chatlyDesktop?.onNotificationClicked?.((routePath) => {
+      if (typeof routePath === 'string' && routePath.startsWith('/') && !routePath.startsWith('//')) {
+        navigate(routePath);
+      }
+    });
+    return () => {
+      window.removeEventListener('chatly:navigate', onNavigate);
+      unsubscribeDesktopNotif?.();
+    };
   }, [navigate]);
 
   return (

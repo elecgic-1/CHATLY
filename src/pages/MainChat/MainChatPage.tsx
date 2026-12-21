@@ -216,6 +216,7 @@ export default function MainChatPage() {
                   icon: avatarUrl,
                   tag: `msg-${c.id}`,
                   force: true,
+                  routePath: `/chat/${c.id}`,
                   onClick: openChat,
                 });
               } else if (c.id !== routeConvIdRef.current) {

@@ -12,6 +12,7 @@ import {
   writeBatch,
   serverTimestamp,
   onSnapshot,
+  Timestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -31,6 +32,42 @@ import type {
   FriendRequestScope,
 } from '../../types/chatly';
 import { LIMITS } from '../../utils/validation';
+
+export const NAME_CHANGE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function getNameChangeCooldownInfo(
+  changedAt?: Timestamp | null,
+  allowUnlimited = false
+): { locked: boolean; remainingMs: number; unlockAt: Date | null } {
+  if (allowUnlimited || !changedAt || typeof changedAt.toMillis !== 'function') {
+    return { locked: false, remainingMs: 0, unlockAt: null };
+  }
+  const unlockMs = changedAt.toMillis() + NAME_CHANGE_COOLDOWN_MS;
+  const remainingMs = unlockMs - Date.now();
+  if (remainingMs <= 0) {
+    return { locked: false, remainingMs: 0, unlockAt: null };
+  }
+  return { locked: true, remainingMs, unlockAt: new Date(unlockMs) };
+}
+
+export function formatCooldownRemaining(remainingMs: number, isVi = false): string {
+  const safeMs = Math.max(0, remainingMs);
+  const totalMinutes = Math.ceil(safeMs / (60 * 1000));
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) {
+    return isVi
+      ? hours > 0 ? `${days} ngày ${hours} giờ` : `${days} ngày`
+      : hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (hours > 0) {
+    return isVi
+      ? minutes > 0 ? `${hours} giờ ${minutes} phút` : `${hours} giờ`
+      : minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  return isVi ? `${Math.max(1, minutes)} phút` : `${Math.max(1, minutes)}m`;
+}
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   theme: 'system',
@@ -177,6 +214,7 @@ export async function createCompleteUserProfile(params: {
 export async function updateUserProfile(params: {
   uid: string;
   currentUsername: string;
+  currentDisplayName?: string;
   displayName?: string;
   username?: string;
   bio?: string;
@@ -194,8 +232,15 @@ export async function updateUserProfile(params: {
 
   if (typeof params.displayName === 'string') {
     const clean = params.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX);
-    updates.displayName = clean;
-    updates.displayNameLowercase = clean.toLowerCase();
+    const hasChanged =
+      params.currentDisplayName === undefined
+        ? true
+        : clean !== params.currentDisplayName.trim();
+    if (hasChanged) {
+      updates.displayName = clean;
+      updates.displayNameLowercase = clean.toLowerCase();
+      updates.displayNameChangedAt = serverTimestamp();
+    }
   }
   if (typeof params.bio === 'string') {
     updates.bio = params.bio.trim().slice(0, LIMITS.BIO_MAX);
@@ -235,6 +280,7 @@ export async function updateUserProfile(params: {
     const batch = writeBatch(db);
     updates.username = nextUsername;
     updates.usernameLowercase = nextLower;
+    updates.usernameChangedAt = serverTimestamp();
 
     batch.update(doc(db, 'users', params.uid), updates);
     batch.set(doc(db, 'usernames', nextLower), {

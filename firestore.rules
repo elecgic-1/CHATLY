@@ -55,6 +55,7 @@ service cloud.firestore {
           'isOnline', 'lastSeen',
           'privacyOnlineStatus', 'privacyLastSeen', 'privacyReadReceipts',
           'privacyAllowMessages', 'privacyAllowCalls', 'privacyFriendRequests',
+          'displayNameChangedAt', 'usernameChangedAt', 'allowUnlimitedNameChange',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
@@ -76,7 +77,10 @@ service cloud.firestore {
         && (!('privacyReadReceipts' in data) || data.privacyReadReceipts is bool)
         && (!('privacyAllowMessages' in data) || data.privacyAllowMessages in ['everyone', 'contacts', 'nobody'])
         && (!('privacyAllowCalls' in data) || data.privacyAllowCalls in ['everyone', 'messaged', 'contacts', 'nobody'])
-        && (!('privacyFriendRequests' in data) || data.privacyFriendRequests in ['everyone', 'nobody']);
+        && (!('privacyFriendRequests' in data) || data.privacyFriendRequests in ['everyone', 'nobody'])
+        && (!('displayNameChangedAt' in data) || data.displayNameChangedAt is timestamp)
+        && (!('usernameChangedAt' in data) || data.usernameChangedAt is timestamp)
+        && (!('allowUnlimitedNameChange' in data) || data.allowUnlimitedNameChange is bool);
     }
 
     function isValidPrivateInfo(data) {
@@ -450,7 +454,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'maintenanceMode', 'maintenanceMessage', 'minDesktopVersion',
           'desktopDownloadUrl', 'latestDesktopVersion', 'updateTitle',
-          'updateNotes', 'updateNoticeId', 'updatedBy', 'updatedAt'
+          'updateNotes', 'updateNoticeId', 'lockedFormatCodes',
+          'updatedBy', 'updatedAt'
         ])
         && data.maintenanceMode is bool
         && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300
@@ -460,8 +465,25 @@ service cloud.firestore {
         && (!('updateTitle' in data) || (data.updateTitle is string && data.updateTitle.size() <= 120))
         && (!('updateNotes' in data) || (data.updateNotes is string && data.updateNotes.size() <= 1000))
         && (!('updateNoticeId' in data) || (data.updateNoticeId is string && data.updateNoticeId.size() <= 64))
+        && (!('lockedFormatCodes' in data) || (
+          data.lockedFormatCodes is list
+          && data.lockedFormatCodes.size() <= 100
+          && (data.lockedFormatCodes.size() == 0 || data.lockedFormatCodes[0] is string)
+        ))
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDesktopBuild(data, buildId) {
+      return data.keys().hasAll(['formatCode', 'version', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['formatCode', 'version', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(buildId)
+        && data.formatCode is string && data.formatCode.size() >= 1 && data.formatCode.size() <= 64
+        && data.version is string && data.version.size() >= 1 && data.version.size() <= 32
+        && isValidId(data.createdBy)
+        && data.createdBy == request.auth.uid
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -571,6 +593,7 @@ service cloud.firestore {
       allow create: if isOwner(uid)
         && isValidId(uid)
         && isValidPublicProfile(incoming())
+        && (!('allowUnlimitedNameChange' in incoming()) || incoming().allowUnlimitedNameChange == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if (
@@ -581,12 +604,35 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'displayNameLowercase', 'username', 'usernameLowercase',
+          'displayName', 'displayNameLowercase', 'displayNameChangedAt',
+          'username', 'usernameLowercase', 'usernameChangedAt',
           'avatar', 'bio', 'statusNote', 'statusNoteAt', 'isOnline', 'lastSeen',
           'privacyOnlineStatus', 'privacyLastSeen', 'privacyReadReceipts',
           'privacyAllowMessages', 'privacyAllowCalls', 'privacyFriendRequests',
           'updatedAt'
         ])
+        && (
+          !incoming().diff(existing()).affectedKeys().hasAny(['displayName', 'displayNameLowercase', 'displayNameChangedAt'])
+          || (
+            incoming().displayNameChangedAt == request.time
+            && (
+              existing().get('allowUnlimitedNameChange', false) == true
+              || !('displayNameChangedAt' in existing())
+              || request.time >= existing().displayNameChangedAt + duration.value(7, 'd')
+            )
+          )
+        )
+        && (
+          !incoming().diff(existing()).affectedKeys().hasAny(['username', 'usernameLowercase', 'usernameChangedAt'])
+          || (
+            incoming().usernameChangedAt == request.time
+            && (
+              existing().get('allowUnlimitedNameChange', false) == true
+              || !('usernameChangedAt' in existing())
+              || request.time >= existing().usernameChangedAt + duration.value(7, 'd')
+            )
+          )
+        )
       ) || (
         isAdmin()
         && isValidId(uid)
@@ -594,18 +640,11 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'displayNameLowercase', 'bio', 'statusNote', 'statusNoteAt', 'updatedAt'
+          'bio', 'statusNote', 'statusNoteAt', 'allowUnlimitedNameChange', 'updatedAt'
         ])
-        && (!('displayName' in incoming()) || (
-          incoming().displayName is string
-          && incoming().displayName.size() >= 1
-          && incoming().displayName.size() <= 60
-          && incoming().displayNameLowercase is string
-          && incoming().displayNameLowercase.size() >= 1
-          && incoming().displayNameLowercase.size() <= 60
-        ))
         && (!('bio' in incoming()) || (incoming().bio is string && incoming().bio.size() <= 240))
         && (!('statusNote' in incoming()) || (incoming().statusNote is string && incoming().statusNote.size() <= 80))
+        && (!('allowUnlimitedNameChange' in incoming()) || incoming().allowUnlimitedNameChange is bool)
       );
       allow delete: if (isOwner(uid) || isAdmin()) && isValidId(uid);
 
@@ -1168,6 +1207,16 @@ service cloud.firestore {
         && isValidAdminConfig(incoming())
         && incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    match /desktopBuilds/{buildId} {
+      allow get: if isAdmin() && isValidId(buildId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(buildId)
+        && isValidDesktopBuild(incoming(), buildId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(buildId);
     }
 
     match /adminLogs/{logId} {

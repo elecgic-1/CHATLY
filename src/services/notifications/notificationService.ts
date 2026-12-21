@@ -93,6 +93,7 @@ export interface DesktopAlertOptions {
   tag?: string;
   force?: boolean;
   requireInteraction?: boolean;
+  routePath?: string;
   onClick?: () => void;
 }
 
@@ -112,9 +113,22 @@ export function triggerDesktopAlert(
   body: string,
   options?: DesktopAlertOptions
 ): void {
-  if (typeof window === 'undefined' || !('Notification' in window)) return;
-  if (Notification.permission !== 'granted') return;
+  if (typeof window === 'undefined') return;
   if (!options?.force && !document.hidden) return;
+
+  // Prefer native Electron Windows Toast notifications so clicks reliably focus & open the exact chat
+  if (window.chatlyDesktop?.showNotification) {
+    window.chatlyDesktop.showNotification({
+      title,
+      body,
+      tag: options?.tag,
+      routePath: options?.routePath,
+    });
+    return;
+  }
+
+  if (!('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
 
   const show = (resolvedIcon?: string) => {
     try {
@@ -131,7 +145,13 @@ export function triggerDesktopAlert(
         try {
           window.chatlyDesktop?.focusWindow?.();
           window.focus();
-          options?.onClick?.();
+          if (options?.routePath && options.routePath.startsWith('/')) {
+            window.dispatchEvent(
+              new CustomEvent('chatly:navigate', { detail: { path: options.routePath } })
+            );
+          } else {
+            options?.onClick?.();
+          }
         } finally {
           notification.close();
         }

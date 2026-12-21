@@ -21,12 +21,12 @@ import {
   Megaphone,
   MessageSquare,
   Moon,
-  Pencil,
   PhoneCall,
   RefreshCw,
   Search,
   Send,
   Shield,
+  ShieldCheck,
   Sun,
   Trash2,
   Unlock,
@@ -59,17 +59,20 @@ import {
   fetchBannedUsersAdmin,
   fetchCallsCountAdmin,
   fetchConversationsAdmin,
+  fetchDesktopBuildsAdmin,
   fetchUploadedFilesAdmin,
   formatBanDurationRemaining,
   formatBanSecondsLabel,
   isBanActive,
   kickUserAdmin,
+  LEGACY_NO_CODE_LOCK_KEY,
   publishDesktopUpdateNotice,
   sanitizeNoticeParam,
   saveAdminConfig,
   sendBroadcastNotificationAdmin,
+  setBuildLockAdmin,
+  setUserUnlimitedNameChangeAdmin,
   unbanUserAdmin,
-  updateUserDisplayNameAdmin,
 } from '../../services/admin/adminService';
 import {
   cancelAdminAccountDeletion,
@@ -91,6 +94,7 @@ import type {
   AdminAuditLog,
   BannedUserRecord,
   Conversation,
+  DesktopBuildRecord,
   UploadedFileRecord,
   UserPublicProfile,
   UserReportCategory,
@@ -139,6 +143,8 @@ export function AdminPage() {
   const [files, setFiles] = useState<UploadedFileRecord[]>([]);
   const [logs, setLogs] = useState<AdminAuditLog[]>([]);
   const [reports, setReports] = useState<UserReportRecord[]>([]);
+  const [desktopBuilds, setDesktopBuilds] = useState<DesktopBuildRecord[]>([]);
+  const [togglingBuildCode, setTogglingBuildCode] = useState<string | null>(null);
   const [callsCount, setCallsCount] = useState(0);
   const [config, setConfig] = useState<AdminAppConfig>({
     maintenanceMode: false,
@@ -149,6 +155,7 @@ export function AdminPage() {
     updateTitle: '',
     updateNotes: '',
     updateNoticeId: '',
+    lockedFormatCodes: [],
     updatedBy: '',
     updatedAt: null,
   });
@@ -212,8 +219,6 @@ export function AdminPage() {
   const [banDuration, setBanDuration] = useState('0');
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserPublicProfile | null>(null);
   const [deleteUserReason, setDeleteUserReason] = useState('');
-  const [editNameTarget, setEditNameTarget] = useState<UserPublicProfile | null>(null);
-  const [editNameDraft, setEditNameDraft] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [deleteConvTarget, setDeleteConvTarget] = useState<Conversation | null>(null);
   const [deleteFileTarget, setDeleteFileTarget] = useState<UploadedFileRecord | null>(null);
@@ -230,7 +235,7 @@ export function AdminPage() {
     if (isManualRefresh) setRefreshing(true);
     else setLoading(true);
     try {
-      const [u, b, c, f, l, calls, cfg, dels, rpts] = await Promise.all([
+      const [u, b, c, f, l, calls, cfg, dels, rpts, builds] = await Promise.all([
         fetchAllUsersAdmin(150),
         fetchBannedUsersAdmin(),
         fetchConversationsAdmin(200),
@@ -240,6 +245,7 @@ export function AdminPage() {
         fetchAdminConfig(),
         fetchAllAccountDeletionsAdmin(),
         fetchUserReportsAdmin(200).catch(() => [] as UserReportRecord[]),
+        fetchDesktopBuildsAdmin(200).catch(() => [] as DesktopBuildRecord[]),
       ]);
       const activeBans = b.filter((rec) => isBanActive(rec));
       const expiredBans = b.filter((rec) => !isBanActive(rec));
@@ -270,6 +276,7 @@ export function AdminPage() {
       setFiles(f);
       setLogs(l);
       setReports(rpts);
+      setDesktopBuilds(builds);
       setCallsCount(calls);
       setConfig(cfg);
       setActivePublishedNotice({
@@ -403,6 +410,92 @@ export function AdminPage() {
     [logs]
   );
 
+  const lockedCodesSet = useMemo(
+    () =>
+      new Set(
+        (config.lockedFormatCodes ?? [])
+          .map((c) => String(c || '').trim().toLowerCase())
+          .filter(Boolean)
+      ),
+    [config.lockedFormatCodes]
+  );
+
+  const allKnownBuilds = useMemo(() => {
+    type KnownBuildRow = {
+      formatCode: string;
+      version: string;
+      isLegacy: boolean;
+      isActive: boolean;
+      isLocked: boolean;
+      sortMs: number;
+    };
+    const byCode = new Map<string, KnownBuildRow>();
+    const activeCodeLower = activePublishedNotice.noticeId.trim().toLowerCase();
+
+    const register = (formatCode: string, version: string, sortMs: number) => {
+      const cleanCode = formatCode.trim();
+      if (!cleanCode) return;
+      const key = cleanCode.toLowerCase();
+      const cleanVer = version.trim().replace(/^v/i, '');
+      const existing = byCode.get(key);
+      if (existing) {
+        if (!existing.version && cleanVer) existing.version = cleanVer;
+        if (sortMs > existing.sortMs) existing.sortMs = sortMs;
+        if (key === activeCodeLower) existing.isActive = true;
+        return;
+      }
+      byCode.set(key, {
+        formatCode: cleanCode,
+        version: cleanVer,
+        isLegacy: key === LEGACY_NO_CODE_LOCK_KEY.toLowerCase(),
+        isActive: key === activeCodeLower && Boolean(activeCodeLower),
+        isLocked: lockedCodesSet.has(key),
+        sortMs,
+      });
+    };
+
+    for (const b of desktopBuilds) {
+      register(b.formatCode, b.version, b.updatedAt?.toMillis?.() || b.createdAt?.toMillis?.() || 0);
+    }
+
+    for (const entry of logs) {
+      if (entry.action !== 'publish_update_notice') continue;
+      const codeMatch = entry.details?.match(/code=([^\s·]+)/i);
+      const code = codeMatch?.[1]?.trim() || '';
+      const ver = (entry.targetLabel || '').replace(/^v/i, '').trim();
+      if (code) {
+        register(code, ver, entry.createdAt?.toMillis?.() || 0);
+      }
+    }
+
+    if (activePublishedNotice.noticeId) {
+      register(activePublishedNotice.noticeId, activePublishedNotice.version, Date.now());
+    }
+
+    for (const code of config.lockedFormatCodes ?? []) {
+      const clean = String(code || '').trim();
+      if (clean && clean.toLowerCase() !== LEGACY_NO_CODE_LOCK_KEY.toLowerCase()) {
+        register(clean, '', 0);
+      }
+    }
+
+    const rows = Array.from(byCode.values()).sort((a, b) => {
+      if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+      return b.sortMs - a.sortMs;
+    });
+
+    rows.push({
+      formatCode: LEGACY_NO_CODE_LOCK_KEY,
+      version: '',
+      isLegacy: true,
+      isActive: false,
+      isLocked: lockedCodesSet.has(LEGACY_NO_CODE_LOCK_KEY.toLowerCase()),
+      sortMs: -1,
+    });
+
+    return rows;
+  }, [desktopBuilds, logs, activePublishedNotice, config.lockedFormatCodes, lockedCodesSet]);
+
   const pendingReportsCount = useMemo(
     () => reports.filter((r) => r.status === 'pending').length,
     [reports]
@@ -514,40 +607,75 @@ export function AdminPage() {
     }
   };
 
-  const handleOpenEditDisplayName = (user: UserPublicProfile) => {
-    setEditNameTarget(user);
-    setEditNameDraft(user.displayName);
-  };
-
-  const handleSaveDisplayName = async () => {
-    if (!editNameTarget || !actorUid) return;
-    const trimmed = editNameDraft.trim().slice(0, 60);
-    if (!trimmed) {
-      showToast(t('admin.displayNameEmpty'), 'error');
-      return;
-    }
+  const handleToggleUnlimitedNameChange = async (user: UserPublicProfile, allow: boolean) => {
+    if (!actorUid) return;
     setActionBusy(true);
     try {
-      const updatedName = await updateUserDisplayNameAdmin(actorUid, editNameTarget, trimmed);
-      showToast(t('admin.displayNameUpdated'), 'success');
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.uid === editNameTarget.uid
-            ? { ...u, displayName: updatedName, displayNameLowercase: updatedName.toLowerCase() }
-            : u
-        )
+      await setUserUnlimitedNameChangeAdmin(actorUid, user, allow);
+      showToast(
+        allow
+          ? t('admin.nameBypassGrantedToast', { username: user.username })
+          : t('admin.nameBypassRevokedToast', { username: user.username }),
+        allow ? 'success' : 'info'
       );
-      if (selectedUser?.uid === editNameTarget.uid) {
+      setUsers((prev) =>
+        prev.map((u) => (u.uid === user.uid ? { ...u, allowUnlimitedNameChange: allow } : u))
+      );
+      if (selectedUser?.uid === user.uid) {
         setSelectedUser((prev) =>
-          prev ? { ...prev, displayName: updatedName, displayNameLowercase: updatedName.toLowerCase() } : null
+          prev ? { ...prev, allowUnlimitedNameChange: allow } : null
         );
       }
-      setEditNameTarget(null);
-      setEditNameDraft('');
     } catch (err) {
       showToast(t('common.error'), 'error', err instanceof Error ? err.message : undefined);
     } finally {
       setActionBusy(false);
+    }
+  };
+
+  const handleToggleBuildLock = async (
+    formatCode: string,
+    locked: boolean,
+    versionLabel?: string
+  ) => {
+    if (!actorUid) return;
+    setTogglingBuildCode(formatCode);
+    try {
+      const nextLocked = await setBuildLockAdmin(
+        actorUid,
+        {
+          maintenanceMode: config.maintenanceMode,
+          maintenanceMessage: config.maintenanceMessage,
+          minDesktopVersion: config.minDesktopVersion,
+          desktopDownloadUrl: config.desktopDownloadUrl,
+          latestDesktopVersion: config.latestDesktopVersion ?? '',
+          updateTitle: config.updateTitle ?? '',
+          updateNotes: config.updateNotes ?? '',
+          updateNoticeId: config.updateNoticeId ?? '',
+          lockedFormatCodes: config.lockedFormatCodes ?? [],
+        },
+        formatCode,
+        locked,
+        versionLabel
+      );
+      setConfig((prev) => ({ ...prev, lockedFormatCodes: nextLocked }));
+      const label =
+        formatCode === LEGACY_NO_CODE_LOCK_KEY
+          ? t('admin.versionLockLegacyLabel')
+          : versionLabel
+            ? `v${versionLabel.replace(/^v/i, '')} (${formatCode})`
+            : formatCode;
+      showToast(
+        locked
+          ? t('admin.versionLockedToast', { label })
+          : t('admin.versionUnlockedToast', { label }),
+        locked ? 'info' : 'success'
+      );
+      await loadAll(true);
+    } catch (err) {
+      showToast(t('admin.configSaveFailed'), 'error', err instanceof Error ? err.message : undefined);
+    } finally {
+      setTogglingBuildCode(null);
     }
   };
 
@@ -653,6 +781,7 @@ export function AdminPage() {
           updateTitle: config.updateTitle ?? '',
           updateNotes: config.updateNotes ?? '',
           updateNoticeId: cleanCode,
+          lockedFormatCodes: config.lockedFormatCodes ?? [],
         });
         setConfig((prev) => ({
           ...prev,
@@ -671,6 +800,7 @@ export function AdminPage() {
           updateTitle: config.updateTitle ?? '',
           updateNotes: config.updateNotes ?? '',
           updateNoticeId: cleanCode,
+          lockedFormatCodes: config.lockedFormatCodes ?? [],
         });
         setConfig((prev) => ({
           ...prev,
@@ -702,6 +832,7 @@ export function AdminPage() {
         maintenanceMessage: config.maintenanceMessage,
         minDesktopVersion: config.minDesktopVersion,
         desktopDownloadUrl: config.desktopDownloadUrl,
+        lockedFormatCodes: config.lockedFormatCodes ?? [],
       });
       setConfig((prev) => ({
         ...prev,
@@ -733,6 +864,7 @@ export function AdminPage() {
         updateTitle: config.updateTitle ?? '',
         updateNotes: config.updateNotes ?? '',
         updateNoticeId: config.updateNoticeId ?? '',
+        lockedFormatCodes: config.lockedFormatCodes ?? [],
       });
       setConfig((prev) => ({ ...prev, maintenanceMode: nextClosed }));
       showToast(
@@ -1310,6 +1442,15 @@ export function AdminPage() {
                                         </span>
                                       </>
                                     )}
+                                    {!isSelfAdmin && u.allowUnlimitedNameChange && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                                          <ShieldCheck className="w-3 h-3" />
+                                          {t('admin.nameBypassBadge')}
+                                        </span>
+                                      </>
+                                    )}
                                   </div>
                                 </div>
                               </div>
@@ -1319,15 +1460,6 @@ export function AdminPage() {
                                   className="flex flex-wrap items-center gap-2 shrink-0"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <button
-                                    type="button"
-                                    disabled={actionBusy}
-                                    onClick={() => handleOpenEditDisplayName(u)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#1A1A18] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" />
-                                    {t('admin.editDisplayName')}
-                                  </button>
                                   <button
                                     type="button"
                                     disabled={actionBusy}
@@ -1877,6 +2009,104 @@ export function AdminPage() {
                         </div>
                       )}
                     </form>
+
+                    {/* Version Lock by Format Code */}
+                    <section className="rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-5 sm:p-6 space-y-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-2.5">
+                          <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                          <div>
+                            <h2 className="font-display text-base font-semibold">
+                              {t('admin.versionLockTitle')}
+                            </h2>
+                            <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                              {t('admin.versionLockDesc')}
+                            </p>
+                          </div>
+                        </div>
+                        {lockedCodesSet.size > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-rose-500/12 text-rose-600 dark:text-rose-400 font-mono text-[10.5px] font-semibold shrink-0">
+                            {t('admin.versionLockedCount', { count: lockedCodesSet.size })}
+                          </span>
+                        )}
+                      </div>
+
+                      {activePublishedNotice.noticeId &&
+                        lockedCodesSet.has(activePublishedNotice.noticeId.toLowerCase()) && (
+                          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+                            {t('admin.versionLockActiveWarn')}
+                          </div>
+                        )}
+
+                      <div className="divide-y divide-[#EFEFEC] dark:divide-[#242421] rounded-xl border border-[#E4E4E0] dark:border-[#242421] bg-[#F7F7F5] dark:bg-[#0C0C0B] overflow-hidden">
+                        {allKnownBuilds.length === 0 ? (
+                          <p className="px-3.5 py-4 text-xs text-[#85847E] text-center">
+                            {t('admin.versionLockEmpty')}
+                          </p>
+                        ) : (
+                          allKnownBuilds.map((row) => {
+                            const busy = togglingBuildCode === row.formatCode;
+                            return (
+                              <div
+                                key={row.formatCode}
+                                className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-mono text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
+                                      {row.isLegacy
+                                        ? t('admin.versionLockLegacyLabel')
+                                        : row.version
+                                          ? `v${row.version}`
+                                          : row.formatCode}
+                                    </span>
+                                    {row.isActive && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA] font-mono text-[10px] font-semibold">
+                                        {t('admin.versionCurrentBadge')}
+                                      </span>
+                                    )}
+                                    {row.isLocked && (
+                                      <span className="px-1.5 py-0.5 rounded bg-rose-500/12 text-rose-600 dark:text-rose-400 font-mono text-[10px] font-semibold">
+                                        {t('admin.versionLockedBadge')}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {!row.isLegacy && (
+                                    <p className="font-mono text-[10.5px] text-[#6E6E68] dark:text-[#9A9A92] truncate mt-0.5">
+                                      {row.formatCode}
+                                    </p>
+                                  )}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    handleToggleBuildLock(row.formatCode, !row.isLocked, row.version)
+                                  }
+                                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 shrink-0 ${
+                                    row.isLocked
+                                      ? 'border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/18 text-emerald-700 dark:text-emerald-300'
+                                      : 'border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/18 text-rose-700 dark:text-rose-300'
+                                  }`}
+                                >
+                                  {busy ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : row.isLocked ? (
+                                    <Unlock className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Lock className="w-3.5 h-3.5" />
+                                  )}
+                                  {row.isLocked
+                                    ? t('admin.versionUnlockBtn')
+                                    : t('admin.versionLockBtn')}
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </section>
                   </div>
 
                   <div className="space-y-5">
@@ -2230,7 +2460,7 @@ export function AdminPage() {
         }}
         onCancelDeletion={handleCancelUserDeletion}
         onInspectConversation={openConversationAudit}
-        onEditDisplayName={handleOpenEditDisplayName}
+        onToggleUnlimitedNameChange={handleToggleUnlimitedNameChange}
       />
 
       {/* Kick User Modal */}
@@ -2565,104 +2795,6 @@ export function AdminPage() {
         onConfirm={handleConfirmDeleteReport}
         onCancel={() => setDeleteReportTarget(null)}
       />
-
-      {/* Edit Display Name Modal */}
-      {editNameTarget &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="admin-edit-displayname-title"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md rounded-2xl border border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#141413] shadow-2xl p-5 sm:p-6 space-y-4 animate-chatly-in"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400">
-                    <Pencil className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 id="admin-edit-displayname-title" className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                      {t('admin.editDisplayName')}
-                    </h2>
-                    <p className="text-xs text-[#85847E]">@{editNameTarget.username}</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditNameTarget(null);
-                    setEditNameDraft('');
-                  }}
-                  aria-label={t('common.close')}
-                  className="p-1 rounded-lg text-[#85847E] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                {t('admin.editDisplayNameDesc')}
-              </p>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="admin-edit-displayname-input"
-                  className="text-xs font-semibold text-[#454540] dark:text-[#D5D4CE]"
-                >
-                  {t('admin.newDisplayNameLabel')}
-                </label>
-                <input
-                  id="admin-edit-displayname-input"
-                  type="text"
-                  value={editNameDraft}
-                  maxLength={60}
-                  onChange={(e) => setEditNameDraft(e.target.value)}
-                  placeholder={editNameTarget.displayName}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleSaveDisplayName();
-                    }
-                  }}
-                  autoFocus
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#1A1A18] text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
-                />
-                <div className="flex justify-between items-center text-[11px] text-[#85847E]">
-                  <span>1–60 {isVi ? 'ký tự' : 'characters'}</span>
-                  <span>{editNameDraft.trim().length}/60</span>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  disabled={actionBusy}
-                  onClick={() => {
-                    setEditNameTarget(null);
-                    setEditNameDraft('');
-                  }}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="button"
-                  disabled={actionBusy || !editNameDraft.trim()}
-                  onClick={handleSaveDisplayName}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {actionBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  {t('admin.saveDisplayNameBtn')}
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
 
       {/* Preview Update Announcement Modal */}
       <UpdatePromptModal

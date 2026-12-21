@@ -2,6 +2,11 @@ import React, { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { PLAIN_TEXT_EXTENSION_LABELS, tokenizeCodeLine, type CodeToken } from '../../utils/textFilePreview';
 import { useLanguage } from '../../contexts/LanguageContext';
+import {
+  LinkPreviewCard,
+  extractFirstPreviewUrl,
+  trimTrailingUrlPunctuation,
+} from './LinkPreviewCard';
 
 interface FormattedMessageContentProps {
   content: string;
@@ -10,6 +15,7 @@ interface FormattedMessageContentProps {
   currentUsername?: string;
   mentionLookup?: Record<string, { uid: string; displayName: string }>;
   paddingClassName?: string;
+  showLinkPreview?: boolean;
 }
 
 type ContentBlock =
@@ -103,10 +109,12 @@ function renderInlineMarkdown(
     }
 
     if (/^https?:\/\//i.test(token)) {
+      const cleanUrl = trimTrailingUrlPunctuation(token);
+      const trailing = token.slice(cleanUrl.length);
       nodes.push(
         <a
           key={`u-${idx++}`}
-          href={token}
+          href={cleanUrl}
           target="_blank"
           rel="noopener noreferrer"
           className={`underline underline-offset-2 break-all ${
@@ -115,9 +123,12 @@ function renderInlineMarkdown(
               : 'text-[#2563EB] dark:text-[#60A5FA] hover:opacity-80'
           }`}
         >
-          {token}
+          {cleanUrl}
         </a>
       );
+      if (trailing) {
+        nodes.push(renderWithSearchHighlight(trailing, highlightTerm, `ut-${idx++}`));
+      }
     } else if (token.startsWith('`') && token.endsWith('`')) {
       nodes.push(
         <code
@@ -250,8 +261,10 @@ export function FormattedMessageContent({
   currentUsername,
   mentionLookup,
   paddingClassName = '',
+  showLinkPreview = true,
 }: FormattedMessageContentProps) {
   const blocks = splitFencedBlocks(content);
+  const previewUrl = showLinkPreview ? extractFirstPreviewUrl(content) : null;
 
   return (
     <div className={`space-y-1 break-words ${paddingClassName}`}>
@@ -264,6 +277,7 @@ export function FormattedMessageContent({
           </p>
         )
       )}
+      {previewUrl && <LinkPreviewCard url={previewUrl} isMine={isMine} />}
     </div>
   );
 }

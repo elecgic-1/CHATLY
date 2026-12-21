@@ -385,6 +385,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       showToastRef.current(toastTitle, 'info', alert.content || undefined, {
         onClick: openTarget,
       });
+      const routePath =
+        alert.type === 'mention' && alert.conversationId
+          ? `/chat/${alert.conversationId}`
+          : alert.type === 'friend_request'
+            ? '/friends?tab=requests'
+            : alert.type === 'friend_accepted'
+              ? '/friends'
+              : undefined;
       triggerDesktopAlert(toastTitle, alert.content || '', {
         tag:
           alert.type === 'mention'
@@ -392,6 +400,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             : alert.type === 'friend_request' || alert.type === 'friend_accepted'
               ? `friend_${alert.senderId}`
               : undefined,
+        routePath,
         onClick: openTarget,
       });
     });

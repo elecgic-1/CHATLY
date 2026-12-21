@@ -2,6 +2,7 @@ const {
   app,
   BrowserWindow,
   Menu,
+  Notification,
   Tray,
   desktopCapturer,
   ipcMain,
@@ -85,6 +86,7 @@ let tray = null;
 let isQuitting = false;
 let unreadCount = 0;
 let activeAuthSession = null;
+const activeNotifications = new Map();
 
 function getUserSettingsPath() {
   return path.join(app.getPath('userData'), 'settings.json');
@@ -806,6 +808,70 @@ function setupIpc() {
   ipcMain.on('chatly:flash-window', () => {
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) {
       mainWindow.flashFrame(true);
+    }
+  });
+  ipcMain.on('chatly:show-notification', (_event, payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    if (!Notification || !Notification.isSupported()) return;
+    const title = String(payload.title || APP_TITLE).trim().slice(0, 120) || APP_TITLE;
+    const body = String(payload.body || '').trim().slice(0, 400);
+    const rawRoute = typeof payload.routePath === 'string' ? payload.routePath.trim() : '';
+    const routePath =
+      rawRoute.startsWith('/') && !rawRoute.startsWith('//') && rawRoute.length <= 200
+        ? rawRoute
+        : '';
+    const tag =
+      typeof payload.tag === 'string' && payload.tag.trim()
+        ? payload.tag.trim().slice(0, 120)
+        : `notif-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    try {
+      const prev = activeNotifications.get(tag);
+      if (prev) {
+        try {
+          prev.close();
+        } catch {
+          // ignore close error
+        }
+        activeNotifications.delete(tag);
+      }
+
+      const iconPath =
+        process.platform === 'win32' && fs.existsSync(APP_ICON_ICO_PATH)
+          ? APP_ICON_ICO_PATH
+          : fs.existsSync(APP_ICON_PATH)
+            ? APP_ICON_PATH
+            : undefined;
+
+      const notif = new Notification({
+        title,
+        body,
+        icon: iconPath,
+        silent: false,
+      });
+
+      activeNotifications.set(tag, notif);
+
+      notif.on('click', () => {
+        activeNotifications.delete(tag);
+        showAndFocusWindow();
+        if (routePath && mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('chatly:notification-clicked', routePath);
+        }
+      });
+
+      notif.on('close', () => {
+        if (activeNotifications.get(tag) === notif) {
+          activeNotifications.delete(tag);
+        }
+      });
+
+      notif.show();
+      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) {
+        mainWindow.flashFrame(true);
+      }
+    } catch {
+      // ignore native notification errors
     }
   });
   ipcMain.on('chatly:set-unread', (_event, count) => updateUnreadIndicator(count));

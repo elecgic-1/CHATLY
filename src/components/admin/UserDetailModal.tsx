@@ -10,8 +10,8 @@ import {
   Mail,
   MessageSquare,
   Monitor,
-  Pencil,
   Shield,
+  ShieldCheck,
   Trash2,
   Users,
   X,
@@ -73,7 +73,7 @@ interface UserDetailModalProps {
   onDeleteAccount: (user: UserPublicProfile) => void;
   onCancelDeletion: (user: UserPublicProfile) => void;
   onInspectConversation: (conv: Conversation) => void;
-  onEditDisplayName?: (user: UserPublicProfile) => void;
+  onToggleUnlimitedNameChange?: (user: UserPublicProfile, allow: boolean) => void;
 }
 
 export function UserDetailModal({
@@ -91,7 +91,7 @@ export function UserDetailModal({
   onDeleteAccount,
   onCancelDeletion,
   onInspectConversation,
-  onEditDisplayName,
+  onToggleUnlimitedNameChange,
 }: UserDetailModalProps) {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
@@ -151,21 +151,16 @@ export function UserDetailModal({
                 >
                   {user.displayName}
                 </h2>
-                {!isSelfAdmin && onEditDisplayName && (
-                  <button
-                    type="button"
-                    onClick={() => onEditDisplayName(user)}
-                    title={t('admin.editDisplayName')}
-                    aria-label={t('admin.editDisplayName')}
-                    className="p-1 rounded-md text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#2563EB] dark:hover:text-[#60A5FA] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                )}
                 {isSelfAdmin && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
                     <Shield className="w-3 h-3" />
                     {t('admin.adminRoleLabel')}
+                  </span>
+                )}
+                {!isSelfAdmin && user.allowUnlimitedNameChange && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold">
+                    <ShieldCheck className="w-3 h-3" />
+                    {t('admin.nameBypassBadge')}
                   </span>
                 )}
               </div>
@@ -431,15 +426,21 @@ export function UserDetailModal({
         {/* Footer Actions */}
         {!isSelfAdmin && (
           <div className="flex flex-wrap items-center justify-end gap-2 px-5 sm:px-6 py-3.5 border-t border-[#EFEFEC] dark:border-[#242421] bg-[#F7F7F5] dark:bg-[#0F0F0E] shrink-0">
-            {onEditDisplayName && (
+            {onToggleUnlimitedNameChange && (
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => onEditDisplayName(user)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#1A1A18] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                onClick={() => onToggleUnlimitedNameChange(user, !user.allowUnlimitedNameChange)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                  user.allowUnlimitedNameChange
+                    ? 'border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/18 text-emerald-700 dark:text-emerald-300'
+                    : 'border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#1A1A18] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0]'
+                }`}
               >
-                <Pencil className="w-3.5 h-3.5" />
-                {t('admin.editDisplayName')}
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {user.allowUnlimitedNameChange
+                  ? t('admin.revokeNameBypassBtn')
+                  : t('admin.grantNameBypassBtn')}
               </button>
             )}
             <button

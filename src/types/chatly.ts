@@ -36,6 +36,9 @@ export interface UserPublicProfile {
   privacyAllowMessages?: PrivacyScope;
   privacyAllowCalls?: CallPrivacyScope;
   privacyFriendRequests?: FriendRequestScope;
+  displayNameChangedAt?: Timestamp | null;
+  usernameChangedAt?: Timestamp | null;
+  allowUnlimitedNameChange?: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -271,7 +274,17 @@ export interface AdminAppConfig {
   updateTitle?: string;
   updateNotes?: string;
   updateNoticeId?: string;
+  lockedFormatCodes?: string[];
   updatedBy: string;
+  updatedAt?: Timestamp | null;
+}
+
+export interface DesktopBuildRecord {
+  id: string;
+  formatCode: string;
+  version: string;
+  createdBy: string;
+  createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
 

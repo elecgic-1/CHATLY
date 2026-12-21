@@ -180,6 +180,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         tag: `call-${incomingCall.id}`,
         force: true,
         requireInteraction: true,
+        routePath: incomingCall.conversationId ? `/chat/${incomingCall.conversationId}` : undefined,
       });
       window.chatlyDesktop?.flashWindow?.();
     }

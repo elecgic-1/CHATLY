@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUpCircle, Clock, Download, SkipForward, X } from 'lucide-react';
+import { ArrowUpCircle, Clock, Download, Lock, SkipForward, X } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
   compareSemverVersions,
+  LEGACY_NO_CODE_LOCK_KEY,
   subscribePublicAppConfig,
 } from '../../services/admin/adminService';
 import type { AdminAppConfig } from '../../types/chatly';
@@ -102,6 +103,7 @@ interface UpdatePromptModalProps {
   notes?: string;
   downloadUrl?: string;
   isPreview?: boolean;
+  forceUpdate?: boolean;
   onClose: () => void;
   onRemindLater: () => void;
   onSkipVersion: () => void;
@@ -116,6 +118,7 @@ export function UpdatePromptModal({
   notes,
   downloadUrl,
   isPreview = false,
+  forceUpdate = false,
   onClose,
   onRemindLater,
   onSkipVersion,
@@ -161,31 +164,59 @@ export function UpdatePromptModal({
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#2563EB]/12 dark:bg-[#3B82F6]/15 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
-              <ArrowUpCircle className="w-5 h-5" />
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                forceUpdate
+                  ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                  : 'bg-[#2563EB]/12 dark:bg-[#3B82F6]/15 text-[#2563EB] dark:text-[#60A5FA]'
+              }`}
+            >
+              {forceUpdate ? (
+                <Lock className="w-5 h-5" />
+              ) : (
+                <ArrowUpCircle className="w-5 h-5" />
+              )}
             </div>
             <div className="min-w-0">
-              <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
-                {isPreview ? `${t('update.badge')} · PREVIEW` : t('update.badge')}
+              <p
+                className={`font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold ${
+                  forceUpdate
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-[#2563EB] dark:text-[#60A5FA]'
+                }`}
+              >
+                {forceUpdate
+                  ? t('update.requiredBadge')
+                  : isPreview
+                    ? `${t('update.badge')} · PREVIEW`
+                    : t('update.badge')}
               </p>
               <h2
                 id="chatly-update-title"
                 className="font-display text-lg font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0] mt-0.5 break-words"
               >
-                {headline}
+                {forceUpdate ? title?.trim() || t('update.requiredTitle') : headline}
               </h2>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('common.close')}
-            className="p-1.5 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!forceUpdate && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('common.close')}
+              className="p-1.5 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
+
+        {forceUpdate && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/8 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300 leading-relaxed">
+            {t('update.requiredDesc')}
+          </div>
+        )}
 
         {/* Version bar */}
         <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] border border-[#E4E4E0] dark:border-[#242421]">
@@ -242,24 +273,26 @@ export function UpdatePromptModal({
             </button>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={onRemindLater}
-              className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#1A1A18] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-xs font-medium transition-colors cursor-pointer"
-            >
-              <Clock className="w-3.5 h-3.5" />
-              {t('update.remindLater')}
-            </button>
-            <button
-              type="button"
-              onClick={onSkipVersion}
-              className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-transparent hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] text-xs font-medium transition-colors cursor-pointer"
-            >
-              <SkipForward className="w-3.5 h-3.5" />
-              {t('update.skipVersion')}
-            </button>
-          </div>
+          {!forceUpdate && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onRemindLater}
+                className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#1A1A18] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-xs font-medium transition-colors cursor-pointer"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                {t('update.remindLater')}
+              </button>
+              <button
+                type="button"
+                onClick={onSkipVersion}
+                className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-transparent hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] text-xs font-medium transition-colors cursor-pointer"
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+                {t('update.skipVersion')}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>,
@@ -268,7 +301,7 @@ export function UpdatePromptModal({
 }
 
 export interface DesktopUpdateEvaluation {
-  status: 'none' | 'up-to-date' | 'update-available';
+  status: 'none' | 'up-to-date' | 'update-available' | 'force-update';
   latestVersion: string;
   targetFormatCode: string;
 }
@@ -320,13 +353,35 @@ export function evaluateDesktopUpdateStatus(params: {
   const latestVersion = normalizeVersion(params.config?.latestDesktopVersion);
   const targetFormatCode = (params.config?.updateNoticeId ?? '').trim();
 
-  if (!latestVersion) {
-    return { status: 'none', latestVersion: '', targetFormatCode: '' };
-  }
-
   const normalizedCurrentVer = normalizeVersion(params.currentVersion ?? '');
   const normalizedCurrentCode = (params.currentBuildCode ?? '').trim().toLowerCase();
   const normalizedTargetCode = targetFormatCode.toLowerCase();
+
+  const isLegacyNoCode =
+    !normalizedCurrentCode &&
+    (!normalizedCurrentVer ||
+      compareSemverVersions(normalizedCurrentVer, LEGACY_NO_CODE_MAX_VERSION) <= 0);
+
+  const lockedSet = new Set(
+    (params.config?.lockedFormatCodes ?? [])
+      .map((c) => String(c || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const isLockedBuild =
+    (Boolean(normalizedCurrentCode) && lockedSet.has(normalizedCurrentCode)) ||
+    (isLegacyNoCode && lockedSet.has(LEGACY_NO_CODE_LOCK_KEY.toLowerCase()));
+
+  if (isLockedBuild) {
+    return {
+      status: 'force-update',
+      latestVersion: latestVersion || normalizedCurrentVer,
+      targetFormatCode: targetFormatCode || normalizedCurrentCode || LEGACY_NO_CODE_LOCK_KEY,
+    };
+  }
+
+  if (!latestVersion) {
+    return { status: 'none', latestVersion: '', targetFormatCode: '' };
+  }
 
   if (!targetFormatCode) {
     // Version is configured without a format code: compare versions only for Settings display.
@@ -346,10 +401,6 @@ export function evaluateDesktopUpdateStatus(params: {
     return { status: 'up-to-date', latestVersion, targetFormatCode };
   }
 
-  const isLegacyNoCode =
-    !normalizedCurrentCode &&
-    (!normalizedCurrentVer ||
-      compareSemverVersions(normalizedCurrentVer, LEGACY_NO_CODE_MAX_VERSION) <= 0);
   const isOldFormatCode =
     Boolean(normalizedCurrentCode) && normalizedCurrentCode !== normalizedTargetCode;
 
@@ -407,6 +458,23 @@ export function UpdateNotifier() {
     currentBuildCode,
     config,
   });
+
+  if (evaluation.status === 'force-update') {
+    return (
+      <UpdatePromptModal
+        open
+        forceUpdate
+        latestVersion={evaluation.latestVersion || currentVersion || '26.12.1'}
+        currentVersion={currentVersion}
+        title={config.updateTitle}
+        notes={config.updateNotes}
+        downloadUrl={config.desktopDownloadUrl}
+        onClose={() => {}}
+        onRemindLater={() => {}}
+        onSkipVersion={() => {}}
+      />
+    );
+  }
 
   if (evaluation.status !== 'update-available' || !evaluation.targetFormatCode) {
     return null;

@@ -21,6 +21,13 @@ export interface ChatlyDesktopBridge {
   reload?: () => Promise<void>;
   focusWindow?: () => void;
   flashWindow?: () => void;
+  showNotification?: (payload: {
+    title: string;
+    body: string;
+    tag?: string;
+    routePath?: string;
+  }) => void;
+  onNotificationClicked?: (callback: (routePath: string) => void) => () => void;
   setUnreadCount?: (count: number) => void;
   getZoomFactor?: () => Promise<number>;
   setZoomFactor?: (factor: number) => Promise<number>;

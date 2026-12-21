@@ -1,8 +1,18 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+let cachedDeviceId = '';
+try {
+  const id = ipcRenderer.sendSync('chatly:get-device-id-sync');
+  if (typeof id === 'string') cachedDeviceId = id;
+} catch {
+  // ignore sync IPC errors
+}
+
 contextBridge.exposeInMainWorld('chatlyDesktop', {
   isDesktop: true,
   platform: process.platform,
+  deviceId: cachedDeviceId || undefined,
+  getDeviceId: () => ipcRenderer.invoke('chatly:get-device-id'),
   getAppUrl: () => ipcRenderer.invoke('chatly:get-app-url'),
   getAppVersion: () => ipcRenderer.invoke('chatly:get-app-version'),
   getBuildCode: () => ipcRenderer.invoke('chatly:get-build-code'),

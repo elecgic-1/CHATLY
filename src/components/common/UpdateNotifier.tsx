@@ -125,7 +125,7 @@ export function UpdatePromptModal({
 
   if (!open || typeof document === 'undefined') return null;
 
-  const cleanLatest = normalizeVersion(latestVersion) || '1.0.0';
+  const cleanLatest = normalizeVersion(latestVersion) || '26.12.1';
   const cleanCurrent = normalizeVersion(currentVersion || '');
   const validUrl = getValidHttpUrl(downloadUrl);
   const headline = title?.trim() || t('update.defaultTitle', { version: `v${cleanLatest}` });

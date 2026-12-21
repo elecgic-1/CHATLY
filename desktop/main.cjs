@@ -208,6 +208,17 @@ function getSavedLanguage() {
   return normalizeLanguage(settings.language);
 }
 
+function getOrCreateDeviceId() {
+  const current = readJsonFile(getUserSettingsPath(), {});
+  const existing = typeof current.deviceId === 'string' ? current.deviceId.trim() : '';
+  if (/^sess_[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
+    return existing;
+  }
+  const generated = `sess_app_${crypto.randomBytes(9).toString('hex')}`;
+  writeJsonFile(getUserSettingsPath(), { ...current, deviceId: generated });
+  return generated;
+}
+
 function applyLanguage(lang, notifyRenderer = false) {
   const next = normalizeLanguage(lang);
   const current = readJsonFile(getUserSettingsPath(), {});
@@ -770,6 +781,10 @@ function setupIpc() {
   ipcMain.handle('chatly:get-app-version', () => app.getVersion());
   ipcMain.handle('chatly:get-build-code', () => getBuildInfo().buildCode);
   ipcMain.handle('chatly:get-build-info', () => getBuildInfo());
+  ipcMain.handle('chatly:get-device-id', () => getOrCreateDeviceId());
+  ipcMain.on('chatly:get-device-id-sync', (event) => {
+    event.returnValue = getOrCreateDeviceId();
+  });
   ipcMain.handle('chatly:open-external', (_event, targetUrl) => {
     if (typeof targetUrl !== 'string') return false;
     try {
@@ -1160,6 +1175,10 @@ if (!gotSingleInstanceLock) {
   app.whenReady().then(() => {
     if (process.platform === 'win32') {
       app.setAppUserModelId('com.chatly.desktop');
+    }
+    const baseUa = app.userAgentFallback || '';
+    if (!baseUa.includes('ChatlyDesktop/')) {
+      app.userAgentFallback = `${baseUa} ChatlyDesktop/${app.getVersion()}`.trim();
     }
     registerCustomProtocol();
     setupPermissions();

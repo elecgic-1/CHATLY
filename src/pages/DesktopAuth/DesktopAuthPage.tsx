@@ -1,8 +1,18 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
-import { AlertCircle, CheckCircle2, Laptop, Loader2, ShieldCheck } from 'lucide-react';
+import { GoogleAuthProvider, reauthenticateWithPopup, signInWithPopup } from 'firebase/auth';
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Info,
+  Laptop,
+  Loader2,
+  ShieldCheck,
+} from 'lucide-react';
 import { auth, firebaseConfig, googleProvider } from '../../services/firebase/config';
+import { useAuth } from '../../contexts/AuthContext';
+import { Avatar } from '../../components/common/Avatar';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { GoogleButton } from '../../components/auth/GoogleButton';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -52,17 +62,82 @@ function submitTokensToDesktopApp(params: {
 
 export default function DesktopAuthPage() {
   const { t } = useLanguage();
+  const { authReady, firebaseUser, profile } = useAuth();
   const [searchParams] = useSearchParams();
   const callbackParams = useMemo(() => parseValidCallbackParams(searchParams), [searchParams]);
 
-  const [loading, setLoading] = useState(false);
+  const [loadingMode, setLoadingMode] = useState<'none' | 'continue' | 'google'>('none');
   const [error, setError] = useState('');
   const [handedOff, setHandedOff] = useState(false);
+
+  const loading = loadingMode !== 'none';
+
+  const hasGoogleProvider = Boolean(
+    firebaseUser?.providerData?.some((p) => p.providerId === 'google.com')
+  );
+  const accountLabel = profile?.username
+    ? `@${profile.username}`
+    : firebaseUser?.displayName || firebaseUser?.email || '';
+  const accountName = profile?.displayName || firebaseUser?.displayName || accountLabel;
+  const accountAvatar = profile?.avatar || firebaseUser?.photoURL || undefined;
+  const accountEmail = firebaseUser?.email || '';
+
+  const handleAuthError = (err: unknown) => {
+    const fbErr = err as { code?: string; message?: string };
+    if (fbErr.code === 'auth/unauthorized-domain') {
+      const host = window.location.hostname;
+      setError(
+        t('auth.desktopUnauthorized', {
+          host,
+          project: firebaseConfig.projectId || 'project',
+        })
+      );
+    } else if (fbErr.code === 'auth/popup-blocked') {
+      setError(t('auth.desktopPopupBlocked'));
+    } else if (fbErr.code === 'auth/popup-closed-by-user') {
+      setError(t('auth.desktopPopupClosed'));
+    } else if (fbErr.code === 'auth/user-mismatch') {
+      setError(t('auth.desktopUserMismatch', { username: accountLabel }));
+    } else {
+      setError(fbErr.message || t('auth.desktopCouldNotSignIn'));
+    }
+  };
+
+  const handleContinueAsCurrentUser = async () => {
+    if (!callbackParams || !firebaseUser || !hasGoogleProvider) return;
+    setError('');
+    setLoadingMode('continue');
+    try {
+      const hintedProvider = new GoogleAuthProvider();
+      if (firebaseUser.email) {
+        hintedProvider.setCustomParameters({ login_hint: firebaseUser.email });
+      }
+      const result = await reauthenticateWithPopup(firebaseUser, hintedProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      const idToken = credential?.idToken || undefined;
+      const accessToken = credential?.accessToken || undefined;
+
+      if (!idToken && !accessToken) {
+        throw new Error(t('auth.desktopNoToken'));
+      }
+
+      setHandedOff(true);
+      submitTokensToDesktopApp({
+        port: callbackParams.port,
+        state: callbackParams.state,
+        idToken,
+        accessToken,
+      });
+    } catch (err: unknown) {
+      handleAuthError(err);
+      setLoadingMode('none');
+    }
+  };
 
   const handleContinueWithGoogle = async () => {
     if (!callbackParams) return;
     setError('');
-    setLoading(true);
+    setLoadingMode('google');
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
@@ -81,23 +156,8 @@ export default function DesktopAuthPage() {
         accessToken,
       });
     } catch (err: unknown) {
-      const fbErr = err as { code?: string; message?: string };
-      if (fbErr.code === 'auth/unauthorized-domain') {
-        const host = window.location.hostname;
-        setError(
-          t('auth.desktopUnauthorized', {
-            host,
-            project: firebaseConfig.projectId || 'project',
-          })
-        );
-      } else if (fbErr.code === 'auth/popup-blocked') {
-        setError(t('auth.desktopPopupBlocked'));
-      } else if (fbErr.code === 'auth/popup-closed-by-user') {
-        setError(t('auth.desktopPopupClosed'));
-      } else {
-        setError(fbErr.message || t('auth.desktopCouldNotSignIn'));
-      }
-      setLoading(false);
+      handleAuthError(err);
+      setLoadingMode('none');
     }
   };
 
@@ -160,12 +220,88 @@ export default function DesktopAuthPage() {
               </div>
             )}
 
-            <GoogleButton
-              onClick={handleContinueWithGoogle}
-              loading={loading}
-              label={t('auth.continueGoogle')}
-              loadingLabel={t('auth.signingIn')}
-            />
+            {!authReady ? (
+              <div className="flex items-center justify-center py-6">
+                <Loader2 className="w-5 h-5 animate-spin text-[#2563EB] dark:text-[#60A5FA]" />
+              </div>
+            ) : firebaseUser && hasGoogleProvider && accountLabel ? (
+              <div className="space-y-4">
+                <button
+                  type="button"
+                  onClick={handleContinueAsCurrentUser}
+                  disabled={loading}
+                  className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white transition-colors disabled:opacity-60 cursor-pointer shadow-sm text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar src={accountAvatar} name={accountName} size="sm" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold truncate">
+                        {loadingMode === 'continue'
+                          ? t('auth.signingIn')
+                          : t('auth.desktopContinueAs', { username: accountLabel })}
+                      </p>
+                      {accountEmail && (
+                        <p className="text-[11px] text-white/80 truncate">{accountEmail}</p>
+                      )}
+                    </div>
+                  </div>
+                  {loadingMode === 'continue' ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  )}
+                </button>
+
+                <div className="relative">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-[#E4E4E0] dark:border-[#282825]" />
+                  </div>
+                  <div className="relative flex justify-center text-xs">
+                    <span className="bg-white dark:bg-[#141413] px-3 text-[#85847E] dark:text-[#7F7E77]">
+                      {t('auth.or')}
+                    </span>
+                  </div>
+                </div>
+
+                <GoogleButton
+                  onClick={handleContinueWithGoogle}
+                  disabled={loading}
+                  loading={loadingMode === 'google'}
+                  label={t('auth.desktopUseAnotherGoogle')}
+                  loadingLabel={t('auth.signingIn')}
+                />
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {firebaseUser && !hasGoogleProvider && accountLabel && (
+                  <div className="rounded-xl border border-[#DFDFDA] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#1A1A18] p-3.5 space-y-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Avatar src={accountAvatar} name={accountName} size="sm" />
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+                          {t('auth.desktopDetectedAccount')}
+                        </p>
+                        <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
+                          {accountLabel}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2 text-xs text-[#575652] dark:text-[#B4B3AC] leading-relaxed">
+                      <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                      <span>{t('auth.desktopPasswordAccountHint')}</span>
+                    </div>
+                  </div>
+                )}
+
+                <GoogleButton
+                  onClick={handleContinueWithGoogle}
+                  disabled={loading}
+                  loading={loadingMode === 'google'}
+                  label={t('auth.continueGoogle')}
+                  loadingLabel={t('auth.signingIn')}
+                />
+              </div>
+            )}
 
             <div className="flex items-center gap-2 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
               <ShieldCheck className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0" />

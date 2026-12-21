@@ -23,6 +23,7 @@ import { auth, firebaseConfig, googleProvider } from '../firebase/config';
 import {
   createCompleteUserProfile,
   getUserPublicProfile,
+  removeCurrentDeviceSession,
   setPresenceStatus,
 } from '../users/userService';
 
@@ -365,7 +366,10 @@ export async function changeCurrentPassword(currentPassword: string, newPassword
 export async function logoutCurrentUser(): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (uid) {
-    await setPresenceStatus(uid, false);
+    await Promise.allSettled([
+      setPresenceStatus(uid, false),
+      removeCurrentDeviceSession(uid),
+    ]);
   }
   await signOut(auth);
 }

@@ -39,5 +39,7 @@ Dự án đã có sẵn file `.github/workflows/desktop-build.yml`.
 1. Đẩy code lên GitHub.
 2. Vào tab **Actions** → chọn **Build Chatly Desktop**.
 3. Bấm **Run workflow** (có thể nhập luôn link `https://chatly.devs.li` và mã định dạng tuỳ chọn).
-4. Đợi vài phút rồi tải file cài `chatly_setup_v1.0.6.exe` **kèm file Notepad** `chatly_version_code_v1.0.6.txt` ghi mã định dạng của bản đó ở mục **Artifacts**.
+4. Đợi vài phút rồi tải file cài `chatly_setup_v26.12.1.exe` **kèm file Notepad** `chatly_version_code_v26.12.1.txt` ghi mã định dạng của bản đó ở mục **Artifacts**.
 5. Dán mã định dạng từ file `.txt` vào mục **Admin → Tải về & Cập nhật → Notice** để thông báo popup cập nhật 1 lần cho các app Desktop dùng bản cũ (`<= v1.0.5` chưa có mã định dạng) hoặc mã định dạng cũ.
+
+Quy ước đánh số phiên bản: `YY.MM.<số thứ tự bản phát hành trong tháng>` (ví dụ `v26.12.1`, bản tiếp theo trong tháng `v26.12.2`, sang tháng 1/2027 là `v27.1.1`). Dùng `npm run bump:version` trong thư mục `desktop` để tự động tăng số phiên bản.

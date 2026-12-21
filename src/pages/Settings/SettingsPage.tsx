@@ -37,8 +37,10 @@ import { useToast } from '../../contexts/ToastContext';
 import { TRANSLATIONS } from '../../i18n/translations';
 import {
   DEFAULT_USER_SETTINGS,
+  formatShortSessionCode,
   getCurrentSessionId,
   revokeAllOtherSessions,
+  revokeDeviceSession,
   subscribeDeviceSessions,
   updateUserSettings,
 } from '../../services/users/userService';
@@ -74,6 +76,7 @@ export default function SettingsPage() {
   );
   const [sessions, setSessions] = useState<DeviceSessionRecord[]>([]);
   const [revoking, setRevoking] = useState(false);
+  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState('');
 
   // Desktop version & update check state
@@ -585,62 +588,111 @@ export default function SettingsPage() {
         </section>
 
         {/* Security & Sessions */}
-        <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
-                {t('settings.activeDevices')}
-              </h2>
-              <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                {t('settings.activeDevicesDesc')}
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={revoking}
-              onClick={async () => {
-                setRevoking(true);
-                try {
-                  await revokeAllOtherSessions(profile.uid);
-                  showToast(t('settings.sessionsRevoked'), 'success');
-                } finally {
-                  setRevoking(false);
-                }
-              }}
-              className="px-3.5 py-2 rounded-xl border border-rose-300/70 dark:border-rose-900/70 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-            >
-              {revoking ? t('settings.revoking') : t('settings.signOutOthers')}
-            </button>
-          </div>
+        {(() => {
+          const activeSessions = sessions
+            .filter((sess) => !sess.revoked)
+            .sort((a, b) => {
+              if (a.sessionId === currentSessionId) return -1;
+              if (b.sessionId === currentSessionId) return 1;
+              return (b.lastActiveAt?.toMillis?.() || 0) - (a.lastActiveAt?.toMillis?.() || 0);
+            });
+          const hasOtherActiveSessions = activeSessions.some(
+            (sess) => sess.sessionId !== currentSessionId
+          );
 
-          <div className="space-y-2">
-            {sessions.map((sess) => {
-              const isCurrent = sess.sessionId === currentSessionId;
-              return (
-                <div
-                  key={sess.sessionId}
-                  className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B]"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Laptop className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
-                        {sess.deviceLabel}
-                        {isCurrent ? ` (${t('settings.thisDevice')})` : ''}
-                      </p>
-                      <p className="font-mono text-[11px] text-[#6E6E68] dark:text-[#9A9A92] tabular-nums">
-                        {sess.revoked
-                          ? t('settings.signedOut')
-                          : t('settings.activeTime', {
-                              time: formatConversationTime(sess.lastActiveAt),
-                            })}
-                      </p>
-                    </div>
-                  </div>
+          return (
+            <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                    {t('settings.activeDevices')}
+                  </h2>
+                  <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                    {t('settings.activeDevicesDesc')}
+                  </p>
                 </div>
-              );
-            })}
-          </div>
+                {hasOtherActiveSessions && (
+                  <button
+                    type="button"
+                    disabled={revoking}
+                    onClick={async () => {
+                      setRevoking(true);
+                      try {
+                        await revokeAllOtherSessions(profile.uid);
+                        showToast(t('settings.sessionsRevoked'), 'success');
+                      } finally {
+                        setRevoking(false);
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl border border-rose-300/70 dark:border-rose-900/70 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
+                  >
+                    {revoking ? t('settings.revoking') : t('settings.signOutOthers')}
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                {activeSessions.length === 0 ? (
+                  <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] py-2">
+                    {t('settings.noSessions')}
+                  </p>
+                ) : (
+                  activeSessions.map((sess) => {
+                    const isCurrent = sess.sessionId === currentSessionId;
+                    const isDesktopSess = sess.deviceLabel.startsWith('Chatly Desktop');
+                    const shortCode = formatShortSessionCode(sess.sessionId);
+                    return (
+                      <div
+                        key={sess.sessionId}
+                        className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B]"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {isDesktopSess ? (
+                            <Monitor className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0" />
+                          ) : (
+                            <Laptop className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
+                              {sess.deviceLabel}
+                              {isCurrent ? ` (${t('settings.thisDevice')})` : ''}
+                            </p>
+                            <p className="font-mono text-[11px] text-[#6E6E68] dark:text-[#9A9A92] tabular-nums">
+                              {t('settings.activeTime', {
+                                time: formatConversationTime(sess.lastActiveAt),
+                              })}
+                              {shortCode ? ` · ${shortCode}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        {!isCurrent && (
+                          <button
+                            type="button"
+                            disabled={revokingSessionId === sess.sessionId || revoking}
+                            onClick={async () => {
+                              setRevokingSessionId(sess.sessionId);
+                              try {
+                                await revokeDeviceSession(profile.uid, sess.sessionId);
+                                showToast(t('settings.sessionRevoked'), 'success');
+                              } finally {
+                                setRevokingSessionId(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-300/60 dark:border-rose-900/60 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+                          >
+                            {revokingSessionId === sess.sessionId ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <LogOut className="w-3 h-3" />
+                            )}
+                            {t('settings.signOutDevice')}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
 
           <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] flex justify-end">
             <button
@@ -655,7 +707,9 @@ export default function SettingsPage() {
               {t('settings.logout')}
             </button>
           </div>
-        </section>
+            </section>
+          );
+        })()}
 
         {/* Desktop App Settings */}
         {isDesktopApp && (

@@ -621,6 +621,7 @@ export async function fetchUserDetailAdmin(uid: string): Promise<AdminUserDetail
     sessResult.status === 'fulfilled'
       ? sessResult.value.docs
           .map((d) => d.data() as DeviceSessionRecord)
+          .filter((s) => !s.revoked)
           .sort((a, b) => (b.lastActiveAt?.toMillis?.() || 0) - (a.lastActiveAt?.toMillis?.() || 0))
       : [];
 

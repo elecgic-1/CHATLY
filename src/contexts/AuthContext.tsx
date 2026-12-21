@@ -6,6 +6,7 @@ import {
   getUserPrivateInfo,
   getUserPublicProfile,
   registerCurrentDeviceSession,
+  deleteDeviceSession,
   setPresenceStatus,
   subscribeBlockedUsers,
   subscribeDeviceSessions,
@@ -310,7 +311,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         'error',
         reason || (isVi ? 'Vui lòng đăng nhập lại để tiếp tục.' : 'Please sign in again to continue.')
       );
-      signOut(auth).catch(() => {});
+      deleteDeviceSession(uid, currentSessionId)
+        .catch(() => {})
+        .finally(() => {
+          signOut(auth).catch(() => {});
+        });
     };
 
     const unsubSessions = subscribeDeviceSessions(uid, (sessions) => {

@@ -26,6 +26,7 @@ import {
   type AdminUserDetail,
 } from '../../services/admin/adminService';
 import { formatDeletionRemaining } from '../../services/users/accountDeletionService';
+import { formatShortSessionCode } from '../../services/users/userService';
 import type {
   AccountDeletionRecord,
   BannedUserRecord,
@@ -343,38 +344,53 @@ export function UserDetailModal({
           </section>
 
           {/* Device Sessions */}
-          <section className="pt-3 border-t border-[#EFEFEC] dark:border-[#242421] space-y-2">
-            <div className="flex items-center gap-1.5">
-              <Monitor className="w-3.5 h-3.5 text-[#85847E]" />
-              <h3 className="text-xs font-semibold text-[#6E6E68] dark:text-[#9A9A92] uppercase tracking-wider">
-                {t('admin.userSessions')} ({loading ? '...' : detail?.sessions.length ?? 0})
-              </h3>
-            </div>
-            {loading ? (
-              <div className="py-3 flex items-center gap-2 text-xs text-[#85847E]">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              </div>
-            ) : !detail || detail.sessions.length === 0 ? (
-              <p className="text-xs text-[#85847E]">{t('admin.userNoSessions')}</p>
-            ) : (
-              <div className="divide-y divide-[#EFEFEC] dark:divide-[#242421]">
-                {detail.sessions.slice(0, 6).map((sess) => (
-                  <div key={sess.sessionId} className="py-2 flex items-center justify-between gap-3 text-xs">
-                    <span className="truncate font-medium text-[#141413] dark:text-[#F5F4F0]">
-                      {sess.deviceLabel}
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0 text-[11px] text-[#85847E]">
-                      <span className="font-mono">{formatDateTime(sess.lastActiveAt, isVi)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className={sess.revoked ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}>
-                        {sess.revoked ? t('admin.userSessionRevoked') : t('admin.userSessionActive')}
-                      </span>
-                    </div>
+          {(() => {
+            const activeSessions = (detail?.sessions || []).filter((sess) => !sess.revoked);
+            return (
+              <section className="pt-3 border-t border-[#EFEFEC] dark:border-[#242421] space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <Monitor className="w-3.5 h-3.5 text-[#85847E]" />
+                  <h3 className="text-xs font-semibold text-[#6E6E68] dark:text-[#9A9A92] uppercase tracking-wider">
+                    {t('admin.userSessions')} ({loading ? '...' : activeSessions.length})
+                  </h3>
+                </div>
+                {loading ? (
+                  <div className="py-3 flex items-center gap-2 text-xs text-[#85847E]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   </div>
-                ))}
-              </div>
-            )}
-          </section>
+                ) : activeSessions.length === 0 ? (
+                  <p className="text-xs text-[#85847E]">{t('admin.userNoSessions')}</p>
+                ) : (
+                  <div className="divide-y divide-[#EFEFEC] dark:divide-[#242421]">
+                    {activeSessions.slice(0, 6).map((sess) => {
+                      const shortCode = formatShortSessionCode(sess.sessionId);
+                      return (
+                        <div key={sess.sessionId} className="py-2 flex items-center justify-between gap-3 text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="truncate font-medium text-[#141413] dark:text-[#F5F4F0]">
+                              {sess.deviceLabel}
+                            </span>
+                            {shortCode && (
+                              <span className="font-mono text-[10px] text-[#85847E] shrink-0">
+                                {shortCode}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 text-[11px] text-[#85847E]">
+                            <span className="font-mono">{formatDateTime(sess.lastActiveAt, isVi)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              {t('admin.userSessionActive')}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })()}
 
           {/* Conversations */}
           <section className="pt-3 border-t border-[#EFEFEC] dark:border-[#242421] space-y-2">

@@ -1701,7 +1701,7 @@ export function AdminPage() {
                           onChange={(e) =>
                             setConfig((prev) => ({ ...prev, minDesktopVersion: e.target.value }))
                           }
-                          placeholder="1.0.0"
+                          placeholder="26.12.1"
                           className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm font-mono focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
                         />
                       </div>
@@ -2708,8 +2708,8 @@ export function AdminPage() {
       <UpdatePromptModal
         open={showUpdatePreview}
         isPreview
-        latestVersion={config.latestDesktopVersion?.trim() || '1.0.6'}
-        currentVersion="1.0.5"
+        latestVersion={config.latestDesktopVersion?.trim() || '26.12.1'}
+        currentVersion="26.12.0"
         title={config.updateTitle}
         notes={config.updateNotes}
         downloadUrl={config.desktopDownloadUrl}

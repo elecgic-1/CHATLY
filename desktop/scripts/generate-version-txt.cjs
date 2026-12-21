@@ -25,15 +25,47 @@ function sanitizeCode(raw) {
     .slice(0, 64);
 }
 
+function getCalVerPrefix() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: '2-digit',
+    month: 'numeric',
+  }).formatToParts(new Date());
+  const yy = parts.find((p) => p.type === 'year')?.value || String(new Date().getFullYear()).slice(-2);
+  const m = String(Number(parts.find((p) => p.type === 'month')?.value || new Date().getMonth() + 1));
+  return `${yy}.${m}`;
+}
+
+function computeNextCalVer(currentVersion) {
+  const prefix = getCalVerPrefix();
+  const clean = String(currentVersion || '').trim().replace(/^v/i, '');
+  const match = clean.match(/^(\d{2})\.(\d{1,2})\.(\d+)$/);
+  if (match && `${match[1]}.${Number(match[2])}` === prefix) {
+    return `${prefix}.${Number(match[3]) + 1}`;
+  }
+  return `${prefix}.1`;
+}
+
 function generateBuildCode(version) {
-  const digits = String(version || '1.0.0').replace(/[^0-9]/g, '').slice(0, 8) || '100';
+  const digits = String(version || '26.12.1').replace(/[^0-9]/g, '').slice(0, 8) || '26121';
   const rand = crypto.randomBytes(4).toString('hex').toUpperCase();
   return `CHLY-${digits}-${rand}`;
 }
 
+const bumpOnly = process.argv.includes('--bump');
 const syncOnly = process.argv.includes('--sync');
 const pkg = readJson(PACKAGE_JSON_PATH, {});
-const version = String(pkg.version || '1.0.0').trim().replace(/^v/i, '');
+
+if (bumpOnly) {
+  const prevVersion = String(pkg.version || '').trim().replace(/^v/i, '');
+  const nextVersion = computeNextCalVer(prevVersion);
+  pkg.version = nextVersion;
+  fs.writeFileSync(PACKAGE_JSON_PATH, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
+  console.log(`[Chatly] Bumped version: v${prevVersion || '0.0.0'} -> v${nextVersion}`);
+  process.exit(0);
+}
+
+const version = String(pkg.version || '26.12.1').trim().replace(/^v/i, '');
 const existingInfo = readJson(BUILD_INFO_PATH, {});
 const envCode = sanitizeCode(process.env.CHATLY_BUILD_CODE);
 const existingCode = sanitizeCode(existingInfo.buildCode);

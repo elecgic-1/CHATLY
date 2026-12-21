@@ -10,6 +10,8 @@ export interface ChatlyGoogleAuthError {
 export interface ChatlyDesktopBridge {
   isDesktop?: boolean;
   platform?: string;
+  deviceId?: string;
+  getDeviceId?: () => Promise<string>;
   getAppUrl?: () => Promise<string>;
   getAppVersion?: () => Promise<string>;
   getBuildCode?: () => Promise<string>;

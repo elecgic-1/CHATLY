@@ -510,17 +510,18 @@ export function subscribeBlockedUsers(
   );
 }
 
-function getDeviceLabel(): string {
-  const ua = navigator.userAgent;
-  const browser = ua.includes('Firefox')
-    ? 'Firefox'
-    : ua.includes('Edg')
-      ? 'Edge'
-      : ua.includes('Chrome')
-        ? 'Chrome'
-        : ua.includes('Safari')
-          ? 'Safari'
-          : 'Browser';
+export function isDesktopAppClient(): boolean {
+  if (typeof window === 'undefined') return false;
+  const bridge = (window as unknown as { chatlyDesktop?: { isDesktop?: boolean } }).chatlyDesktop;
+  if (bridge?.isDesktop) return true;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  return ua.includes('ChatlyDesktop') || ua.includes('Electron');
+}
+
+export function getDeviceLabel(): string {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isDesktop = isDesktopAppClient();
+
   const os = ua.includes('Mac')
     ? 'macOS'
     : ua.includes('Windows')
@@ -530,17 +531,94 @@ function getDeviceLabel(): string {
         : ua.includes('iPhone') || ua.includes('iPad')
           ? 'iOS'
           : 'Linux';
+
+  if (isDesktop) {
+    return `Chatly Desktop on ${os}`;
+  }
+
+  const browser = ua.includes('Firefox')
+    ? 'Firefox'
+    : ua.includes('Edg')
+      ? 'Edge'
+      : ua.includes('Chrome')
+        ? 'Chrome'
+        : ua.includes('Safari')
+          ? 'Safari'
+          : 'Browser';
+
   return `${browser} on ${os}`;
+}
+
+export function formatShortSessionCode(sessionId: string): string {
+  const stripped = (sessionId || '').replace(/^sess_(?:app_)?/, '');
+  return stripped ? `#${stripped.slice(0, 6)}` : '';
 }
 
 export function getCurrentSessionId(): string {
   const key = 'chatly_device_session_id';
-  let id = sessionStorage.getItem(key);
-  if (!id) {
-    id = `sess_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
-    sessionStorage.setItem(key, id);
+  const desktopId =
+    typeof window !== 'undefined' &&
+    typeof window.chatlyDesktop?.deviceId === 'string' &&
+    /^sess_[a-zA-Z0-9_-]{8,64}$/.test(window.chatlyDesktop.deviceId.trim())
+      ? window.chatlyDesktop.deviceId.trim()
+      : '';
+
+  if (desktopId) {
+    try {
+      localStorage.setItem(key, desktopId);
+    } catch {
+      // ignore storage errors
+    }
+    return desktopId;
   }
-  return id;
+
+  try {
+    let id = localStorage.getItem(key);
+    if (!id) {
+      id = sessionStorage.getItem(key);
+      if (!id) {
+        id = `sess_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
+      }
+      localStorage.setItem(key, id);
+    }
+    return id;
+  } catch {
+    try {
+      let id = sessionStorage.getItem(key);
+      if (!id) {
+        id = `sess_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
+        sessionStorage.setItem(key, id);
+      }
+      return id;
+    } catch {
+      return 'sess_fallback_default';
+    }
+  }
+}
+
+export async function cleanupRevokedSessions(uid: string): Promise<void> {
+  try {
+    const snap = await getDocs(query(collection(db, 'users', uid, 'sessions'), limit(50)));
+    const batch = writeBatch(db);
+    const now = Date.now();
+    const graceMs = 60 * 1000;
+    let count = 0;
+    for (const d of snap.docs) {
+      const data = d.data() as DeviceSessionRecord;
+      if (data.revoked) {
+        const lastMs = data.lastActiveAt?.toMillis?.() || 0;
+        if (!lastMs || now - lastMs > graceMs) {
+          batch.delete(d.ref);
+          count++;
+        }
+      }
+    }
+    if (count > 0) {
+      await batch.commit();
+    }
+  } catch (err) {
+    console.warn('Failed to cleanup revoked sessions:', err);
+  }
 }
 
 export async function registerCurrentDeviceSession(uid: string): Promise<string> {
@@ -561,11 +639,39 @@ export async function registerCurrentDeviceSession(uid: string): Promise<string>
       await updateDoc(ref, {
         lastActiveAt: serverTimestamp(),
         deviceLabel: getDeviceLabel(),
+        revoked: false,
       });
     }
+    cleanupRevokedSessions(uid).catch(() => {});
     return sessionId;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `users/${uid}/sessions/${sessionId}`);
+  }
+}
+
+export async function removeCurrentDeviceSession(uid: string): Promise<void> {
+  const sessionId = getCurrentSessionId();
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'sessions', sessionId));
+  } catch (error) {
+    console.warn('Failed to delete session on sign out:', error);
+  }
+}
+
+export async function revokeDeviceSession(uid: string, sessionId: string): Promise<void> {
+  try {
+    const ref = doc(db, 'users', uid, 'sessions', sessionId);
+    await updateDoc(ref, { revoked: true, lastActiveAt: serverTimestamp() });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/sessions/${sessionId}`);
+  }
+}
+
+export async function deleteDeviceSession(uid: string, sessionId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'sessions', sessionId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${uid}/sessions/${sessionId}`);
   }
 }
 
@@ -574,7 +680,7 @@ export function subscribeDeviceSessions(
   onData: (sessions: DeviceSessionRecord[]) => void
 ): Unsubscribe {
   return onSnapshot(
-    query(collection(db, 'users', uid, 'sessions'), limit(20)),
+    query(collection(db, 'users', uid, 'sessions'), limit(30)),
     (snap) => {
       onData(snap.docs.map((d) => d.data() as DeviceSessionRecord));
     },
@@ -585,7 +691,7 @@ export function subscribeDeviceSessions(
 export async function revokeAllOtherSessions(uid: string): Promise<void> {
   const currentId = getCurrentSessionId();
   try {
-    const snap = await getDocs(query(collection(db, 'users', uid, 'sessions'), limit(30)));
+    const snap = await getDocs(query(collection(db, 'users', uid, 'sessions'), limit(50)));
     const batch = writeBatch(db);
     for (const d of snap.docs) {
       if (d.id !== currentId) {

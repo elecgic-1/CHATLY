@@ -594,8 +594,16 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'bio', 'statusNote', 'statusNoteAt', 'updatedAt'
+          'displayName', 'displayNameLowercase', 'bio', 'statusNote', 'statusNoteAt', 'updatedAt'
         ])
+        && (!('displayName' in incoming()) || (
+          incoming().displayName is string
+          && incoming().displayName.size() >= 1
+          && incoming().displayName.size() <= 60
+          && incoming().displayNameLowercase is string
+          && incoming().displayNameLowercase.size() >= 1
+          && incoming().displayNameLowercase.size() <= 60
+        ))
         && (!('bio' in incoming()) || (incoming().bio is string && incoming().bio.size() <= 240))
         && (!('statusNote' in incoming()) || (incoming().statusNote is string && incoming().statusNote.size() <= 80))
       );

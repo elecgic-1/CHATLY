@@ -684,6 +684,36 @@ export async function clearUserNoteAndBioAdmin(
   }
 }
 
+export async function updateUserDisplayNameAdmin(
+  actorUid: string,
+  target: UserPublicProfile,
+  newDisplayName: string
+): Promise<string> {
+  const cleanName = newDisplayName.trim().slice(0, 60);
+  if (!cleanName) {
+    throw new Error('DISPLAY_NAME_EMPTY');
+  }
+  const oldName = target.displayName;
+  try {
+    await updateDoc(doc(db, 'users', target.uid), {
+      displayName: cleanName,
+      displayNameLowercase: cleanName.toLowerCase(),
+      updatedAt: serverTimestamp(),
+    });
+    await logAdminAction({
+      actorUid,
+      action: 'update_display_name',
+      targetId: target.uid,
+      targetLabel: `@${target.username}`,
+      details: `Changed display name from "${oldName}" to "${cleanName}"`,
+    });
+    return cleanName;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${target.uid}`);
+    return cleanName;
+  }
+}
+
 export async function deleteConversationAdmin(
   actorUid: string,
   conv: Conversation

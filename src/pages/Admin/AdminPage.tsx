@@ -21,6 +21,7 @@ import {
   Megaphone,
   MessageSquare,
   Moon,
+  Pencil,
   PhoneCall,
   RefreshCw,
   Search,
@@ -68,6 +69,7 @@ import {
   saveAdminConfig,
   sendBroadcastNotificationAdmin,
   unbanUserAdmin,
+  updateUserDisplayNameAdmin,
 } from '../../services/admin/adminService';
 import {
   cancelAdminAccountDeletion,
@@ -210,6 +212,8 @@ export function AdminPage() {
   const [banDuration, setBanDuration] = useState('0');
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserPublicProfile | null>(null);
   const [deleteUserReason, setDeleteUserReason] = useState('');
+  const [editNameTarget, setEditNameTarget] = useState<UserPublicProfile | null>(null);
+  const [editNameDraft, setEditNameDraft] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [deleteConvTarget, setDeleteConvTarget] = useState<Conversation | null>(null);
   const [deleteFileTarget, setDeleteFileTarget] = useState<UploadedFileRecord | null>(null);
@@ -505,6 +509,43 @@ export function AdminPage() {
         'error',
         err instanceof Error ? err.message : undefined
       );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleOpenEditDisplayName = (user: UserPublicProfile) => {
+    setEditNameTarget(user);
+    setEditNameDraft(user.displayName);
+  };
+
+  const handleSaveDisplayName = async () => {
+    if (!editNameTarget || !actorUid) return;
+    const trimmed = editNameDraft.trim().slice(0, 60);
+    if (!trimmed) {
+      showToast(t('admin.displayNameEmpty'), 'error');
+      return;
+    }
+    setActionBusy(true);
+    try {
+      const updatedName = await updateUserDisplayNameAdmin(actorUid, editNameTarget, trimmed);
+      showToast(t('admin.displayNameUpdated'), 'success');
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.uid === editNameTarget.uid
+            ? { ...u, displayName: updatedName, displayNameLowercase: updatedName.toLowerCase() }
+            : u
+        )
+      );
+      if (selectedUser?.uid === editNameTarget.uid) {
+        setSelectedUser((prev) =>
+          prev ? { ...prev, displayName: updatedName, displayNameLowercase: updatedName.toLowerCase() } : null
+        );
+      }
+      setEditNameTarget(null);
+      setEditNameDraft('');
+    } catch (err) {
+      showToast(t('common.error'), 'error', err instanceof Error ? err.message : undefined);
     } finally {
       setActionBusy(false);
     }
@@ -1269,6 +1310,15 @@ export function AdminPage() {
                                   className="flex flex-wrap items-center gap-2 shrink-0"
                                   onClick={(e) => e.stopPropagation()}
                                 >
+                                  <button
+                                    type="button"
+                                    disabled={actionBusy}
+                                    onClick={() => handleOpenEditDisplayName(u)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#1A1A18] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                    {t('admin.editDisplayName')}
+                                  </button>
                                   <button
                                     type="button"
                                     disabled={actionBusy}
@@ -2220,6 +2270,7 @@ export function AdminPage() {
         }}
         onCancelDeletion={handleCancelUserDeletion}
         onInspectConversation={openConversationAudit}
+        onEditDisplayName={handleOpenEditDisplayName}
       />
 
       {/* Kick User Modal */}
@@ -2554,6 +2605,104 @@ export function AdminPage() {
         onConfirm={handleConfirmDeleteReport}
         onCancel={() => setDeleteReportTarget(null)}
       />
+
+      {/* Edit Display Name Modal */}
+      {editNameTarget &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-edit-displayname-title"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl border border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#141413] shadow-2xl p-5 sm:p-6 space-y-4 animate-chatly-in"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                    <Pencil className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 id="admin-edit-displayname-title" className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                      {t('admin.editDisplayName')}
+                    </h2>
+                    <p className="text-xs text-[#85847E]">@{editNameTarget.username}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditNameTarget(null);
+                    setEditNameDraft('');
+                  }}
+                  aria-label={t('common.close')}
+                  className="p-1 rounded-lg text-[#85847E] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                {t('admin.editDisplayNameDesc')}
+              </p>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="admin-edit-displayname-input"
+                  className="text-xs font-semibold text-[#454540] dark:text-[#D5D4CE]"
+                >
+                  {t('admin.newDisplayNameLabel')}
+                </label>
+                <input
+                  id="admin-edit-displayname-input"
+                  type="text"
+                  value={editNameDraft}
+                  maxLength={60}
+                  onChange={(e) => setEditNameDraft(e.target.value)}
+                  placeholder={editNameTarget.displayName}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSaveDisplayName();
+                    }
+                  }}
+                  autoFocus
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFDFDA] dark:border-[#282825] bg-[#FFFFFF] dark:bg-[#1A1A18] text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
+                />
+                <div className="flex justify-between items-center text-[11px] text-[#85847E]">
+                  <span>1–60 {isVi ? 'ký tự' : 'characters'}</span>
+                  <span>{editNameDraft.trim().length}/60</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => {
+                    setEditNameTarget(null);
+                    setEditNameDraft('');
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="button"
+                  disabled={actionBusy || !editNameDraft.trim()}
+                  onClick={handleSaveDisplayName}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {actionBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {t('admin.saveDisplayNameBtn')}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Preview Update Announcement Modal */}
       <UpdatePromptModal

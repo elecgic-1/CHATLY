@@ -19,6 +19,7 @@ import { Avatar } from '../common/Avatar';
 import {
   answerIncomingCall,
   fetchIceServers,
+  prefetchIceServers,
   sendCallAnswer,
   sendCallOffer,
   startOutgoingCall,
@@ -144,6 +145,12 @@ export function CallModal({
   }, [durationSec]);
 
   useEffect(() => {
+    if (isIncomingRinging || outgoingTarget) {
+      prefetchIceServers();
+    }
+  }, [isIncomingRinging, outgoingTarget]);
+
+  useEffect(() => {
     if (!soundEnabled) return;
     if (isIncomingRinging) {
       return startCallRingtoneLoop('incoming');
@@ -257,9 +264,23 @@ export function CallModal({
       throw new Error(t('call.httpsRequired'));
     }
 
+    const audioConstraints: MediaTrackConstraints = {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    };
+    const videoConstraints: MediaTrackConstraints = {
+      width: { ideal: 1280, max: 1280 },
+      height: { ideal: 720, max: 720 },
+      frameRate: { ideal: 30, max: 30 },
+    };
+
     if (callType === 'video') {
       try {
-        return await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        return await navigator.mediaDevices.getUserMedia({
+          audio: audioConstraints,
+          video: videoConstraints,
+        });
       } catch (err) {
         const name = (err as { name?: string })?.name || '';
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
@@ -268,7 +289,7 @@ export function CallModal({
         if (HARDWARE_FALLBACK_ERRORS.has(name)) {
           try {
             const audioOnly = await navigator.mediaDevices.getUserMedia({
-              audio: true,
+              audio: audioConstraints,
               video: false,
             });
             setCameraOff(true);
@@ -288,7 +309,7 @@ export function CallModal({
             try {
               const videoOnly = await navigator.mediaDevices.getUserMedia({
                 audio: false,
-                video: true,
+                video: videoConstraints,
               });
               setMuted(true);
               showToast(t('call.micUnavailable'), 'info', t('call.camOnly'));
@@ -306,7 +327,7 @@ export function CallModal({
     }
 
     try {
-      return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      return await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
     } catch (err) {
       const name = (err as { name?: string })?.name || '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
@@ -322,19 +343,22 @@ export function CallModal({
   };
 
   const createPeerConnection = async (callType: CallType, isCaller: boolean) => {
-    const stream = await acquireMediaStream(callType);
+    // Acquire media and fetch/read cached ICE servers in parallel to cut setup latency
+    const [stream, iceServers] = await Promise.all([
+      acquireMediaStream(callType),
+      fetchIceServers(),
+    ]);
     if (closedRef.current) {
       stream?.getTracks().forEach((t) => t.stop());
       throw new Error('Call cancelled.');
     }
 
-    const iceServers = await fetchIceServers();
-    if (closedRef.current) {
-      stream?.getTracks().forEach((t) => t.stop());
-      throw new Error('Call cancelled.');
-    }
-
-    const pc = new RTCPeerConnection({ iceServers });
+    const pc = new RTCPeerConnection({
+      iceServers,
+      iceCandidatePoolSize: 10,
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require',
+    });
     pcRef.current = pc;
 
     const remoteStream = new MediaStream();
@@ -439,6 +463,12 @@ export function CallModal({
           participantIds: outgoingTarget.participantIds,
           callType: outgoingTarget.callType,
           pc,
+          onCallIdReady: (readyId) => {
+            if (!effectCancelled && !closedRef.current) {
+              activeCallIdRef.current = readyId;
+              setActiveCallId(readyId);
+            }
+          },
         });
         if (effectCancelled || closedRef.current) {
           await updateCallStatus(callId, 'ended');
@@ -512,16 +542,21 @@ export function CallModal({
         lastAppliedAnswerSdpRef.current = session.answer.sdp;
         setCallPhase((prev) => (prev === 'connected' ? 'connected' : 'connecting'));
         try {
-          await pcRef.current.setRemoteDescription(
+          const pc = pcRef.current;
+          if (!pc) return;
+          await pc.setRemoteDescription(
             new RTCSessionDescription({
               type: session.answer.type as RTCSdpType,
               sdp: session.answer.sdp,
             })
           );
-          for (const c of pendingIceRef.current) {
-            await pcRef.current.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+          if (pcRef.current !== pc || closedRef.current) return;
+          const queued = pendingIceRef.current.splice(0, pendingIceRef.current.length);
+          if (queued.length > 0) {
+            await Promise.allSettled(
+              queued.map((c) => pc.addIceCandidate(new RTCIceCandidate(c)))
+            );
           }
-          pendingIceRef.current = [];
           syncMediaElements();
         } catch {
           setCallPhase('failed');
@@ -661,10 +696,10 @@ export function CallModal({
         pc,
       });
       lastAppliedAnswerSdpRef.current = pc.localDescription?.sdp || '';
-      for (const c of pendingIceRef.current) {
-        await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+      const queued = pendingIceRef.current.splice(0, pendingIceRef.current.length);
+      if (queued.length > 0) {
+        await Promise.allSettled(queued.map((c) => pc.addIceCandidate(new RTCIceCandidate(c))));
       }
-      pendingIceRef.current = [];
       syncMediaElements();
     } catch (err: unknown) {
       if ((err as Error)?.message !== 'Call cancelled.') {

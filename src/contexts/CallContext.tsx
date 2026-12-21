@@ -7,6 +7,7 @@ import { sendCallLogMessage } from '../services/messages/messageService';
 import { triggerDesktopAlert } from '../services/notifications/notificationService';
 import { evaluateInteractionPermission, hasDirectContact } from '../services/friends/friendService';
 import { getUserPublicProfile } from '../services/users/userService';
+import { prefetchIceServers } from '../services/calls/webrtcService';
 import type { CallPrivacyScope, CallSession, CallType } from '../types/chatly';
 
 export interface OutgoingCallTarget {
@@ -108,6 +109,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       setPopupCallOpen(false);
       popupWindowRef.current = null;
       notifiedCallIdsRef.current.clear();
+    } else {
+      prefetchIceServers();
     }
   }, [profile?.uid, appConfig?.maintenanceMode, isAdmin]);
 

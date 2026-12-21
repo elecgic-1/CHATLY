@@ -4,6 +4,7 @@ import {
   setDoc,
   updateDoc,
   addDoc,
+  writeBatch,
   query,
   where,
   onSnapshot,
@@ -18,29 +19,59 @@ const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
     urls: [
       'stun:stun.l.google.com:19302',
       'stun:stun1.l.google.com:19302',
-      'stun:stun2.l.google.com:19302',
       'stun:stun.cloudflare.com:3478',
     ],
   },
 ];
 
+const ICE_CACHE_TTL_MS = 10 * 60 * 1000;
+const ICE_FETCH_TIMEOUT_MS = 1500;
+let iceServersCache: { servers: RTCIceServer[]; expiresAt: number } | null = null;
+let iceServersInFlight: Promise<RTCIceServer[]> | null = null;
+
 export async function fetchIceServers(): Promise<RTCIceServer[]> {
-  try {
-    const token = await auth.currentUser?.getIdToken();
-    if (!token) throw new Error('Missing token');
-    const resp = await fetch('/api/rtc/ice-servers', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (resp.ok) {
-      const data = await resp.json();
-      if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
-        return data.iceServers;
-      }
-    }
-  } catch {
-    // Fall back to public STUN
+  if (iceServersCache && iceServersCache.expiresAt > Date.now()) {
+    return iceServersCache.servers;
   }
-  return DEFAULT_STUN_SERVERS;
+  if (iceServersInFlight) {
+    return iceServersInFlight;
+  }
+
+  iceServersInFlight = (async (): Promise<RTCIceServer[]> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), ICE_FETCH_TIMEOUT_MS);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error('Missing token');
+      const resp = await fetch('/api/rtc/ice-servers', {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+          iceServersCache = {
+            servers: data.iceServers,
+            expiresAt: Date.now() + ICE_CACHE_TTL_MS,
+          };
+          return data.iceServers;
+        }
+      }
+    } catch {
+      // Fall back quickly to public STUN so calls never stall on slow server wakeups
+    } finally {
+      window.clearTimeout(timer);
+      iceServersInFlight = null;
+    }
+    return DEFAULT_STUN_SERVERS;
+  })();
+
+  return iceServersInFlight;
+}
+
+export function prefetchIceServers(): void {
+  if (iceServersCache && iceServersCache.expiresAt > Date.now()) return;
+  void fetchIceServers();
 }
 
 function buildIceCandidatePayload(senderId: string, candidate: RTCIceCandidateInit) {
@@ -67,6 +98,7 @@ export async function startOutgoingCall(params: {
   participantIds: string[];
   callType: CallType;
   pc: RTCPeerConnection;
+  onCallIdReady?: (callId: string) => void;
 }): Promise<string> {
   const callId = `call_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const callRef = doc(db, 'calls', callId);
@@ -110,9 +142,20 @@ export async function startOutgoingCall(params: {
   try {
     await setDoc(callRef, payload);
     docCreated = true;
+    params.onCallIdReady?.(callId);
 
-    for (const c of pendingCandidates) {
-      await addDoc(candidatesRef, buildIceCandidatePayload(params.callerId, c)).catch(() => {});
+    // Flush all already-gathered candidates in one batch without blocking signaling listener
+    if (pendingCandidates.length > 0) {
+      const queued = pendingCandidates.splice(0, pendingCandidates.length);
+      const batch = writeBatch(db);
+      for (const c of queued) {
+        batch.set(doc(candidatesRef), buildIceCandidatePayload(params.callerId, c));
+      }
+      batch.commit().catch(() => {
+        for (const c of queued) {
+          addDoc(candidatesRef, buildIceCandidatePayload(params.callerId, c)).catch(() => {});
+        }
+      });
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `calls/${callId}`);

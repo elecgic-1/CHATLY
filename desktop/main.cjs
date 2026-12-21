@@ -992,7 +992,8 @@ function openCallWindow(event, routePath, callType) {
 
   callWindow.once('ready-to-show', () => {
     if (!callWindow || callWindow.isDestroyed()) return;
-    callWindow.webContents.setZoomFactor(1.0);
+    // Do not call setZoomFactor(1.0) here: Chromium stores zoom per origin per session,
+    // so resetting callWindow zoom also resets mainWindow back to 100%.
     callWindow.show();
     callWindow.focus();
   });

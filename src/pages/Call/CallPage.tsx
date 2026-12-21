@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CallModal } from '../../components/chat/CallModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { subscribeCallSession } from '../../services/calls/webrtcService';
+import { prefetchIceServers, subscribeCallSession } from '../../services/calls/webrtcService';
 import { sendCallLogMessage } from '../../services/messages/messageService';
 import type { CallSession, CallType } from '../../types/chatly';
 
@@ -109,8 +109,16 @@ export default function CallPage() {
     document.title = `${titleName} — ${t('call.windowTitle')}`;
   }, [outgoingTarget?.calleeName, incomingCall?.callerName, t]);
 
+  const didApplyInitialPopupSizeRef = useRef(false);
+
   useEffect(() => {
+    prefetchIceServers();
+  }, []);
+
+  useEffect(() => {
+    if (didApplyInitialPopupSizeRef.current) return;
     if (window.opener && !window.chatlyDesktop?.openCallWindow) {
+      didApplyInitialPopupSizeRef.current = true;
       const targetCallType =
         outgoingTarget?.callType ||
         incomingCall?.callType ||
@@ -118,7 +126,10 @@ export default function CallPage() {
       const w = targetCallType === 'video' ? 840 : 440;
       const h = targetCallType === 'video' ? 620 : 560;
       try {
-        window.resizeTo(w, h);
+        // Only size the popup once on initial open so subsequent updates never reset user resizing
+        if (Math.abs(window.outerWidth - w) > 80 || Math.abs(window.outerHeight - h) > 80) {
+          window.resizeTo(w, h);
+        }
       } catch {
         // ignore browser resize restrictions
       }

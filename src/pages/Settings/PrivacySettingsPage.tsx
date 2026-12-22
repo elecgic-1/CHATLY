@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -15,13 +16,72 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import { useToast } from '../../contexts/ToastContext';
 import { unblockUser, updateUserProfile } from '../../services/users/userService';
 import type { CallPrivacyScope, PrivacyScope } from '../../types/chatly';
+import {
+  getAppLockAutoMinutes,
+  hasAppLockPin,
+  isValidPinFormat,
+  removeAppLockPin,
+  setAppLockAutoMinutes,
+  setAppLocked,
+  setAppLockPin,
+  subscribeAppLockChange,
+} from '../../utils/appLock';
 
 export default function PrivacySettingsPage() {
   const { profile, blockedUsers, friends } = useAuth();
   const { t } = useLanguage();
   const { showToast } = useToast();
 
+  const [pinEnabled, setPinEnabled] = useState(() => hasAppLockPin());
+  const [autoLockMin, setAutoLockMin] = useState(() => getAppLockAutoMinutes());
+  const [showPinForm, setShowPinForm] = useState(false);
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [savingPin, setSavingPin] = useState(false);
+
+  useEffect(() => {
+    return subscribeAppLockChange(() => {
+      setPinEnabled(hasAppLockPin());
+      setAutoLockMin(getAppLockAutoMinutes());
+    });
+  }, []);
+
   if (!profile) return null;
+
+  const handleSavePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinError('');
+    if (!isValidPinFormat(newPin)) {
+      setPinError(t('appLock.invalidPin'));
+      return;
+    }
+    if (newPin !== confirmPin) {
+      setPinError(t('appLock.pinMismatch'));
+      return;
+    }
+    setSavingPin(true);
+    try {
+      await setAppLockPin(newPin, autoLockMin || 5);
+      setNewPin('');
+      setConfirmPin('');
+      setShowPinForm(false);
+      showToast(t('appLock.savedToast'), 'success');
+    } catch (err: unknown) {
+      setPinError((err as Error).message || t('appLock.invalidPin'));
+    } finally {
+      setSavingPin(false);
+    }
+  };
+
+  const handleDisablePin = () => {
+    removeAppLockPin();
+    setShowPinForm(false);
+    setNewPin('');
+    setConfirmPin('');
+    setPinError('');
+    showToast(t('appLock.disabledToast'), 'info');
+  };
 
   const normalizeScope = (val?: PrivacyScope): Exclude<PrivacyScope, 'nobody'> =>
     val === 'contacts' || val === 'nobody' ? 'contacts' : 'everyone';
@@ -87,6 +147,148 @@ export default function PrivacySettingsPage() {
             <ChevronRight className="w-3.5 h-3.5 text-[#9A9A92]" />
           </Link>
         </div>
+
+        {/* Local App Lock (PIN) */}
+        <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Lock className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
+              <div>
+                <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                  {t('appLock.settingsTitle')}
+                </h2>
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5">
+                  {t('appLock.settingsDesc')}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {pinEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setAppLocked(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/18 text-xs font-semibold cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{t('appLock.lockNowBtn')}</span>
+                  <kbd className="font-mono text-[10px] px-1.5 py-0.2 rounded-md border border-[#2563EB]/25 bg-white/70 dark:bg-[#0C0C0B]/70">
+                    Ctrl+L
+                  </kbd>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setPinError('');
+                  setNewPin('');
+                  setConfirmPin('');
+                  setShowPinForm((prev) => !prev);
+                }}
+                className="px-3 py-1.5 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] cursor-pointer"
+              >
+                {pinEnabled ? t('appLock.changeBtn') : t('appLock.enableBtn')}
+              </button>
+              {pinEnabled && (
+                <button
+                  type="button"
+                  onClick={handleDisablePin}
+                  className="px-3 py-1.5 rounded-xl border border-rose-300/70 dark:border-rose-900/70 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                >
+                  {t('appLock.disableBtn')}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {pinEnabled && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-[#E4E4E0] dark:border-[#282825]">
+              <span className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+                {t('appLock.autoLockLabel')}
+              </span>
+              <select
+                value={autoLockMin}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setAutoLockMin(val);
+                  setAppLockAutoMinutes(val);
+                }}
+                className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-1.5 text-xs font-medium text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
+              >
+                <option value={0}>{t('appLock.autoManual')}</option>
+                {[1, 5, 15, 30].map((m) => (
+                  <option key={m} value={m}>
+                    {t('appLock.autoMinutes', { min: m })}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {showPinForm && (
+            <form
+              onSubmit={handleSavePin}
+              className="pt-3 border-t border-[#E4E4E0] dark:border-[#282825] grid grid-cols-1 sm:grid-cols-2 gap-3"
+            >
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+                  {t('appLock.newPinLabel')}
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={6}
+                  value={newPin}
+                  onChange={(e) => {
+                    setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    setPinError('');
+                  }}
+                  placeholder={t('appLock.pinPlaceholder')}
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm font-mono tracking-[0.25em] text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+                  {t('appLock.confirmPinLabel')}
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={6}
+                  value={confirmPin}
+                  onChange={(e) => {
+                    setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    setPinError('');
+                  }}
+                  placeholder={t('appLock.pinPlaceholder')}
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm font-mono tracking-[0.25em] text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
+                />
+              </div>
+              {pinError && (
+                <p className="sm:col-span-2 text-xs text-rose-600 dark:text-rose-400">
+                  {pinError}
+                </p>
+              )}
+              <div className="sm:col-span-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPinForm(false)}
+                  className="px-3.5 py-1.5 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] text-xs font-semibold hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPin}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {t('common.save')}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
 
         {/* Friends & Communication Security */}
         <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 space-y-5">

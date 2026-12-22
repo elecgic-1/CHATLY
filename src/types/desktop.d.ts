@@ -80,6 +80,12 @@ export interface ChatlyDesktopBridge {
     }>
   >;
   selectScreenSource?: (sourceId: string) => Promise<boolean>;
+  windowMinimize?: () => Promise<boolean>;
+  windowMaximizeToggle?: () => Promise<boolean>;
+  windowClose?: () => Promise<boolean>;
+  isWindowMaximized?: () => Promise<boolean>;
+  onWindowMaximizedChange?: (callback: (maximized: boolean) => void) => () => void;
+  onQuickLock?: (callback: () => void) => () => void;
 }
 
 declare global {

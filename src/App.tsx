@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CallProvider } from './contexts/CallContext';
 import { UpdateNotifier } from './components/common/UpdateNotifier';
 import { AppLockOverlay } from './components/common/AppLockOverlay';
+import { DesktopTitleBar, hasDesktopWindowControls } from './components/common/DesktopTitleBar';
 import { AppRoutes } from './routes/AppRoutes';
 
 function LanguageSync() {
@@ -27,6 +28,8 @@ function LanguageSync() {
 }
 
 export default function App() {
+  const showDesktopTitleBar = hasDesktopWindowControls();
+
   return (
     <ErrorBoundary>
       <ThemeProvider>
@@ -36,7 +39,19 @@ export default function App() {
               <LanguageSync />
               <CallProvider>
                 <BrowserRouter>
-                  <AppRoutes />
+                  {showDesktopTitleBar ? (
+                    <div
+                      style={{ height: '100dvh' }}
+                      className="w-full flex flex-col overflow-hidden"
+                    >
+                      <DesktopTitleBar />
+                      <div className="flex-1 min-h-0 overflow-y-auto">
+                        <AppRoutes />
+                      </div>
+                    </div>
+                  ) : (
+                    <AppRoutes />
+                  )}
                   <UpdateNotifier />
                   <AppLockOverlay />
                 </BrowserRouter>

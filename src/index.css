@@ -176,3 +176,11 @@
     scroll-behavior: auto !important;
   }
 }
+
+html.has-desktop-titlebar .h-dvh {
+  height: calc(100dvh - 32px);
+}
+
+html.has-desktop-titlebar .min-h-dvh {
+  min-height: calc(100dvh - 32px);
+}

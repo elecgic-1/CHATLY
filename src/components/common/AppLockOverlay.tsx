@@ -30,6 +30,34 @@ export function AppLockOverlay() {
     });
   }, []);
 
+  // Quick lock shortcut: Ctrl+L / Cmd+L (web & desktop) + Electron IPC trigger
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'l'
+      ) {
+        if (hasAppLockPin()) {
+          e.preventDefault();
+          setAppLocked(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    const unsubDesktop = window.chatlyDesktop?.onQuickLock?.(() => {
+      if (hasAppLockPin()) {
+        setAppLocked(true);
+      }
+    });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      unsubDesktop?.();
+    };
+  }, [firebaseUser]);
+
   // Auto-lock on idle when configured
   useEffect(() => {
     if (!firebaseUser || locked || !hasAppLockPin()) return;

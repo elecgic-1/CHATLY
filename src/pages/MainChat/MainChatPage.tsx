@@ -699,12 +699,12 @@ export default function MainChatPage() {
             </Link>
           )}
 
-          {pinConfigured && (
+          {pinConfigured && !window.chatlyDesktop?.windowMinimize && (
             <button
               type="button"
               onClick={() => setAppLocked(true)}
-              title={t('appLock.lockAppTooltip')}
-              aria-label={t('appLock.lockAppTooltip')}
+              title={t('appLock.lockShortcutTooltip')}
+              aria-label={t('appLock.lockShortcutTooltip')}
               className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#2563EB] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
             >
               <Lock className="w-4 h-4" />

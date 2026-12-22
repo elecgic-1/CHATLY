@@ -86,4 +86,18 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
   copyImageDataUrl: (dataUrl) => ipcRenderer.invoke('chatly:copy-image-data-url', dataUrl),
   getScreenSources: () => ipcRenderer.invoke('chatly:get-screen-sources'),
   selectScreenSource: (sourceId) => ipcRenderer.invoke('chatly:select-screen-source', sourceId),
+  windowMinimize: () => ipcRenderer.invoke('chatly:window-minimize'),
+  windowMaximizeToggle: () => ipcRenderer.invoke('chatly:window-maximize-toggle'),
+  windowClose: () => ipcRenderer.invoke('chatly:window-close'),
+  isWindowMaximized: () => ipcRenderer.invoke('chatly:is-window-maximized'),
+  onWindowMaximizedChange: (callback) => {
+    const handler = (_event, maximized) => callback(Boolean(maximized));
+    ipcRenderer.on('chatly:window-maximized-changed', handler);
+    return () => ipcRenderer.removeListener('chatly:window-maximized-changed', handler);
+  },
+  onQuickLock: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('chatly:quick-lock', handler);
+    return () => ipcRenderer.removeListener('chatly:quick-lock', handler);
+  },
 });

@@ -1363,6 +1363,40 @@ function setupIpc() {
     };
     return true;
   });
+
+  // Custom titlebar window controls
+  ipcMain.handle('chatly:window-minimize', (event) => {
+    if (!isTrustedIpcSender(event)) return false;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.minimize();
+      return true;
+    }
+    return false;
+  });
+  ipcMain.handle('chatly:window-maximize-toggle', (event) => {
+    if (!isTrustedIpcSender(event)) return false;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMaximized()) {
+        mainWindow.unmaximize();
+      } else {
+        mainWindow.maximize();
+      }
+      return mainWindow.isMaximized();
+    }
+    return false;
+  });
+  ipcMain.handle('chatly:window-close', (event) => {
+    if (!isTrustedIpcSender(event)) return false;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.close();
+      return true;
+    }
+    return false;
+  });
+  ipcMain.handle('chatly:is-window-maximized', (event) => {
+    if (!isTrustedIpcSender(event)) return false;
+    return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized());
+  });
 }
 
 function resolveCallWindowUrl(event, routePath) {
@@ -1507,6 +1541,7 @@ function createMainWindow() {
     minWidth: 820,
     minHeight: 560,
     show: false,
+    frame: false,
     autoHideMenuBar: true,
     backgroundColor: '#111110',
     icon,
@@ -1536,7 +1571,7 @@ function createMainWindow() {
     mainWindow.webContents.setZoomFactor(getSavedZoomFactor());
   });
 
-  // Browser-like shortcuts: F11 fullscreen, Ctrl/Cmd + (+ / = / - / 0) zoom
+  // Browser-like shortcuts: F11 fullscreen, Ctrl/Cmd + (+ / = / - / 0) zoom, Ctrl/Cmd + L lock
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
 
@@ -1550,6 +1585,14 @@ function createMainWindow() {
 
     const isMod = input.control || input.meta;
     if (!isMod) return;
+
+    if (!input.shift && !input.alt && input.key.toLowerCase() === 'l') {
+      event.preventDefault();
+      if (!input.isAutoRepeat && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('chatly:quick-lock');
+      }
+      return;
+    }
 
     const cur = mainWindow.webContents.getZoomFactor();
     if (input.key === '+' || input.key === '=' || input.code === 'NumpadAdd') {
@@ -1573,6 +1616,16 @@ function createMainWindow() {
     }
   });
 
+  mainWindow.on('maximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('chatly:window-maximized-changed', true);
+    }
+  });
+  mainWindow.on('unmaximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('chatly:window-maximized-changed', false);
+    }
+  });
   mainWindow.on('resize', () => persistWindowState(mainWindow));
   mainWindow.on('move', () => persistWindowState(mainWindow));
   mainWindow.on('focus', () => mainWindow.flashFrame(false));

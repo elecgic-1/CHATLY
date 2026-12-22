@@ -286,7 +286,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'settings.subtitle': 'Appearance, language, notifications, privacy, and active devices.',
     'settings.accountTitle': 'Account & Profile',
     'settings.privacyTitle': 'Privacy Settings',
-    'settings.privacyDesc': 'Online status, last seen, read receipts, and blocked users',
+    'settings.privacyDesc': 'App Lock PIN, online status, last seen, read receipts, and blocked users',
     'settings.downloadTitle': 'Download Chatly Desktop',
     'settings.downloadDesc': 'Get the desktop app installer',
     'settings.versionTitle': 'Version',
@@ -473,7 +473,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'admin.fetchLatestReleaseBtn': 'Pull latest from GitHub',
     'admin.fetchingRelease': 'Fetching...',
     'admin.releaseFetchedToast': 'Synced {version} (Build {build}) from GitHub Releases',
-    'admin.releaseFetchedLocalToast': 'No GitHub Release found yet — filled {version} (Build {build}) from local build info',
+    'admin.releaseFetchedLocalToast': 'No public GitHub Release found yet — please paste the .exe download link into the Link field',
     'admin.releaseFetchFailedToast': 'Could not fetch release info right now.',
     'admin.releaseSavedNoticeToast': 'Saved {version} — update popup is active for apps on older builds',
     'admin.updateSectionTitle': 'Release update notification',
@@ -1441,6 +1441,15 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'screenPicker.refresh': 'Refresh',
     'screenPicker.empty': 'No screens or windows are available to capture.',
     'screenPicker.loading': 'Loading screens and windows...',
+
+    // Desktop Window Controls & Quick Lock
+    'appLock.lockShortcutTooltip': 'Lock Chatly (Ctrl+L)',
+    'appLock.setupPinTooltip': 'Set up App Lock PIN in Privacy Settings',
+    'appLock.setupPinToast': 'Set a PIN below to lock Chatly quickly (Ctrl+L).',
+    'window.minimize': 'Minimize',
+    'window.maximize': 'Maximize',
+    'window.restore': 'Restore',
+    'window.close': 'Close',
   },
   vi: {
     // Common
@@ -1727,7 +1736,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'settings.subtitle': 'Giao diện, ngôn ngữ, thông báo, quyền riêng tư và thiết bị đang đăng nhập.',
     'settings.accountTitle': 'Tài khoản & Hồ sơ',
     'settings.privacyTitle': 'Quyền riêng tư',
-    'settings.privacyDesc': 'Trạng thái online, lần cuối truy cập, đã xem và người bị chặn',
+    'settings.privacyDesc': 'Khóa PIN, trạng thái online, lần cuối truy cập, đã xem và người bị chặn',
     'settings.downloadTitle': 'Tải Chatly Desktop',
     'settings.downloadDesc': 'Tải bộ cài đặt ứng dụng máy tính',
     'settings.versionTitle': 'Phiên bản',
@@ -1914,7 +1923,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'admin.fetchLatestReleaseBtn': 'Lấy bản mới từ GitHub',
     'admin.fetchingRelease': 'Đang lấy...',
     'admin.releaseFetchedToast': 'Đã tự điền {version} (Build {build}) từ GitHub Releases',
-    'admin.releaseFetchedLocalToast': 'Chưa có GitHub Release — đã điền tạm {version} (Build {build}) từ bản build hiện tại',
+    'admin.releaseFetchedLocalToast': 'Không tìm thấy GitHub Release công khai — hãy dán link tải file .exe vào ô Link bên dưới',
     'admin.releaseFetchFailedToast': 'Không thể lấy thông tin bản phát hành lúc này.',
     'admin.releaseSavedNoticeToast': 'Đã lưu {version} — popup cập nhật sẽ hiện trên app dùng Build cũ',
     'admin.updateSectionTitle': 'Thông báo cập nhật mới',
@@ -2881,5 +2890,14 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'screenPicker.refresh': 'Làm mới',
     'screenPicker.empty': 'Không tìm thấy màn hình hoặc cửa sổ nào khả dụng.',
     'screenPicker.loading': 'Đang tải danh sách màn hình...',
+
+    // Desktop Window Controls & Quick Lock
+    'appLock.lockShortcutTooltip': 'Khóa Chatly (Ctrl+L)',
+    'appLock.setupPinTooltip': 'Thiết lập mã PIN khóa app trong Quyền riêng tư',
+    'appLock.setupPinToast': 'Hãy đặt mã PIN bên dưới để khóa nhanh Chatly (Ctrl+L).',
+    'window.minimize': 'Thu nhỏ',
+    'window.maximize': 'Phóng to',
+    'window.restore': 'Khôi phục kích thước',
+    'window.close': 'Đóng',
   },
 };

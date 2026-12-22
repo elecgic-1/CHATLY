@@ -755,26 +755,38 @@ export function AdminPage() {
     setFetchingRelease(true);
     try {
       const info = await fetchLatestDesktopRelease(config.desktopDownloadUrl);
-      setConfig((prev) => ({
-        ...prev,
-        desktopDownloadUrl: info.downloadUrl || prev.desktopDownloadUrl,
-        latestDesktopVersion: info.version || prev.latestDesktopVersion,
-        updateNoticeId: info.buildCode || prev.updateNoticeId,
-        updateTitle: info.headline || prev.updateTitle,
-        updateNotes: info.notes || prev.updateNotes,
-      }));
-      showToast(
-        info.source === 'github'
-          ? t('admin.releaseFetchedToast', {
-              version: `v${info.version}`,
-              build: info.buildCode || '—',
-            })
-          : t('admin.releaseFetchedLocalToast', {
-              version: `v${info.version}`,
-              build: info.buildCode || '—',
-            }),
-        info.source === 'github' ? 'success' : 'info'
-      );
+      if (info.source === 'github' || info.downloadUrl) {
+        setConfig((prev) => ({
+          ...prev,
+          desktopDownloadUrl: info.downloadUrl || prev.desktopDownloadUrl,
+          latestDesktopVersion: info.version || prev.latestDesktopVersion,
+          updateNoticeId: info.buildCode || prev.updateNoticeId,
+          updateTitle: info.headline || prev.updateTitle,
+          updateNotes: info.notes || prev.updateNotes,
+        }));
+        showToast(
+          t('admin.releaseFetchedToast', {
+            version: `v${info.version}`,
+            build: info.buildCode || '—',
+          }),
+          'success'
+        );
+      } else {
+        setConfig((prev) => ({
+          ...prev,
+          latestDesktopVersion: prev.latestDesktopVersion || info.version || '',
+          updateNoticeId: prev.updateNoticeId || info.buildCode || '',
+          updateTitle: prev.updateTitle || info.headline || '',
+          updateNotes: prev.updateNotes || info.notes || '',
+        }));
+        showToast(
+          t('admin.releaseFetchedLocalToast', {
+            version: `v${info.version}`,
+            build: info.buildCode || '—',
+          }),
+          'info'
+        );
+      }
     } catch {
       showToast(t('admin.releaseFetchFailedToast'), 'error');
     } finally {
@@ -814,6 +826,10 @@ export function AdminPage() {
     }
     if (cleanCode && !cleanVer) {
       showToast(t('admin.noticeVersionRequired'), 'error');
+      return;
+    }
+    if (cleanVer && cleanCode && !/^https?:\/\//i.test(cleanUrl)) {
+      showToast(t('admin.updateMissingUrlWarn'), 'error');
       return;
     }
 
@@ -1946,9 +1962,32 @@ export function AdminPage() {
                           type="url"
                           maxLength={500}
                           value={config.desktopDownloadUrl}
-                          onChange={(e) =>
-                            setConfig((prev) => ({ ...prev, desktopDownloadUrl: e.target.value }))
-                          }
+                          onChange={(e) => {
+                            const nextUrl = e.target.value;
+                            const tagMatch = nextUrl.match(
+                              /desktop-v(\d+(?:\.\d+)+)-build([a-zA-Z0-9._-]+)/i
+                            );
+                            const exeMatch = nextUrl.match(
+                              /build(\d{5}\.\d{5})_chatly_setup\.exe/i
+                            );
+                            setConfig((prev) => {
+                              const parsedVer = tagMatch?.[1] || prev.latestDesktopVersion || '';
+                              const parsedBuild = exeMatch?.[1] || tagMatch?.[2] || '';
+                              if (!parsedBuild) {
+                                return { ...prev, desktopDownloadUrl: nextUrl };
+                              }
+                              const nextHeadline = parsedVer
+                                ? `Chatly v${parsedVer.replace(/^v/i, '')} (Build ${parsedBuild})`
+                                : prev.updateTitle;
+                              return {
+                                ...prev,
+                                desktopDownloadUrl: nextUrl,
+                                latestDesktopVersion: parsedVer || prev.latestDesktopVersion,
+                                updateNoticeId: parsedBuild,
+                                updateTitle: nextHeadline,
+                              };
+                            });
+                          }}
                           placeholder="https://github.com/..."
                           className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm focus:outline-none focus:border-[#2563EB] dark:focus:border-[#60A5FA]"
                         />

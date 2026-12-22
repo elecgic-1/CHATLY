@@ -15,9 +15,20 @@ on:
         description: 'Build riêng cho bản phát hành (vd: 26120.32324 — để trống sẽ tự tạo ngẫu nhiên)'
         required: false
         default: ''
+      headline:
+        description: 'Tiêu đề cập nhật (để trống sẽ tự đặt theo Version & Build)'
+        required: false
+        default: ''
+      release_notes:
+        description: 'Ghi chú phát hành (để trống sẽ tự lấy từ các commit gần nhất)'
+        required: false
+        default: ''
   push:
     tags:
       - 'desktop-v*'
+
+permissions:
+  contents: write
 
 jobs:
   build-windows:
@@ -28,6 +39,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -67,8 +80,18 @@ jobs:
           INPUT_VERSION: ${{ github.event.inputs.version }}
 
       - name: Sync Build number (build-info.json)
+        id: build_meta
         shell: bash
-        run: node scripts/generate-version-txt.cjs --sync
+        run: |
+          node scripts/generate-version-txt.cjs --sync
+          node -e "
+            const fs = require('fs');
+            const info = JSON.parse(fs.readFileSync('build-info.json', 'utf8'));
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, 'version=' + info.version + '\n');
+            fs.appendFileSync(out, 'build_code=' + info.buildCode + '\n');
+            fs.appendFileSync(out, 'tag=desktop-v' + info.version + '-build' + info.buildCode + '\n');
+          "
         env:
           CHATLY_BUILD_CODE: ${{ github.event.inputs.build_code }}
 
@@ -89,12 +112,84 @@ jobs:
         env:
           CHATLY_BUILD_CODE: ${{ github.event.inputs.build_code }}
 
-      - name: Verify packaged icons in win-unpacked
+      - name: Verify packaged icons and installer
         shell: bash
         run: |
           ls -lh release/win-unpacked/resources/icons/
           test -s release/win-unpacked/resources/icons/icon.ico
-          ls -lh release/*.txt
+          ls -lh release/*.exe release/*.txt
+
+      - name: Prepare release notes
+        working-directory: .
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.build_meta.outputs.version }}
+          RELEASE_BUILD: ${{ steps.build_meta.outputs.build_code }}
+          INPUT_NOTES: ${{ github.event.inputs.release_notes }}
+        run: |
+          node -e "
+            const { execSync } = require('child_process');
+            const fs = require('fs');
+            const ver = process.env.RELEASE_VERSION;
+            const build = process.env.RELEASE_BUILD;
+            let notes = String(process.env.INPUT_NOTES || '').trim();
+            if (!notes) {
+              try {
+                const prevTag = execSync('git describe --tags --abbrev=0 --match \"desktop-v*\"', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+                const log = execSync('git log ' + prevTag + '..HEAD --pretty=format:\"- %s\" --no-merges -n 10', { encoding: 'utf8' }).trim();
+                if (log) notes = log;
+              } catch {
+                // fallback to recent commits
+              }
+            }
+            if (!notes) {
+              try {
+                const log = execSync('git log --pretty=format:\"- %s\" --no-merges -n 5', { encoding: 'utf8' }).trim();
+                if (log) notes = log;
+              } catch {
+                notes = '- Bug fixes, performance improvements, and stability updates.';
+              }
+            }
+            const body = 'Version: v' + ver + '\nBuild: ' + build + '\n\n' + notes + '\n';
+            fs.writeFileSync('desktop/release/release-notes.md', body, 'utf8');
+          "
+
+      - name: Save build history back to repository
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: .
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.build_meta.outputs.version }}
+          RELEASE_BUILD: ${{ steps.build_meta.outputs.build_code }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add desktop/build-info.json desktop/build-history.json desktop/package.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(desktop): record v${RELEASE_VERSION} build ${RELEASE_BUILD} [skip ci]"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            git push origin "HEAD:${GITHUB_REF_NAME}" || echo "[Chatly] Could not push build history (branch may be protected)."
+          fi
+
+      - name: Publish GitHub Release
+        working-directory: .
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.build_meta.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.build_meta.outputs.version }}
+          RELEASE_BUILD: ${{ steps.build_meta.outputs.build_code }}
+          INPUT_HEADLINE: ${{ github.event.inputs.headline }}
+        run: |
+          TITLE="${INPUT_HEADLINE:-Chatly v${RELEASE_VERSION} (Build ${RELEASE_BUILD})}"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" desktop/release/*.exe desktop/release/*.blockmap desktop/release/*.txt --clobber
+          else
+            gh release create "$RELEASE_TAG" desktop/release/*.exe desktop/release/*.blockmap desktop/release/*.txt \
+              --title "$TITLE" \
+              --notes-file desktop/release/release-notes.md \
+              --latest
+          fi
 
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4

@@ -1268,6 +1268,263 @@ async function startServer() {
     res.json(payload);
   });
 
+  // Fetch latest desktop release metadata from GitHub Releases (with local build-info fallback)
+  function parseReleaseMetadataFromText(body: string): {
+    version: string;
+    buildCode: string;
+    notes: string;
+  } {
+    const lines = body.replace(/\r\n/g, '\n').split('\n');
+    let version = '';
+    let buildCode = '';
+    const noteLines: string[] = [];
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      const vMatch = trimmed.match(/^Version\s*:\s*v?([0-9]+(?:\.[0-9]+)+)/i);
+      if (vMatch?.[1] && !version) {
+        version = vMatch[1];
+        continue;
+      }
+      const bMatch = trimmed.match(/^(?:Build|Format Code)\s*:\s*([a-zA-Z0-9._-]{1,64})/i);
+      if (bMatch?.[1] && !buildCode) {
+        buildCode = bMatch[1];
+        continue;
+      }
+      noteLines.push(line);
+    }
+
+    const notes = noteLines.join('\n').trim().slice(0, 2000);
+    return { version, buildCode, notes };
+  }
+
+  function extractBuildCodeFromFilename(text: string): string {
+    const m = text.match(/build(\d{5}\.\d{5})_chatly_setup\.exe/i);
+    return m?.[1] || '';
+  }
+
+  function readLocalDesktopBuildFallback(): {
+    version: string;
+    buildCode: string;
+    headline: string;
+    notes: string;
+  } {
+    let version = '';
+    let buildCode = '';
+    try {
+      const pkgPath = path.resolve(__dirname, 'desktop', 'package.json');
+      if (fs.existsSync(pkgPath)) {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as { version?: string };
+        version = String(pkg.version || '').trim().replace(/^v/i, '');
+      }
+    } catch {
+      // ignore missing/unreadable desktop/package.json
+    }
+    try {
+      const infoPath = path.resolve(__dirname, 'desktop', 'build-info.json');
+      if (fs.existsSync(infoPath)) {
+        const info = JSON.parse(fs.readFileSync(infoPath, 'utf-8')) as {
+          version?: string;
+          buildCode?: string;
+        };
+        if (!version && info.version) version = String(info.version).trim().replace(/^v/i, '');
+        if (info.buildCode) buildCode = String(info.buildCode).trim().slice(0, 64);
+      }
+    } catch {
+      // ignore missing/unreadable desktop/build-info.json
+    }
+    const headline =
+      version && buildCode
+        ? `Chatly v${version} (Build ${buildCode})`
+        : version
+          ? `Chatly v${version}`
+          : 'New Update Available';
+    return {
+      version,
+      buildCode,
+      headline,
+      notes: 'Bug fixes, performance improvements, and stability updates.',
+    };
+  }
+
+  app.get('/api/desktop/latest-release', async (req, res) => {
+    const decoded = await verifyBearerToken(req);
+    if (!decoded) {
+      res.status(401).json({ message: 'Authentication required.' });
+      return;
+    }
+
+    if (!checkRateLimit(`latest-release:${decoded.uid}`, 20, 60 * 1000)) {
+      res.status(429).json({ message: 'Too many requests. Please wait a moment.' });
+      return;
+    }
+
+    const defaultRepo = process.env.GITHUB_RELEASE_REPO?.trim() || 'elecgic-1/CHATLY';
+    let targetRepo = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(defaultRepo)
+      ? defaultRepo
+      : 'elecgic-1/CHATLY';
+    let targetTag = '';
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+
+    if (rawUrl) {
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'github.com') {
+          const parts = parsed.pathname.split('/').filter(Boolean);
+          if (
+            parts.length >= 4 &&
+            parts[2] === 'releases' &&
+            /^[a-zA-Z0-9._-]+$/.test(parts[0]) &&
+            /^[a-zA-Z0-9._-]+$/.test(parts[1])
+          ) {
+            targetRepo = `${parts[0]}/${parts[1]}`;
+            if ((parts[3] === 'tag' || parts[3] === 'download') && parts[4]) {
+              const candidateTag = decodeURIComponent(parts[4]);
+              if (/^[a-zA-Z0-9._-]{1,120}$/.test(candidateTag)) {
+                targetTag = candidateTag;
+              }
+            }
+          }
+        }
+      } catch {
+        // ignore invalid optional URL and use default repo latest release
+      }
+    }
+
+    const fallback = readLocalDesktopBuildFallback();
+    const urlBuildCode = extractBuildCodeFromFilename(rawUrl);
+    const ghHeaders: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'ChatlyReleaseSync/1.0',
+    };
+    const ghToken = process.env.GITHUB_TOKEN?.trim();
+    if (ghToken) {
+      ghHeaders.Authorization = `Bearer ${ghToken}`;
+    }
+
+    interface GhAsset {
+      name?: string;
+      browser_download_url?: string;
+    }
+    interface GhRelease {
+      tag_name?: string;
+      name?: string;
+      body?: string;
+      html_url?: string;
+      draft?: boolean;
+      assets?: GhAsset[];
+    }
+
+    const fetchGhJson = async (apiUrl: string): Promise<unknown | null> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const resp = await fetch(apiUrl, { headers: ghHeaders, signal: controller.signal });
+        if (!resp.ok) return null;
+        return await resp.json();
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    let release: GhRelease | null = null;
+    if (targetTag) {
+      release = (await fetchGhJson(
+        `https://api.github.com/repos/${targetRepo}/releases/tags/${encodeURIComponent(targetTag)}`
+      )) as GhRelease | null;
+    }
+    if (!release) {
+      const latest = (await fetchGhJson(
+        `https://api.github.com/repos/${targetRepo}/releases/latest`
+      )) as GhRelease | null;
+      if (latest && !latest.draft) {
+        release = latest;
+      }
+    }
+    if (!release) {
+      const list = (await fetchGhJson(
+        `https://api.github.com/repos/${targetRepo}/releases?per_page=10`
+      )) as GhRelease[] | null;
+      if (Array.isArray(list)) {
+        release =
+          list.find(
+            (r) =>
+              !r.draft &&
+              ((r.tag_name || '').startsWith('desktop-v') ||
+                (r.assets || []).some((a) => /\.exe$/i.test(a.name || '')))
+          ) || null;
+      }
+    }
+
+    if (release) {
+      const assets = Array.isArray(release.assets) ? release.assets : [];
+      const exeAsset =
+        assets.find((a) => /build.*_chatly_setup\.exe$/i.test(a.name || '')) ||
+        assets.find((a) => /\.exe$/i.test(a.name || ''));
+
+      const rawDownload =
+        exeAsset?.browser_download_url ||
+        (rawUrl.startsWith('https://') ? rawUrl : '') ||
+        release.html_url ||
+        '';
+      let downloadUrl = '';
+      try {
+        const parsedDl = new URL(rawDownload);
+        if (parsedDl.protocol === 'https:' || parsedDl.protocol === 'http:') {
+          downloadUrl = parsedDl.toString();
+        }
+      } catch {
+        downloadUrl = '';
+      }
+
+      const parsedBody = parseReleaseMetadataFromText(String(release.body || ''));
+      const tag = String(release.tag_name || '');
+      const tagVersion = tag.match(/^desktop-v(\d+(?:\.\d+)+)/i)?.[1] || '';
+      const tagBuild = tag.match(/-build([a-zA-Z0-9._-]+)$/i)?.[1] || '';
+      const assetBuild = extractBuildCodeFromFilename(String(exeAsset?.name || ''));
+
+      const version = parsedBody.version || tagVersion || fallback.version;
+      const buildCode =
+        assetBuild || parsedBody.buildCode || tagBuild || urlBuildCode || fallback.buildCode;
+      const headline =
+        String(release.name || '').trim().slice(0, 120) ||
+        (version && buildCode
+          ? `Chatly v${version} (Build ${buildCode})`
+          : version
+            ? `Chatly v${version}`
+            : fallback.headline);
+      const notes = parsedBody.notes || fallback.notes;
+
+      res.json({
+        source: 'github',
+        repo: targetRepo,
+        tag,
+        downloadUrl,
+        version,
+        buildCode,
+        headline,
+        notes,
+      });
+      return;
+    }
+
+    res.json({
+      source: 'local',
+      repo: targetRepo,
+      tag: '',
+      downloadUrl: rawUrl && /^https?:\/\//i.test(rawUrl) ? rawUrl : '',
+      version: fallback.version,
+      buildCode: urlBuildCode || fallback.buildCode,
+      headline:
+        fallback.version && (urlBuildCode || fallback.buildCode)
+          ? `Chatly v${fallback.version} (Build ${urlBuildCode || fallback.buildCode})`
+          : fallback.headline,
+      notes: fallback.notes,
+    });
+  });
+
   // Vite middleware in dev, static assets in production
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

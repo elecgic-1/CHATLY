@@ -38,9 +38,9 @@ npm run build:linux   # Xuất file AppImage trên Linux
 Dự án đã có sẵn file `.github/workflows/desktop-build.yml`.
 1. Đẩy code lên GitHub.
 2. Vào tab **Actions** → chọn **Build Chatly Desktop**.
-3. Bấm **Run workflow** (có thể nhập luôn link `https://chatly.devs.li`, `version` và `Build` tuỳ chọn).
-4. Đợi vài phút rồi tải file cài `build26120.53088_chatly_setup.exe` **kèm file Notepad** `chatly_version_code_v26.12.1.txt` ghi số **Build** của bản đó ở mục **Artifacts**.
-5. Dán số **Build** từ file `.txt` vào mục **Admin → Tải về & Cập nhật** để thông báo popup cập nhật 1 lần cho các app Desktop dùng bản cũ (`<= v1.0.5` chưa có Build) hoặc Build cũ.
+3. Bấm **Run workflow** (có thể nhập `app_url`, `version`, `Build`, `headline`, `release_notes` — hoặc để trống để tự sinh hết).
+4. Đợi vài phút, GitHub Actions sẽ tự tạo **GitHub Release** mới kèm file `build26120.53088_chatly_setup.exe`, `.blockmap`, file `.txt`, ghi lại lịch sử build để không trùng 5 số cuối trong tháng, và tự tạo ghi chú phát hành từ các commit gần nhất.
+5. Vào **Admin → Tải về & Cập nhật**, bấm **Lấy bản mới từ GitHub** để tự điền hết **Link**, **Version**, **Build**, **Update headline**, **Release notes** rồi bấm **Lưu** (hoặc dán link GitHub Release và bấm **Lưu** luôn).
 
 Quy ước đánh số phiên bản: `YY.MM.<số thứ tự bản phát hành trong tháng>` (ví dụ `v26.12.1`, bản tiếp theo trong tháng `v26.12.2`, sang tháng 1/2027 là `v27.1.1`). Dùng `npm run bump:version` trong thư mục `desktop` để tự động tăng số phiên bản.
 Quy ước số **Build**: `YYMM0.<5 chữ số ngẫu nhiên>` (ví dụ `26120.32324`, sang tháng 1/2027 là `27010.13012`).

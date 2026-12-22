@@ -17,7 +17,7 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase/config';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase/config';
 import type {
   AdminAppConfig,
   AdminAuditLog,
@@ -330,6 +330,34 @@ export async function fetchPublicDesktopDownloadUrl(): Promise<string> {
   } catch {
     return '';
   }
+}
+
+export interface LatestDesktopReleaseInfo {
+  source: 'github' | 'local';
+  repo: string;
+  tag: string;
+  downloadUrl: string;
+  version: string;
+  buildCode: string;
+  headline: string;
+  notes: string;
+}
+
+export async function fetchLatestDesktopRelease(
+  releaseUrl?: string
+): Promise<LatestDesktopReleaseInfo> {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) {
+    throw new Error('Authentication required.');
+  }
+  const qs = releaseUrl?.trim() ? `?url=${encodeURIComponent(releaseUrl.trim())}` : '';
+  const resp = await fetch(`/api/desktop/latest-release${qs}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!resp.ok) {
+    throw new Error('Unable to fetch latest release metadata.');
+  }
+  return (await resp.json()) as LatestDesktopReleaseInfo;
 }
 
 export function sanitizeNoticeParam(raw: string | undefined, _fallbackVersion?: string): string {

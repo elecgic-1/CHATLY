@@ -60,6 +60,7 @@ import {
   fetchCallsCountAdmin,
   fetchConversationsAdmin,
   fetchDesktopBuildsAdmin,
+  fetchLatestDesktopRelease,
   fetchUploadedFilesAdmin,
   formatBanDurationRemaining,
   formatBanSecondsLabel,
@@ -176,6 +177,7 @@ export function AdminPage() {
 
   // Config & update preview
   const [savingConfig, setSavingConfig] = useState(false);
+  const [fetchingRelease, setFetchingRelease] = useState(false);
   const [publishingNotice, setPublishingNotice] = useState(false);
   const [showUpdatePreview, setShowUpdatePreview] = useState(false);
   const [detectedDesktopVersion, setDetectedDesktopVersion] = useState<string>('');
@@ -749,12 +751,62 @@ export function AdminPage() {
     }
   };
 
+  const handleFetchLatestRelease = async () => {
+    setFetchingRelease(true);
+    try {
+      const info = await fetchLatestDesktopRelease(config.desktopDownloadUrl);
+      setConfig((prev) => ({
+        ...prev,
+        desktopDownloadUrl: info.downloadUrl || prev.desktopDownloadUrl,
+        latestDesktopVersion: info.version || prev.latestDesktopVersion,
+        updateNoticeId: info.buildCode || prev.updateNoticeId,
+        updateTitle: info.headline || prev.updateTitle,
+        updateNotes: info.notes || prev.updateNotes,
+      }));
+      showToast(
+        info.source === 'github'
+          ? t('admin.releaseFetchedToast', {
+              version: `v${info.version}`,
+              build: info.buildCode || '—',
+            })
+          : t('admin.releaseFetchedLocalToast', {
+              version: `v${info.version}`,
+              build: info.buildCode || '—',
+            }),
+        info.source === 'github' ? 'success' : 'info'
+      );
+    } catch {
+      showToast(t('admin.releaseFetchFailedToast'), 'error');
+    } finally {
+      setFetchingRelease(false);
+    }
+  };
+
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actorUid) return;
 
-    const cleanVer = (config.latestDesktopVersion ?? '').trim().replace(/^v/i, '');
-    const cleanCode = sanitizeNoticeParam(config.updateNoticeId);
+    let cleanUrl = config.desktopDownloadUrl.trim();
+    let cleanVer = (config.latestDesktopVersion ?? '').trim().replace(/^v/i, '');
+    let cleanCode = sanitizeNoticeParam(config.updateNoticeId);
+    let cleanTitle = config.updateTitle ?? '';
+    let cleanNotes = config.updateNotes ?? '';
+
+    if (cleanUrl && (!cleanVer || !cleanCode)) {
+      setSavingConfig(true);
+      try {
+        const info = await fetchLatestDesktopRelease(cleanUrl);
+        if (!cleanVer && info.version) cleanVer = info.version.trim().replace(/^v/i, '');
+        if (!cleanCode && info.buildCode) cleanCode = sanitizeNoticeParam(info.buildCode);
+        if (!cleanTitle.trim() && info.headline) cleanTitle = info.headline;
+        if (!cleanNotes.trim() && info.notes) cleanNotes = info.notes;
+        if (!cleanUrl && info.downloadUrl) cleanUrl = info.downloadUrl;
+      } catch {
+        // Fall through to standard validation below
+      } finally {
+        setSavingConfig(false);
+      }
+    }
 
     if (cleanVer && !cleanCode) {
       showToast(t('admin.noticeFormatCodeRequired'), 'error');
@@ -798,16 +850,19 @@ export function AdminPage() {
           maintenanceMode: config.maintenanceMode,
           maintenanceMessage: config.maintenanceMessage,
           minDesktopVersion: config.minDesktopVersion,
-          desktopDownloadUrl: config.desktopDownloadUrl,
+          desktopDownloadUrl: cleanUrl,
           latestDesktopVersion: cleanVer,
-          updateTitle: config.updateTitle ?? '',
-          updateNotes: config.updateNotes ?? '',
+          updateTitle: cleanTitle,
+          updateNotes: cleanNotes,
           updateNoticeId: cleanCode,
           lockedFormatCodes: config.lockedFormatCodes ?? [],
         });
         setConfig((prev) => ({
           ...prev,
+          desktopDownloadUrl: cleanUrl,
           latestDesktopVersion: version,
+          updateTitle: cleanTitle,
+          updateNotes: cleanNotes,
           updateNoticeId: noticeId,
         }));
         setActivePublishedNotice({ version, noticeId });
@@ -817,16 +872,19 @@ export function AdminPage() {
           maintenanceMode: config.maintenanceMode,
           maintenanceMessage: config.maintenanceMessage,
           minDesktopVersion: config.minDesktopVersion,
-          desktopDownloadUrl: config.desktopDownloadUrl,
+          desktopDownloadUrl: cleanUrl,
           latestDesktopVersion: cleanVer,
-          updateTitle: config.updateTitle ?? '',
-          updateNotes: config.updateNotes ?? '',
+          updateTitle: cleanTitle,
+          updateNotes: cleanNotes,
           updateNoticeId: cleanCode,
           lockedFormatCodes: config.lockedFormatCodes ?? [],
         });
         setConfig((prev) => ({
           ...prev,
+          desktopDownloadUrl: cleanUrl,
           latestDesktopVersion: cleanVer,
+          updateTitle: cleanTitle,
+          updateNotes: cleanNotes,
           updateNoticeId: cleanCode,
         }));
         setActivePublishedNotice({ version: cleanVer, noticeId: cleanCode });
@@ -1867,6 +1925,18 @@ export function AdminPage() {
                           </button>
                         </div>
                       )}
+
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          disabled={fetchingRelease || savingConfig}
+                          onClick={handleFetchLatestRelease}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:border-[#2563EB] dark:hover:border-[#60A5FA] text-xs font-medium text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${fetchingRelease ? 'animate-spin' : ''}`} />
+                          {fetchingRelease ? t('admin.fetchingRelease') : t('admin.fetchLatestReleaseBtn')}
+                        </button>
+                      </div>
 
                       <div>
                         <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-1">

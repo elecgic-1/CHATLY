@@ -344,13 +344,17 @@ export interface LatestDesktopReleaseInfo {
 }
 
 export async function fetchLatestDesktopRelease(
-  releaseUrl?: string
+  releaseUrl?: string,
+  options?: { latestOnly?: boolean }
 ): Promise<LatestDesktopReleaseInfo> {
   const token = await auth.currentUser?.getIdToken();
   if (!token) {
     throw new Error('Authentication required.');
   }
-  const qs = releaseUrl?.trim() ? `?url=${encodeURIComponent(releaseUrl.trim())}` : '';
+  const params = new URLSearchParams();
+  if (releaseUrl?.trim()) params.set('url', releaseUrl.trim());
+  if (options?.latestOnly) params.set('latest', '1');
+  const qs = params.toString() ? `?${params.toString()}` : '';
   const resp = await fetch(`/api/desktop/latest-release${qs}`, {
     headers: { Authorization: `Bearer ${token}` },
   });

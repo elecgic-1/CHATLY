@@ -1365,6 +1365,7 @@ async function startServer() {
       : 'elecgic-1/CHATLY';
     let targetTag = '';
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const latestOnly = req.query.latest === '1';
 
     if (rawUrl) {
       try {
@@ -1378,7 +1379,7 @@ async function startServer() {
             /^[a-zA-Z0-9._-]+$/.test(parts[1])
           ) {
             targetRepo = `${parts[0]}/${parts[1]}`;
-            if ((parts[3] === 'tag' || parts[3] === 'download') && parts[4]) {
+            if (!latestOnly && (parts[3] === 'tag' || parts[3] === 'download') && parts[4]) {
               const candidateTag = decodeURIComponent(parts[4]);
               if (/^[a-zA-Z0-9._-]{1,120}$/.test(candidateTag)) {
                 targetTag = candidateTag;
@@ -1392,7 +1393,7 @@ async function startServer() {
     }
 
     const fallback = readLocalDesktopBuildFallback();
-    const urlBuildCode = extractBuildCodeFromFilename(rawUrl);
+    const urlBuildCode = latestOnly ? '' : extractBuildCodeFromFilename(rawUrl);
     const ghHeaders: Record<string, string> = {
       Accept: 'application/vnd.github+json',
       'User-Agent': 'ChatlyReleaseSync/1.0',
@@ -1466,7 +1467,7 @@ async function startServer() {
 
       const rawDownload =
         exeAsset?.browser_download_url ||
-        (rawUrl.startsWith('https://') ? rawUrl : '') ||
+        (!latestOnly && rawUrl.startsWith('https://') ? rawUrl : '') ||
         release.html_url ||
         '';
       let downloadUrl = '';
@@ -1510,11 +1511,76 @@ async function startServer() {
       return;
     }
 
+    // Public web fallback when api.github.com fails or hits unauthenticated IP rate limits
+    if (!targetTag) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const webResp = await fetch(`https://github.com/${targetRepo}/releases/latest`, {
+          headers: { 'User-Agent': 'ChatlyReleaseSync/1.0' },
+          redirect: 'follow',
+          signal: controller.signal,
+        });
+        if (webResp.ok && webResp.url.includes('/releases/tag/')) {
+          const tag = decodeURIComponent(webResp.url.split('/releases/tag/')[1]?.split(/[?#]/)[0] || '');
+          if (tag) {
+            let downloadUrl = `https://github.com/${targetRepo}/releases/tag/${encodeURIComponent(tag)}`;
+            let assetBuild = '';
+            try {
+              const assetsResp = await fetch(
+                `https://github.com/${targetRepo}/releases/expanded_assets/${encodeURIComponent(tag)}`,
+                { headers: { 'User-Agent': 'ChatlyReleaseSync/1.0' }, signal: controller.signal }
+              );
+              if (assetsResp.ok) {
+                const html = await assetsResp.text();
+                const exeMatch =
+                  html.match(/href="(\/[^"]+\/releases\/download\/[^"]*build[^"]*_chatly_setup\.exe)"/i) ||
+                  html.match(/href="(\/[^"]+\/releases\/download\/[^"]+\.exe)"/i);
+                if (exeMatch?.[1]) {
+                  downloadUrl = `https://github.com${exeMatch[1]}`;
+                  assetBuild = extractBuildCodeFromFilename(exeMatch[1]);
+                }
+              }
+            } catch {
+              // ignore expanded_assets failure and keep release tag url
+            }
+
+            const tagVersion = tag.match(/^desktop-v(\d+(?:\.\d+)+)/i)?.[1] || '';
+            const tagBuild = tag.match(/-build([a-zA-Z0-9._-]+)$/i)?.[1] || '';
+            const version = tagVersion || fallback.version;
+            const buildCode = assetBuild || tagBuild || fallback.buildCode;
+            const headline =
+              version && buildCode
+                ? `Chatly v${version} (Build ${buildCode})`
+                : version
+                  ? `Chatly v${version}`
+                  : fallback.headline;
+
+            res.json({
+              source: 'github',
+              repo: targetRepo,
+              tag,
+              downloadUrl,
+              version,
+              buildCode,
+              headline,
+              notes: fallback.notes,
+            });
+            return;
+          }
+        }
+      } catch {
+        // fall through to local metadata fallback
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     res.json({
       source: 'local',
       repo: targetRepo,
       tag: '',
-      downloadUrl: rawUrl && /^https?:\/\//i.test(rawUrl) ? rawUrl : '',
+      downloadUrl: '',
       version: fallback.version,
       buildCode: urlBuildCode || fallback.buildCode,
       headline:

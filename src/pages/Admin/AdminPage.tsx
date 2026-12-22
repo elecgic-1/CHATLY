@@ -754,8 +754,8 @@ export function AdminPage() {
   const handleFetchLatestRelease = async () => {
     setFetchingRelease(true);
     try {
-      const info = await fetchLatestDesktopRelease(config.desktopDownloadUrl);
-      if (info.source === 'github' || info.downloadUrl) {
+      const info = await fetchLatestDesktopRelease(config.desktopDownloadUrl, { latestOnly: true });
+      if (info.source === 'github') {
         setConfig((prev) => ({
           ...prev,
           desktopDownloadUrl: info.downloadUrl || prev.desktopDownloadUrl,
@@ -774,10 +774,10 @@ export function AdminPage() {
       } else {
         setConfig((prev) => ({
           ...prev,
-          latestDesktopVersion: prev.latestDesktopVersion || info.version || '',
-          updateNoticeId: prev.updateNoticeId || info.buildCode || '',
-          updateTitle: prev.updateTitle || info.headline || '',
-          updateNotes: prev.updateNotes || info.notes || '',
+          latestDesktopVersion: info.version || prev.latestDesktopVersion || '',
+          updateNoticeId: info.buildCode || prev.updateNoticeId || '',
+          updateTitle: info.headline || prev.updateTitle || '',
+          updateNotes: info.notes || prev.updateNotes || '',
         }));
         showToast(
           t('admin.releaseFetchedLocalToast', {

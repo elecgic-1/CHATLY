@@ -49,6 +49,7 @@ import {
   toggleMuteConversation,
   unbanGroupMember,
   updateConversationCustomization,
+  updateConversationDisappearingTimer,
   updateGroupDetails,
 } from '../../services/conversations/conversationService';
 import { uploadGroupAvatar } from '../../services/storage/storageService';
@@ -63,6 +64,7 @@ import type {
   ChatThemeId,
   Conversation,
   ConversationMember,
+  DisappearingDurationSec,
   UserPublicProfile,
 } from '../../types/chatly';
 import {
@@ -126,6 +128,7 @@ export function ChatDetailsPanel({
   const [editingNickUid, setEditingNickUid] = useState<string | null>(null);
   const [nickDraft, setNickDraft] = useState('');
   const [sharedTab, setSharedTab] = useState<'media' | 'files' | 'links'>('media');
+  const [sharedSenderFilter, setSharedSenderFilter] = useState<string>('all');
   const [pendingGroupAvatarFile, setPendingGroupAvatarFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [ownershipModalState, setOwnershipModalState] = useState<{
@@ -205,32 +208,51 @@ export function ChatDetailsPanel({
   const activeThemeId: ChatThemeId = conversation.themeId || 'signal';
   const activeQuickEmoji = conversation.quickEmoji || '👍';
 
+  const filteredVaultMessages = useMemo(() => {
+    const nowMs = Date.now();
+    return messages.filter((m) => {
+      if (m.unsent) return false;
+      if (m.expiresAt?.toMillis?.() && m.expiresAt.toMillis() <= nowMs) return false;
+      if (sharedSenderFilter !== 'all' && m.senderId !== sharedSenderFilter) return false;
+      return true;
+    });
+  }, [messages, sharedSenderFilter]);
+
   const sharedMedia = useMemo(
     () =>
-      messages.flatMap((m) =>
-        m.unsent ? [] : (m.attachments || []).filter((a) => a.kind === 'image' || a.kind === 'video')
+      filteredVaultMessages.flatMap((m) =>
+        (m.attachments || []).filter((a) => a.kind === 'image' || a.kind === 'video')
       ),
-    [messages]
+    [filteredVaultMessages]
   );
 
   const sharedFiles = useMemo(
     () =>
-      messages.flatMap((m) =>
-        m.unsent ? [] : (m.attachments || []).filter((a) => a.kind === 'file' || a.kind === 'audio')
+      filteredVaultMessages.flatMap((m) =>
+        (m.attachments || []).filter((a) => a.kind === 'file' || a.kind === 'audio')
       ),
-    [messages]
+    [filteredVaultMessages]
   );
 
   const sharedLinks = useMemo(() => {
-    const urls = new Set<string>();
-    for (const m of messages) {
-      if (m.unsent || !m.content) continue;
+    const seen = new Set<string>();
+    const items: Array<{ url: string; domain: string; senderId: string }> = [];
+    for (const m of filteredVaultMessages) {
+      if (!m.content) continue;
       for (const u of extractUrls(m.content)) {
-        urls.add(u);
+        if (seen.has(u)) continue;
+        seen.add(u);
+        let domain = u;
+        try {
+          domain = new URL(u).hostname.replace(/^www\./, '');
+        } catch {
+          // keep raw
+        }
+        items.push({ url: u, domain, senderId: m.senderId });
       }
     }
-    return Array.from(urls);
-  }, [messages]);
+    return items;
+  }, [filteredVaultMessages]);
 
   const handleGroupAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -730,6 +752,69 @@ export function ChatDetailsPanel({
           </div>
         </div>
 
+        {/* Disappearing Messages Timer */}
+        <div>
+          <p className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] flex items-center gap-1.5 mb-2">
+            <Clock className="w-3.5 h-3.5" />
+            <span>{t('disappearing.title')}</span>
+          </p>
+          {(() => {
+            const canChangeDisappearing = !isGroup || isGroupOwner;
+            return (
+              <>
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      { value: 0, label: t('disappearing.off') },
+                      { value: 3600, label: '1h' },
+                      { value: 86400, label: '24h' },
+                      { value: 604800, label: '7d' },
+                    ] as Array<{ value: DisappearingDurationSec; label: string }>
+                  ).map((opt) => {
+                    const selected = (conversation.disappearingDurationSec || 0) === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={!canChangeDisappearing}
+                        onClick={() => {
+                          if (!canChangeDisappearing) return;
+                          updateConversationDisappearingTimer(conversation.id, opt.value)
+                            .then(() =>
+                              showToast(
+                                opt.value === 0
+                                  ? t('disappearing.disabledToast')
+                                  : t('disappearing.enabledToast', { duration: opt.label }),
+                                'info'
+                              )
+                            )
+                            .catch((e) => showToast(t('common.error'), 'error', e.message));
+                        }}
+                        className={`py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                          canChangeDisappearing ? 'cursor-pointer' : 'cursor-not-allowed opacity-65'
+                        } ${
+                          selected
+                            ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA]'
+                            : canChangeDisappearing
+                              ? 'border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
+                              : 'border-[#E4E4E0] dark:border-[#2C2C28] text-[#9A9A92]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10.5px] text-[#9A9A92] mt-1.5 leading-snug">
+                  {canChangeDisappearing
+                    ? t('disappearing.hint')
+                    : t('disappearing.ownerOnlyHint')}
+                </p>
+              </>
+            );
+          })()}
+        </div>
+
         {/* Nicknames */}
         <div>
           <p className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] mb-2">
@@ -1198,34 +1283,69 @@ export function ChatDetailsPanel({
 
       {/* Shared Media / Files / Links */}
       <div className="p-4 border-b border-[#E4E4E0] dark:border-[#282825]">
-        <div className="flex items-center gap-4 border-b border-[#E4E4E0] dark:border-[#282825] mb-3">
-          {(['media', 'files', 'links'] as const).map((tabKey) => {
-            const active = sharedTab === tabKey;
-            const tabLabel =
-              tabKey === 'media'
-                ? t('details.media')
-                : tabKey === 'files'
-                  ? t('details.files')
-                  : t('det.links');
-            return (
-              <button
-                key={tabKey}
-                type="button"
-                onClick={() => setSharedTab(tabKey)}
-                className={`relative pb-2 text-xs font-medium transition-colors cursor-pointer ${
-                  active
-                    ? 'text-[#141413] dark:text-[#F5F4F0]'
-                    : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
-                }`}
-              >
-                {tabLabel}
-                {active && (
-                  <span className="absolute inset-x-0 bottom-[-1px] h-[2px] rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
-                )}
-              </button>
-            );
-          })}
+        <div className="flex items-center justify-between gap-2 border-b border-[#E4E4E0] dark:border-[#282825] mb-3">
+          <div className="flex items-center gap-3.5">
+            {(['media', 'files', 'links'] as const).map((tabKey) => {
+              const active = sharedTab === tabKey;
+              const count =
+                tabKey === 'media'
+                  ? sharedMedia.length
+                  : tabKey === 'files'
+                    ? sharedFiles.length
+                    : sharedLinks.length;
+              const tabLabel =
+                tabKey === 'media'
+                  ? t('details.media')
+                  : tabKey === 'files'
+                    ? t('details.files')
+                    : t('det.links');
+              return (
+                <button
+                  key={tabKey}
+                  type="button"
+                  onClick={() => setSharedTab(tabKey)}
+                  className={`relative pb-2 text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                    active
+                      ? 'text-[#141413] dark:text-[#F5F4F0]'
+                      : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                  }`}
+                >
+                  <span>{tabLabel}</span>
+                  {count > 0 && (
+                    <span className="font-mono text-[10px] text-[#9A9A92] tabular-nums">
+                      {count}
+                    </span>
+                  )}
+                  {active && (
+                    <span className="absolute inset-x-0 bottom-[-1px] h-[2px] rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
+
+        {isGroup && (
+          <div className="mb-3">
+            <select
+              value={sharedSenderFilter}
+              onChange={(e) => setSharedSenderFilter(e.target.value)}
+              aria-label={t('vault.filterBySender')}
+              className="w-full rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-2.5 py-1.5 text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
+            >
+              <option value="all">{t('vault.allSenders')}</option>
+              {conversation.participants.map((uid) => {
+                const p = uid === currentUser.uid ? currentUser : profilesMap[uid];
+                const label = conversation.nicknames?.[uid] || p?.displayName || uid;
+                return (
+                  <option key={uid} value={uid}>
+                    {uid === currentUser.uid ? `${label} (${t('cw.you')})` : label}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+        )}
 
         {sharedTab === 'media' &&
           (sharedMedia.length === 0 ? (
@@ -1296,18 +1416,36 @@ export function ChatDetailsPanel({
             <p className="text-xs text-[#9A9A92]">{t('det.noLinks')}</p>
           ) : (
             <div className="space-y-2">
-              {sharedLinks.slice(0, 10).map((url) => (
-                <a
-                  key={url}
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 p-2 rounded-xl border border-[#E4E4E0] dark:border-[#282825] hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors text-xs text-[#2563EB] dark:text-[#60A5FA]"
-                >
-                  <Link2 className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{url}</span>
-                </a>
-              ))}
+              {sharedLinks.slice(0, 12).map((item) => {
+                const senderName =
+                  item.senderId === currentUser.uid
+                    ? t('cw.you')
+                    : conversation.nicknames?.[item.senderId] ||
+                      profilesMap[item.senderId]?.displayName ||
+                      '';
+                return (
+                  <a
+                    key={item.url}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-start gap-2.5 p-2.5 rounded-xl border border-[#E4E4E0] dark:border-[#282825] hover:bg-[#F7F7F5] dark:hover:bg-[#232320] transition-colors"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center shrink-0 mt-0.5">
+                      <Link2 className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-[#2563EB] dark:text-[#60A5FA] truncate">
+                        {item.url}
+                      </p>
+                      <p className="text-[10.5px] text-[#9A9A92] truncate mt-0.5">
+                        {item.domain}
+                        {senderName ? ` · ${senderName}` : ''}
+                      </p>
+                    </div>
+                  </a>
+                );
+              })}
             </div>
           ))}
       </div>

@@ -7,6 +7,7 @@ import { ToastProvider } from './contexts/ToastContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CallProvider } from './contexts/CallContext';
 import { UpdateNotifier } from './components/common/UpdateNotifier';
+import { AppLockOverlay } from './components/common/AppLockOverlay';
 import { AppRoutes } from './routes/AppRoutes';
 
 function LanguageSync() {
@@ -37,6 +38,7 @@ export default function App() {
                 <BrowserRouter>
                   <AppRoutes />
                   <UpdateNotifier />
+                  <AppLockOverlay />
                 </BrowserRouter>
               </CallProvider>
             </AuthProvider>

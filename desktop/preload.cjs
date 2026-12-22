@@ -69,4 +69,21 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
     ipcRenderer.on('chatly:call-hangup-requested', handler);
     return () => ipcRenderer.removeListener('chatly:call-hangup-requested', handler);
   },
+  downloadUpdate: (url) => ipcRenderer.invoke('chatly:download-update', url),
+  cancelUpdateDownload: () => ipcRenderer.invoke('chatly:cancel-update-download'),
+  installUpdate: () => ipcRenderer.invoke('chatly:install-update'),
+  onUpdateDownloadProgress: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('chatly:update-download-progress', handler);
+    return () => ipcRenderer.removeListener('chatly:update-download-progress', handler);
+  },
+  captureScreen: (opts) => ipcRenderer.invoke('chatly:capture-screen', opts),
+  onScreenshotCaptured: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('chatly:screenshot-captured', handler);
+    return () => ipcRenderer.removeListener('chatly:screenshot-captured', handler);
+  },
+  copyImageDataUrl: (dataUrl) => ipcRenderer.invoke('chatly:copy-image-data-url', dataUrl),
+  getScreenSources: () => ipcRenderer.invoke('chatly:get-screen-sources'),
+  selectScreenSource: (sourceId) => ipcRenderer.invoke('chatly:select-screen-source', sourceId),
 });

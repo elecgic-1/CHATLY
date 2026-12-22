@@ -1,6 +1,18 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUpCircle, Clock, Download, Lock, SkipForward, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUpCircle,
+  CheckCircle2,
+  Clock,
+  Download,
+  ExternalLink,
+  Loader2,
+  Lock,
+  RotateCcw,
+  SkipForward,
+  X,
+} from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
   compareSemverVersions,
@@ -95,6 +107,11 @@ function saveSeenNoticeKey(noticeKey: string, current: Record<string, true>): Re
   return next;
 }
 
+function formatMb(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0.0 MB';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 interface UpdatePromptModalProps {
   open: boolean;
   latestVersion: string;
@@ -129,6 +146,49 @@ export function UpdatePromptModal({
   onUpdateNow,
 }: UpdatePromptModalProps) {
   const { t } = useLanguage();
+  const [dlStatus, setDlStatus] = useState<'idle' | 'downloading' | 'ready' | 'error' | 'cancelled'>('idle');
+  const [dlPercent, setDlPercent] = useState(0);
+  const [receivedBytes, setReceivedBytes] = useState(0);
+  const [totalBytes, setTotalBytes] = useState(0);
+  const [dlError, setDlError] = useState('');
+  const [installing, setInstalling] = useState(false);
+
+  const canInAppUpdate =
+    !isPreview &&
+    typeof window !== 'undefined' &&
+    Boolean(window.chatlyDesktop?.downloadUpdate && window.chatlyDesktop?.installUpdate);
+
+  useEffect(() => {
+    if (!open || !canInAppUpdate) return;
+    const unsub = window.chatlyDesktop?.onUpdateDownloadProgress?.((payload) => {
+      if (!payload) return;
+      if (payload.status === 'downloading') {
+        setDlStatus('downloading');
+        setDlPercent(Math.max(0, Math.min(100, payload.percent || 0)));
+        setReceivedBytes(payload.receivedBytes || 0);
+        setTotalBytes(payload.totalBytes || 0);
+        setDlError('');
+      } else if (payload.status === 'ready') {
+        setDlStatus('ready');
+        setDlPercent(100);
+        setReceivedBytes(payload.receivedBytes || 0);
+        setTotalBytes(payload.totalBytes || payload.receivedBytes || 0);
+        setDlError('');
+      } else if (payload.status === 'cancelled') {
+        setDlStatus('cancelled');
+        setDlPercent(0);
+        setReceivedBytes(0);
+        setTotalBytes(0);
+        setDlError('');
+      } else if (payload.status === 'error') {
+        setDlStatus('error');
+        setDlError(payload.error || '');
+      }
+    });
+    return () => {
+      unsub?.();
+    };
+  }, [open, canInAppUpdate]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -148,6 +208,14 @@ export function UpdatePromptModal({
     .map((line) => line.trim())
     .filter(Boolean);
 
+  const handleExternalFallback = () => {
+    if (!validUrl) return;
+    if (window.chatlyDesktop?.openExternal) {
+      window.chatlyDesktop.openExternal(validUrl).catch(() => {});
+    }
+    onUpdateNow?.();
+  };
+
   const handleDesktopOpen = (e: React.MouseEvent<HTMLAnchorElement>) => {
     if (!validUrl) {
       e.preventDefault();
@@ -158,6 +226,66 @@ export function UpdatePromptModal({
       window.chatlyDesktop.openExternal(validUrl).catch(() => {});
     }
     onUpdateNow?.();
+  };
+
+  const handleStartInAppDownload = async () => {
+    if (!validUrl || !window.chatlyDesktop?.downloadUpdate || dlStatus === 'downloading') return;
+    setDlStatus('downloading');
+    setDlPercent(0);
+    setReceivedBytes(0);
+    setTotalBytes(0);
+    setDlError('');
+    try {
+      const res = await window.chatlyDesktop.downloadUpdate(validUrl);
+      if (res?.ok) {
+        setDlStatus('ready');
+        setDlPercent(100);
+      } else if (res?.error === 'cancelled') {
+        setDlStatus('cancelled');
+      } else {
+        setDlStatus('error');
+        setDlError(res?.error || t('update.downloadFailed'));
+      }
+    } catch (err: unknown) {
+      setDlStatus('error');
+      setDlError((err as Error)?.message || t('update.downloadFailed'));
+    }
+  };
+
+  const handleCancelDownload = async () => {
+    try {
+      await window.chatlyDesktop?.cancelUpdateDownload?.();
+    } catch {
+      // ignore
+    }
+    setDlStatus('cancelled');
+  };
+
+  const handleRestartAndInstall = async () => {
+    if (!window.chatlyDesktop?.installUpdate || installing) return;
+    setInstalling(true);
+    try {
+      const launched = await window.chatlyDesktop.installUpdate();
+      if (launched) {
+        onUpdateNow?.();
+      } else {
+        setInstalling(false);
+        setDlStatus('error');
+        setDlError(t('update.downloadFailed'));
+      }
+    } catch (err: unknown) {
+      setInstalling(false);
+      setDlStatus('error');
+      setDlError((err as Error)?.message || t('update.downloadFailed'));
+    }
+  };
+
+  const handleModalClose = () => {
+    if (dlStatus === 'downloading') {
+      void window.chatlyDesktop?.cancelUpdateDownload?.();
+      setDlStatus('cancelled');
+    }
+    onClose();
   };
 
   return createPortal(
@@ -213,7 +341,7 @@ export function UpdatePromptModal({
           {!forceUpdate && (
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleModalClose}
               aria-label={t('common.close')}
               className="p-1.5 rounded-lg text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0] transition-colors cursor-pointer shrink-0"
             >
@@ -247,7 +375,7 @@ export function UpdatePromptModal({
           <p className="text-xs font-semibold text-[#141413] dark:text-[#F5F4F0]">
             {t('update.notesTitle')}
           </p>
-          <div className="max-h-40 overflow-y-auto rounded-xl border border-[#E4E4E0] dark:border-[#242421] bg-[#F7F7F5] dark:bg-[#0C0C0B] p-3 text-xs leading-relaxed text-[#454540] dark:text-[#C8C7C0] space-y-1">
+          <div className="max-h-36 overflow-y-auto rounded-xl border border-[#E4E4E0] dark:border-[#242421] bg-[#F7F7F5] dark:bg-[#0C0C0B] p-3 text-xs leading-relaxed text-[#454540] dark:text-[#C8C7C0] space-y-1">
             {noteLines.map((line, idx) => (
               <p key={idx} className="whitespace-pre-wrap break-words">
                 {line}
@@ -261,9 +389,106 @@ export function UpdatePromptModal({
           )}
         </div>
 
+        {/* In-app download progress / status */}
+        {canInAppUpdate && dlStatus === 'downloading' && (
+          <div className="rounded-xl border border-[#2563EB]/25 bg-[#2563EB]/6 p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#2563EB] dark:text-[#60A5FA]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                {t('update.downloading')}
+              </span>
+              <span className="font-mono text-[11px] text-[#6E6E68] dark:text-[#9A9A92] tabular-nums">
+                {dlPercent}% · {formatMb(receivedBytes)}
+                {totalBytes > 0 ? ` / ${formatMb(totalBytes)}` : ''}
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-[#E4E4E0] dark:bg-[#242421] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#2563EB] dark:bg-[#3B82F6] transition-all duration-150"
+                style={{ width: `${Math.max(3, dlPercent)}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92]">
+              {t('update.downloadingDesc')}
+            </p>
+          </div>
+        )}
+
+        {canInAppUpdate && dlStatus === 'ready' && (
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/8 px-3.5 py-2.5 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{t('update.readyToInstall')}</span>
+          </div>
+        )}
+
+        {canInAppUpdate && dlStatus === 'error' && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/8 px-3.5 py-2.5 flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="break-words">{dlError || t('update.downloadFailed')}</span>
+          </div>
+        )}
+
         {/* Actions */}
         <div className="space-y-2 pt-1">
-          {validUrl ? (
+          {!validUrl ? (
+            <button
+              type="button"
+              disabled
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#2563EB] text-white text-sm font-semibold opacity-50 cursor-not-allowed"
+            >
+              <Download className="w-4 h-4" />
+              {t('update.updateNow')}
+            </button>
+          ) : canInAppUpdate ? (
+            <>
+              {dlStatus === 'ready' ? (
+                <button
+                  type="button"
+                  disabled={installing}
+                  onClick={handleRestartAndInstall}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {installing ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <RotateCcw className="w-4 h-4" />
+                  )}
+                  {t('update.restartAndInstall')}
+                </button>
+              ) : dlStatus === 'downloading' ? (
+                <button
+                  type="button"
+                  onClick={handleCancelDownload}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#1A1A18] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                  {t('update.cancelDownload')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleStartInAppDownload}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  {t('update.updateNow')}
+                </button>
+              )}
+
+              {dlStatus !== 'ready' && (
+                <div className="flex justify-center pt-0.5">
+                  <button
+                    type="button"
+                    onClick={handleExternalFallback}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#2563EB] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    {t('update.downloadInBrowser')}
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
             <a
               href={validUrl}
               target="_blank"
@@ -274,18 +499,9 @@ export function UpdatePromptModal({
               <Download className="w-4 h-4" />
               {t('update.updateNow')}
             </a>
-          ) : (
-            <button
-              type="button"
-              disabled
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#2563EB] text-white text-sm font-semibold opacity-50 cursor-not-allowed"
-            >
-              <Download className="w-4 h-4" />
-              {t('update.updateNow')}
-            </button>
           )}
 
-          {!forceUpdate && (
+          {!forceUpdate && dlStatus !== 'downloading' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"

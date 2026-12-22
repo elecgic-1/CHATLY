@@ -13,6 +13,7 @@ import {
   ArchiveRestore,
   MoreHorizontal,
   Flag,
+  Tag,
 } from 'lucide-react';
 import { ChatlyLogo } from '../common/ChatlyLogo';
 import { Avatar } from '../common/Avatar';
@@ -21,9 +22,47 @@ import { isStatusNoteActive } from '../../services/users/userService';
 import { canSeePresence } from '../../services/friends/friendService';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
-import type { Conversation, UserPublicProfile } from '../../types/chatly';
+import type { Conversation, ConversationLabel, UserPublicProfile } from '../../types/chatly';
 
-export type SidebarTab = 'all' | 'unread' | 'groups' | 'archived';
+export type SidebarTab = 'all' | 'unread' | 'direct' | 'groups' | 'archived';
+
+export const CONVERSATION_LABELS: Array<{
+  id: Exclude<ConversationLabel, ''>;
+  dotClass: string;
+  chipClass: string;
+  labelKey: string;
+}> = [
+  {
+    id: 'work',
+    dotClass: 'bg-blue-500',
+    chipClass: 'bg-blue-500/12 text-blue-700 dark:text-blue-300 border-blue-500/30',
+    labelKey: 'label.work',
+  },
+  {
+    id: 'family',
+    dotClass: 'bg-emerald-500',
+    chipClass: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+    labelKey: 'label.family',
+  },
+  {
+    id: 'friends',
+    dotClass: 'bg-violet-500',
+    chipClass: 'bg-violet-500/12 text-violet-700 dark:text-violet-300 border-violet-500/30',
+    labelKey: 'label.friends',
+  },
+  {
+    id: 'study',
+    dotClass: 'bg-amber-500',
+    chipClass: 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/30',
+    labelKey: 'label.study',
+  },
+  {
+    id: 'important',
+    dotClass: 'bg-rose-500',
+    chipClass: 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/30',
+    labelKey: 'label.important',
+  },
+];
 
 interface ChatSidebarProps {
   currentUser: UserPublicProfile;
@@ -33,12 +72,14 @@ interface ChatSidebarProps {
   pinnedMap: Record<string, boolean>;
   pinnedAtMap: Record<string, number>;
   archivedMap: Record<string, boolean>;
+  labelMap: Record<string, ConversationLabel>;
   activeConversationId: string | null;
   collapsed: boolean;
   onToggleCollapse: () => void;
   onSelectConversation: (conversationId: string) => void;
   onTogglePin: (conversationId: string, pinned: boolean) => void;
   onToggleArchive: (conversationId: string, archived: boolean) => void;
+  onChangeLabel: (conversationId: string, label: ConversationLabel) => void;
   onOpenNewMessage: (initialQuery?: string) => void;
   onOpenCreateGroup: () => void;
   onOpenStatusNote: () => void;
@@ -54,12 +95,14 @@ export function ChatSidebar({
   pinnedMap,
   pinnedAtMap,
   archivedMap,
+  labelMap,
   activeConversationId,
   collapsed,
   onToggleCollapse,
   onSelectConversation,
   onTogglePin,
   onToggleArchive,
+  onChangeLabel,
   onOpenNewMessage,
   onOpenCreateGroup,
   onOpenStatusNote,
@@ -70,6 +113,7 @@ export function ChatSidebar({
   const { friendIds } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [tab, setTab] = useState<SidebarTab>('all');
+  const [activeLabelFilter, setActiveLabelFilter] = useState<ConversationLabel>('');
   const [menuConvId, setMenuConvId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -142,7 +186,12 @@ export function ChatSidebar({
       } else {
         if (!q && isArchived) return false;
         if (tab === 'unread' && unread === 0) return false;
+        if (tab === 'direct' && conv.type !== 'direct') return false;
         if (tab === 'groups' && conv.type !== 'group') return false;
+      }
+
+      if (activeLabelFilter && (labelMap[conv.id] || '') !== activeLabelFilter) {
+        return false;
       }
 
       if (!q) return true;
@@ -167,10 +216,12 @@ export function ChatSidebar({
     conversations,
     searchQuery,
     tab,
+    activeLabelFilter,
     unreadMap,
     pinnedMap,
     pinnedAtMap,
     archivedMap,
+    labelMap,
     profilesMap,
     currentUser.uid,
   ]);
@@ -298,23 +349,25 @@ export function ChatSidebar({
         </div>
 
         {/* Segmented Control Switcher */}
-        <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B]">
-          {(['all', 'unread', 'groups', 'archived'] as SidebarTab[]).map((item) => {
+        <div className="grid grid-cols-5 gap-0.5 p-1 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B]">
+          {(['all', 'unread', 'direct', 'groups', 'archived'] as SidebarTab[]).map((item) => {
             const active = tab === item;
             const label =
               item === 'all'
                 ? t('sidebar.tabAll')
                 : item === 'unread'
                   ? t('sidebar.tabUnread')
-                  : item === 'groups'
-                    ? t('sidebar.tabGroups')
-                    : t('sidebar.tabArchived');
+                  : item === 'direct'
+                    ? t('sidebar.tabDirect')
+                    : item === 'groups'
+                      ? t('sidebar.tabGroups')
+                      : t('sidebar.tabArchived');
             return (
               <button
                 key={item}
                 type="button"
                 onClick={() => setTab(item)}
-                className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
+                className={`py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-0.5 ${
                   active
                     ? 'bg-[#FFFFFF] dark:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] shadow-[0_1px_2px_rgba(20,20,19,0.06)]'
                     : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
@@ -322,15 +375,32 @@ export function ChatSidebar({
               >
                 <span className="truncate">{label}</span>
                 {item === 'unread' && totalUnreadThreads > 0 && (
-                  <span className="font-mono text-[10px] text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
+                  <span className="font-mono text-[9.5px] text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
                     {totalUnreadThreads}
                   </span>
                 )}
-                {item === 'archived' && archivedCount > 0 && (
-                  <span className="font-mono text-[10px] text-[#85847E] dark:text-[#9A9A92] tabular-nums">
-                    {archivedCount}
-                  </span>
-                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Zalo-style Label Filter Chips */}
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+          {CONVERSATION_LABELS.map((lbl) => {
+            const selected = activeLabelFilter === lbl.id;
+            return (
+              <button
+                key={lbl.id}
+                type="button"
+                onClick={() => setActiveLabelFilter(selected ? '' : lbl.id)}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  selected
+                    ? lbl.chipClass
+                    : 'border-[#E4E4E0] dark:border-[#282825] text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                }`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${lbl.dotClass}`} />
+                <span>{t(lbl.labelKey)}</span>
               </button>
             );
           })}
@@ -463,15 +533,26 @@ export function ChatSidebar({
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2 mb-0.5">
-                    <span
-                      className={`text-[13.5px] truncate ${
-                        unread > 0 || isActive
-                          ? 'font-semibold text-[#141413] dark:text-[#F5F4F0]'
-                          : 'font-medium text-[#141413] dark:text-[#F5F4F0]'
-                      }`}
-                    >
-                      {meta.title}
-                    </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {labelMap[conv.id] && (() => {
+                        const lbl = CONVERSATION_LABELS.find((l) => l.id === labelMap[conv.id]);
+                        return lbl ? (
+                          <span
+                            title={t(lbl.labelKey)}
+                            className={`w-2 h-2 rounded-full shrink-0 ${lbl.dotClass}`}
+                          />
+                        ) : null;
+                      })()}
+                      <span
+                        className={`text-[13.5px] truncate ${
+                          unread > 0 || isActive
+                            ? 'font-semibold text-[#141413] dark:text-[#F5F4F0]'
+                            : 'font-medium text-[#141413] dark:text-[#F5F4F0]'
+                        }`}
+                      >
+                        {meta.title}
+                      </span>
+                    </div>
                     <div className="flex items-center gap-1 shrink-0">
                       {isPinned && (
                         <Pin
@@ -569,6 +650,33 @@ export function ChatSidebar({
                         </>
                       )}
                     </button>
+                    <div className="px-2.5 pt-2 pb-1.5 border-t border-[#EFEFEC] dark:border-[#242421] mt-1">
+                      <p className="text-[10px] font-medium text-[#85847E] dark:text-[#9A9A92] flex items-center gap-1 mb-1.5">
+                        <Tag className="w-3 h-3" />
+                        <span>{t('label.menuTitle')}</span>
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        {CONVERSATION_LABELS.map((lbl) => {
+                          const selected = labelMap[conv.id] === lbl.id;
+                          return (
+                            <button
+                              key={lbl.id}
+                              type="button"
+                              title={t(lbl.labelKey)}
+                              onClick={() => {
+                                setMenuConvId(null);
+                                onChangeLabel(conv.id, selected ? '' : lbl.id);
+                              }}
+                              className={`w-5 h-5 rounded-full flex items-center justify-center transition-transform cursor-pointer ${lbl.dotClass} ${
+                                selected
+                                  ? 'ring-2 ring-offset-1 ring-[#141413] dark:ring-[#F5F4F0] scale-110'
+                                  : 'opacity-75 hover:opacity-100'
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
                     {conv.type === 'direct' && onReportUser && (() => {
                       const partnerUid = conv.participants.find((id) => id !== currentUser.uid);
                       const partner = partnerUid ? profilesMap[partnerUid] : undefined;

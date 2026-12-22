@@ -48,6 +48,38 @@ export interface ChatlyDesktopBridge {
   isCallWindowOpen?: () => Promise<boolean>;
   onCallWindowClosed?: (callback: () => void) => () => void;
   onCallHangupRequested?: (callback: () => void) => () => void;
+  downloadUpdate?: (
+    url: string
+  ) => Promise<{ ok: boolean; filePath?: string; error?: string }>;
+  cancelUpdateDownload?: () => Promise<boolean>;
+  installUpdate?: () => Promise<boolean>;
+  onUpdateDownloadProgress?: (
+    callback: (payload: {
+      status: 'downloading' | 'ready' | 'error' | 'cancelled';
+      percent: number;
+      receivedBytes: number;
+      totalBytes: number;
+      filePath?: string;
+      error?: string;
+    }) => void
+  ) => () => void;
+  captureScreen?: (opts?: {
+    hideWindow?: boolean;
+  }) => Promise<{ dataUrl: string; width: number; height: number } | null>;
+  onScreenshotCaptured?: (
+    callback: (payload: { dataUrl: string; width: number; height: number }) => void
+  ) => () => void;
+  copyImageDataUrl?: (dataUrl: string) => Promise<boolean>;
+  getScreenSources?: () => Promise<
+    Array<{
+      id: string;
+      name: string;
+      kind: 'screen' | 'window';
+      thumbnailDataUrl: string;
+      appIconDataUrl: string | null;
+    }>
+  >;
+  selectScreenSource?: (sourceId: string) => Promise<boolean>;
 }
 
 declare global {

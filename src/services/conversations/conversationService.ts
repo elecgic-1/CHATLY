@@ -19,7 +19,9 @@ import { db, OperationType, handleFirestoreError } from '../firebase/config';
 import type {
   ChatThemeId,
   Conversation,
+  ConversationLabel,
   ConversationMember,
+  DisappearingDurationSec,
   GroupInviteRecord,
 } from '../../types/chatly';
 import { LIMITS } from '../../utils/validation';
@@ -721,6 +723,34 @@ export async function toggleArchiveConversation(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/members/${uid}`);
+  }
+}
+
+export async function updateConversationLabel(
+  conversationId: string,
+  uid: string,
+  label: ConversationLabel
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId, 'members', uid), {
+      label,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/members/${uid}`);
+  }
+}
+
+export async function updateConversationDisappearingTimer(
+  conversationId: string,
+  disappearingDurationSec: DisappearingDurationSec
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId), {
+      disappearingDurationSec,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}`);
   }
 }
 

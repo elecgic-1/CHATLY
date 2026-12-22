@@ -18,31 +18,99 @@ function formatAudioSeconds(sec: number): string {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
 }
 
+const VOICE_SPEED_KEY = 'chatly_voice_speed';
+const VOICE_POS_PREFIX = 'chatly_voice_pos_';
+
+function hashVoiceKey(raw: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function readSavedSpeed(): 1 | 1.5 | 2 {
+  try {
+    const val = window.localStorage.getItem(VOICE_SPEED_KEY);
+    if (val === '1.5') return 1.5;
+    if (val === '2') return 2;
+    return 1;
+  } catch {
+    return 1;
+  }
+}
+
+function readSavedPos(key: string): number {
+  try {
+    const raw = window.localStorage.getItem(VOICE_POS_PREFIX + key);
+    const num = raw ? Number(raw) : 0;
+    return Number.isFinite(num) && num > 0 ? num : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeSavedPos(key: string, sec: number): void {
+  try {
+    if (!Number.isFinite(sec) || sec <= 0.25) {
+      window.localStorage.removeItem(VOICE_POS_PREFIX + key);
+    } else {
+      window.localStorage.setItem(VOICE_POS_PREFIX + key, sec.toFixed(2));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBubbleProps) {
   const { language } = useLanguage();
   const { resolvedUrl, loading, missing } = useStoredMediaUrl(url);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const posKey = useRef(hashVoiceKey(url));
+  posKey.current = hashVoiceKey(url);
+  const lastSavedAtRef = useRef(0);
   const [playing, setPlaying] = useState(false);
   const [audioError, setAudioError] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [currentTime, setCurrentTime] = useState(() => readSavedPos(hashVoiceKey(url)));
   const [totalDuration, setTotalDuration] = useState(durationSec || 0);
-  const [speed, setSpeed] = useState<1 | 1.5 | 2>(1);
+  const [speed, setSpeed] = useState<1 | 1.5 | 2>(() => readSavedSpeed());
 
   useEffect(() => {
     setAudioError(false);
     if (!resolvedUrl) return;
     const audio = new Audio(resolvedUrl);
+    audio.playbackRate = readSavedSpeed();
     audioRef.current = audio;
+    const key = posKey.current;
 
     const onLoaded = () => {
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         setTotalDuration(audio.duration);
+        const saved = readSavedPos(key);
+        if (saved > 0.25 && saved < audio.duration - 0.5) {
+          audio.currentTime = saved;
+          setCurrentTime(saved);
+        }
       }
     };
-    const onTime = () => setCurrentTime(audio.currentTime);
+    const onTime = () => {
+      setCurrentTime(audio.currentTime);
+      const now = Date.now();
+      if (now - lastSavedAtRef.current > 800) {
+        lastSavedAtRef.current = now;
+        writeSavedPos(key, audio.currentTime);
+      }
+    };
+    const onPause = () => {
+      if (audio.duration && audio.currentTime < audio.duration - 0.5) {
+        writeSavedPos(key, audio.currentTime);
+      }
+    };
     const onEnded = () => {
       setPlaying(false);
       setCurrentTime(0);
+      writeSavedPos(key, 0);
     };
     const onError = () => {
       setPlaying(false);
@@ -51,13 +119,18 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
 
     audio.addEventListener('loadedmetadata', onLoaded);
     audio.addEventListener('timeupdate', onTime);
+    audio.addEventListener('pause', onPause);
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
 
     return () => {
+      if (audio.duration && audio.currentTime < audio.duration - 0.5) {
+        writeSavedPos(key, audio.currentTime);
+      }
       audio.pause();
       audio.removeEventListener('loadedmetadata', onLoaded);
       audio.removeEventListener('timeupdate', onTime);
+      audio.removeEventListener('pause', onPause);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
       audioRef.current = null;
@@ -82,6 +155,11 @@ export function VoiceMessageBubble({ url, durationSec, isMine }: VoiceMessageBub
   const cycleSpeed = () => {
     const next: 1 | 1.5 | 2 = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1;
     setSpeed(next);
+    try {
+      window.localStorage.setItem(VOICE_SPEED_KEY, String(next));
+    } catch {
+      // ignore
+    }
     if (audioRef.current) {
       audioRef.current.playbackRate = next;
     }

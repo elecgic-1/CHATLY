@@ -33,6 +33,9 @@ import {
   LogOut,
   Lock,
   UserPlus,
+  CalendarClock,
+  Timer,
+  Scissors,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { ConfirmModal } from '../common/ConfirmModal';
@@ -45,6 +48,13 @@ import { VoiceRecorderBar } from './VoiceRecorderBar';
 import { VoiceMessageBubble } from './VoiceMessageBubble';
 import { PollBubble } from './PollBubble';
 import { FormattedMessageContent } from './FormattedMessageContent';
+import { EditHistoryModal } from './EditHistoryModal';
+import { MessageInfoModal } from './MessageInfoModal';
+import { ScheduleMessageModal } from './ScheduleMessageModal';
+import {
+  ScreenCaptureCropModal,
+  type ScreenCapturePayload,
+} from './ScreenCaptureCropModal';
 import {
   formatDateDivider,
   formatLastSeen,
@@ -77,6 +87,7 @@ import type {
   Conversation,
   MessageAttachment,
   MessageReplyPreview,
+  ScheduledMessageRecord,
   TypingState,
   UserPublicProfile,
 } from '../../types/chatly';
@@ -125,6 +136,10 @@ interface ChatWindowProps {
   onOpenLightbox: (url: string, title?: string, kind?: 'image' | 'video') => void;
   onUnblockPartner: () => void;
   onLeftGroup?: () => void;
+  scheduledMessages?: ScheduledMessageRecord[];
+  onScheduleMessage?: (content: string, sendAtMs: number) => Promise<void>;
+  onSendScheduledNow?: (item: ScheduledMessageRecord) => Promise<void>;
+  onCancelScheduled?: (scheduledId: string) => Promise<void>;
 }
 
 function extractMentionedUids(
@@ -167,6 +182,10 @@ export function ChatWindow({
   onOpenLightbox,
   onUnblockPartner,
   onLeftGroup,
+  scheduledMessages = [],
+  onScheduleMessage,
+  onSendScheduledNow,
+  onCancelScheduled,
 }: ChatWindowProps) {
   const { showToast } = useToast();
   const { t } = useLanguage();
@@ -196,6 +215,43 @@ export function ChatWindow({
     cursorIndex: number;
   } | null>(null);
   const [mentionActiveIdx, setMentionActiveIdx] = useState(0);
+  const [historyMsg, setHistoryMsg] = useState<ChatMessage | null>(null);
+  const [infoModalState, setInfoModalState] = useState<{
+    message: ChatMessage;
+    tab: 'reactions' | 'seen';
+  } | null>(null);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [capturedScreen, setCapturedScreen] = useState<ScreenCapturePayload | null>(null);
+  const [capturingScreen, setCapturingScreen] = useState(false);
+  const canCaptureScreen =
+    typeof window !== 'undefined' && Boolean(window.chatlyDesktop?.captureScreen);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.chatlyDesktop?.onScreenshotCaptured) return;
+    return window.chatlyDesktop.onScreenshotCaptured((payload) => {
+      if (payload?.dataUrl) {
+        setCapturedScreen(payload);
+      }
+    });
+  }, []);
+
+  const handleCaptureScreen = async () => {
+    if (!window.chatlyDesktop?.captureScreen || capturingScreen) return;
+    setCapturingScreen(true);
+    try {
+      const payload = await window.chatlyDesktop.captureScreen({ hideWindow: true });
+      if (payload?.dataUrl) {
+        setCapturedScreen(payload);
+      } else {
+        showToast(t('screenshot.captureFailed'), 'error');
+      }
+    } catch {
+      showToast(t('screenshot.captureFailed'), 'error');
+    } finally {
+      setCapturingScreen(false);
+    }
+  };
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -444,10 +500,29 @@ export function ChatWindow({
     };
   }, []);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const nonDeletedMessages = useMemo(
-    () => messages.filter((m) => !m.deletedFor?.includes(currentUser.uid)),
-    [messages, currentUser.uid]
+    () =>
+      messages.filter((m) => {
+        if (m.deletedFor?.includes(currentUser.uid)) return false;
+        const exp = m.expiresAt?.toMillis?.();
+        if (exp && exp <= nowMs) return false;
+        return true;
+      }),
+    [messages, currentUser.uid, nowMs]
   );
+
+  const disappearingLabel = useMemo(() => {
+    const sec = conversation.disappearingDurationSec || 0;
+    if (sec === 3600) return '1h';
+    if (sec === 86400) return '24h';
+    if (sec === 604800) return '7d';
+    return '';
+  }, [conversation.disappearingDurationSec]);
 
   // In-chat search matches (chronological)
   const searchMatches = useMemo(() => {
@@ -685,6 +760,7 @@ export function ChatWindow({
       attachments: [attachment],
       replyTo: replyTo || undefined,
       conversationTitle: isGroup ? conversation.groupName : undefined,
+      disappearingDurationSec: conversation.disappearingDurationSec,
     });
     setReplyTo(null);
   };
@@ -701,6 +777,7 @@ export function ChatWindow({
         content: quickEmoji,
         type: 'text',
         conversationTitle: isGroup ? conversation.groupName : undefined,
+        disappearingDurationSec: conversation.disappearingDurationSec,
       });
     } catch (err: unknown) {
       showToast(t('cw.failedToSend'), 'error', (err as Error).message);
@@ -766,6 +843,7 @@ export function ChatWindow({
         replyTo: currentReply || undefined,
         conversationTitle: isGroup ? conversation.groupName : undefined,
         mentions: mentionedUids,
+        disappearingDurationSec: conversation.disappearingDurationSec,
       });
     } catch (err: unknown) {
       setDraft(textToSend);
@@ -807,18 +885,31 @@ export function ChatWindow({
   };
 
   const handleComposerPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
     const files: File[] = [];
-    for (const item of Array.from(items)) {
-      if (item.kind === 'file') {
-        const f = item.getAsFile();
-        if (f) files.push(f);
+    const items = e.clipboardData?.items;
+    if (items) {
+      for (const item of Array.from(items)) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+    }
+    if (files.length === 0 && e.clipboardData?.files?.length) {
+      for (const f of Array.from(e.clipboardData.files)) {
+        files.push(f);
       }
     }
     if (files.length > 0) {
       e.preventDefault();
-      handleFilesSelected(files);
+      const normalized = files.map((f) => {
+        if (f.type.startsWith('image/') && (!f.name || f.name === 'image.png' || f.name === 'blob')) {
+          const rawExt = f.type.split('/')[1]?.replace('jpeg', 'jpg').replace(/[^a-z0-9]/gi, '') || 'png';
+          return new File([f], `pasted-image-${Date.now()}.${rawExt}`, { type: f.type });
+        }
+        return f;
+      });
+      handleFilesSelected(normalized);
     }
   };
 
@@ -887,9 +978,18 @@ export function ChatWindow({
             <h2 className="font-display text-sm sm:text-[15px] font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0] truncate">
               {title}
             </h2>
-            <p className="text-[11px] sm:text-[11.5px] text-[#6E6E68] dark:text-[#9A9A92] truncate">
-              {partnerSubtitle}
-            </p>
+            <div className="flex items-center gap-2 text-[11px] sm:text-[11.5px] text-[#6E6E68] dark:text-[#9A9A92] min-w-0">
+              <span className="truncate">{partnerSubtitle}</span>
+              {disappearingLabel && (
+                <span
+                  title={t('disappearing.badge', { duration: disappearingLabel })}
+                  className="inline-flex items-center gap-0.5 text-[10px] font-mono text-[#2563EB] dark:text-[#60A5FA] shrink-0"
+                >
+                  <Timer className="w-3 h-3" />
+                  {disappearingLabel}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1171,6 +1271,7 @@ export function ChatWindow({
 
             const isLatestMessage = idx === nonDeletedMessages.length - 1;
             const isHighlighted = highlightedMessageId === msg.id;
+            const isDisappearing = Boolean(msg.expiresAt) && !msg.unsent;
             const hasOnlyVisualMedia =
               !msg.unsent &&
               msg.type !== 'poll' &&
@@ -1305,6 +1406,14 @@ export function ChatWindow({
                           >
                             <Pin className="w-3.5 h-3.5" />
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setInfoModalState({ message: msg, tab: 'seen' })}
+                            title={t('msgInfo.title')}
+                            className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
+                          >
+                            <Info className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       )}
 
@@ -1312,19 +1421,39 @@ export function ChatWindow({
                       <div
                         className={`rounded-2xl text-sm leading-relaxed break-words ${
                           isStandaloneVisualMedia
-                            ? 'p-0 bg-transparent border-0 shadow-none overflow-hidden'
+                            ? `p-0 bg-transparent shadow-none overflow-hidden ${
+                                isDisappearing
+                                  ? 'border-2 border-dashed border-[#2563EB]/80 dark:border-[#60A5FA]/80'
+                                  : 'border-0'
+                              }`
                             : hasOnlyVisualMedia
                               ? `overflow-hidden ${
                                   isMine
-                                    ? `${theme.bubbleBg} text-white rounded-br-sm`
-                                    : 'bg-[#FFFFFF] dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] border border-[#E4E4E0] dark:border-[#282825] rounded-bl-sm'
+                                    ? `${theme.bubbleBg} text-white rounded-br-sm ${
+                                        isDisappearing
+                                          ? 'border-2 border-dashed border-white/75'
+                                          : ''
+                                      }`
+                                    : `bg-[#FFFFFF] dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] rounded-bl-sm ${
+                                        isDisappearing
+                                          ? 'border-[1.5px] border-dashed border-[#2563EB]/70 dark:border-[#60A5FA]/70'
+                                          : 'border border-[#E4E4E0] dark:border-[#282825]'
+                                      }`
                                 }`
                               : `px-3.5 py-2.5 ${
                                   msg.unsent
                                     ? 'border border-[#E4E4E0] dark:border-[#2C2C28] bg-transparent text-[#9A9A92] italic'
                                     : isMine
-                                      ? `${theme.bubbleBg} text-white rounded-br-sm`
-                                      : 'bg-[#FFFFFF] dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] border border-[#E4E4E0] dark:border-[#282825] rounded-bl-sm'
+                                      ? `${theme.bubbleBg} text-white rounded-br-sm ${
+                                          isDisappearing
+                                            ? 'border-2 border-dashed border-white/75'
+                                            : ''
+                                        }`
+                                      : `bg-[#FFFFFF] dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] rounded-bl-sm ${
+                                          isDisappearing
+                                            ? 'border-[1.5px] border-dashed border-[#2563EB]/70 dark:border-[#60A5FA]/70'
+                                            : 'border border-[#E4E4E0] dark:border-[#282825]'
+                                        }`
                                 }`
                         }`}
                       >
@@ -1526,6 +1655,14 @@ export function ChatWindow({
                           </button>
                           <button
                             type="button"
+                            onClick={() => setInfoModalState({ message: msg, tab: 'seen' })}
+                            title={t('msgInfo.title')}
+                            className="p-1 text-[#6E6E68] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
+                          >
+                            <Info className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
                               deleteMessageForMe(conversation.id, msg.id, currentUser.uid)
                             }
@@ -1600,15 +1737,43 @@ export function ChatWindow({
                             </button>
                           );
                         })}
+                        <button
+                          type="button"
+                          onClick={() => setInfoModalState({ message: msg, tab: 'reactions' })}
+                          title={t('msgInfo.tabReactions')}
+                          aria-label={t('msgInfo.tabReactions')}
+                          className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[10px] border bg-[#FFFFFF] dark:bg-[#181816] border-[#E4E4E0] dark:border-[#2C2C28] text-[#6E6E68] dark:text-[#9A9A92] hover:border-[#2563EB]/40 cursor-pointer"
+                        >
+                          <Info className="w-3 h-3" />
+                        </button>
                       </div>
                     )}
 
                     {/* Timestamp + Delivery + Seen mini avatars */}
                     <div className="flex items-center gap-1.5 mt-1 px-1 text-[11px] font-mono text-[#9A9A92] tabular-nums">
-                      <span>{formatMessageTime(msg.createdAt)}</span>
-                      {msg.editedAt && !msg.unsent && <span className="font-sans">· {t('chat.edited')}</span>}
-                      {isMine && !msg.unsent && (
+                      {isDisappearing && (
                         <span
+                          title={t('disappearing.msgTooltip')}
+                          className="inline-flex items-center text-[#2563EB] dark:text-[#60A5FA]"
+                        >
+                          <Timer className="w-3 h-3" />
+                        </span>
+                      )}
+                      <span>{formatMessageTime(msg.createdAt)}</span>
+                      {msg.editedAt && !msg.unsent && (
+                        <button
+                          type="button"
+                          onClick={() => setHistoryMsg(msg)}
+                          title={t('editHistory.clickHint')}
+                          className="font-sans hover:text-[#2563EB] dark:hover:text-[#60A5FA] hover:underline cursor-pointer"
+                        >
+                          · {t('chat.edited')}
+                        </button>
+                      )}
+                      {isMine && !msg.unsent && (
+                        <button
+                          type="button"
+                          onClick={() => setInfoModalState({ message: msg, tab: 'seen' })}
                           title={
                             msg.pending
                               ? t('cw.sending')
@@ -1618,7 +1783,7 @@ export function ChatWindow({
                                   ? t('chat.delivered')
                                   : t('chat.sent')
                           }
-                          className="inline-flex items-center"
+                          className="inline-flex items-center cursor-pointer hover:opacity-80"
                         >
                           {msg.pending ? (
                             <Clock className="w-3 h-3 text-[#9A9A92]" />
@@ -1629,11 +1794,13 @@ export function ChatWindow({
                           ) : (
                             <Check className="w-3.5 h-3.5 text-[#9A9A92]" />
                           )}
-                        </span>
+                        </button>
                       )}
                       {seenHereUids.length > 0 && (
-                        <span
-                          className="inline-flex items-center -space-x-1 ml-1"
+                        <button
+                          type="button"
+                          onClick={() => setInfoModalState({ message: msg, tab: 'seen' })}
+                          className="inline-flex items-center -space-x-1 ml-1 cursor-pointer hover:opacity-80"
                           title={t('cw.seenBy', {
                             names: seenHereUids.map((id) => getDisplayName(id)).join(', '),
                           })}
@@ -1653,7 +1820,7 @@ export function ChatWindow({
                               </span>
                             );
                           })}
-                        </span>
+                        </button>
                       )}
                     </div>
                   </div>
@@ -1799,6 +1966,21 @@ export function ChatWindow({
           />
         ) : (
           <div className="space-y-2.5 relative">
+            {/* Scheduled Messages Pending Banner */}
+            {scheduledMessages.length > 0 && onScheduleMessage && (
+              <button
+                type="button"
+                onClick={() => setShowScheduleModal(true)}
+                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#2563EB]/8 border border-[#2563EB]/20 text-xs text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/12 transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5 font-medium truncate">
+                  <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('schedule.pendingBanner', { count: scheduledMessages.length })}</span>
+                </span>
+                <span className="text-[11px] font-semibold shrink-0">{t('schedule.queueTitle')}</span>
+              </button>
+            )}
+
             {/* Reply or Edit Banner */}
             {(replyTo || editingMsg) && (
               <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#F7F7F5] dark:bg-[#0C0C0B] border border-[#E4E4E0] dark:border-[#282825] text-xs">
@@ -1992,17 +2174,46 @@ export function ChatWindow({
                   <Paperclip className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
                   <span>{t('cw.fileLabel')}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowMobileActions(false);
-                    onOpenPollModal();
-                  }}
-                  className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
-                >
-                  <BarChart3 className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
-                  <span>{t('cw.pollLabel')}</span>
-                </button>
+                {canCaptureScreen && (
+                  <button
+                    type="button"
+                    disabled={capturingScreen}
+                    onClick={() => {
+                      setShowMobileActions(false);
+                      void handleCaptureScreen();
+                    }}
+                    className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer disabled:opacity-50"
+                  >
+                    <Scissors className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                    <span>{t('screenshot.btnLabel')}</span>
+                  </button>
+                )}
+                {isGroup && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobileActions(false);
+                      onOpenPollModal();
+                    }}
+                    className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                  >
+                    <BarChart3 className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                    <span>{t('cw.pollLabel')}</span>
+                  </button>
+                )}
+                {onScheduleMessage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobileActions(false);
+                      setShowScheduleModal(true);
+                    }}
+                    className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                  >
+                    <CalendarClock className="w-4.5 h-4.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                    <span>{t('schedule.btnLabel')}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -2058,6 +2269,18 @@ export function ChatWindow({
                 >
                   <ImageIcon className="w-5 h-5" />
                 </button>
+                {canCaptureScreen && (
+                  <button
+                    type="button"
+                    disabled={capturingScreen}
+                    onClick={handleCaptureScreen}
+                    title={t('screenshot.btnTitle')}
+                    aria-label={t('screenshot.btnTitle')}
+                    className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#2563EB] dark:hover:text-[#60A5FA] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Scissors className="w-5 h-5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -2067,15 +2290,28 @@ export function ChatWindow({
                 >
                   <Paperclip className="w-5 h-5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={onOpenPollModal}
-                  title={t('chat.createPoll')}
-                  aria-label={t('chat.createPoll')}
-                  className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
-                >
-                  <BarChart3 className="w-5 h-5" />
-                </button>
+                {isGroup && (
+                  <button
+                    type="button"
+                    onClick={onOpenPollModal}
+                    title={t('chat.createPoll')}
+                    aria-label={t('chat.createPoll')}
+                    className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+                  >
+                    <BarChart3 className="w-5 h-5" />
+                  </button>
+                )}
+                {onScheduleMessage && (
+                  <button
+                    type="button"
+                    onClick={() => setShowScheduleModal(true)}
+                    title={t('schedule.title')}
+                    aria-label={t('schedule.title')}
+                    className="hidden sm:inline-flex p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#2563EB] dark:hover:text-[#60A5FA] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer"
+                  >
+                    <CalendarClock className="w-5 h-5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setIsRecordingVoice(true)}
@@ -2197,6 +2433,45 @@ export function ChatWindow({
           onClose={() => setPreviewPendingFile(null)}
         />
       )}
+
+      <EditHistoryModal message={historyMsg} onClose={() => setHistoryMsg(null)} />
+
+      {infoModalState && (
+        <MessageInfoModal
+          message={infoModalState.message}
+          initialTab={infoModalState.tab}
+          participants={conversation.participants}
+          currentUser={currentUser}
+          profilesMap={profilesMap}
+          nicknames={conversation.nicknames}
+          onClose={() => setInfoModalState(null)}
+        />
+      )}
+
+      {onScheduleMessage && onSendScheduledNow && onCancelScheduled && (
+        <ScheduleMessageModal
+          open={showScheduleModal}
+          initialContent={draft}
+          pendingItems={scheduledMessages}
+          onSchedule={async (content, sendAtMs) => {
+            await onScheduleMessage(content, sendAtMs);
+            if (draft.trim() === content.trim()) setDraft('');
+          }}
+          onSendNow={onSendScheduledNow}
+          onCancelScheduled={onCancelScheduled}
+          onClose={() => setShowScheduleModal(false)}
+        />
+      )}
+
+      <ScreenCaptureCropModal
+        capture={capturedScreen}
+        onConfirmFile={(file) => {
+          handleFilesSelected([file]);
+          setCapturedScreen(null);
+        }}
+        onRetake={handleCaptureScreen}
+        onClose={() => setCapturedScreen(null)}
+      />
     </section>
   );
 }

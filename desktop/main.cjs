@@ -4,15 +4,20 @@ const {
   Menu,
   Notification,
   Tray,
+  clipboard,
   desktopCapturer,
+  globalShortcut,
   ipcMain,
   nativeImage,
+  screen,
   session,
   shell,
 } = require('electron');
+const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
+const https = require('https');
 const path = require('path');
 
 const APP_TITLE = 'Chatly';
@@ -37,6 +42,7 @@ const TRAY_STRINGS = {
     zoomOut: 'Zoom Out (Ctrl -)',
     zoomReset: 'Actual Size (Ctrl 0)',
     fullscreen: 'Full Screen (F11)',
+    screenshot: 'Capture Screen (Ctrl+Alt+A)',
     language: 'Language',
     english: 'English',
     vietnamese: 'Tiếng Việt',
@@ -50,6 +56,7 @@ const TRAY_STRINGS = {
     zoomOut: 'Thu nhỏ (Ctrl -)',
     zoomReset: 'Kích thước mặc định (Ctrl 0)',
     fullscreen: 'Toàn màn hình (F11)',
+    screenshot: 'Chụp màn hình (Ctrl+Alt+A)',
     language: 'Ngôn ngữ',
     english: 'English',
     vietnamese: 'Tiếng Việt',
@@ -86,6 +93,9 @@ let tray = null;
 let isQuitting = false;
 let unreadCount = 0;
 let activeAuthSession = null;
+let pendingDisplaySource = null;
+let activeUpdateDownload = null;
+let downloadedUpdatePath = '';
 const activeNotifications = new Map();
 
 function getUserSettingsPath() {
@@ -163,6 +173,21 @@ function isTrustedAppOrigin(targetUrl) {
   if (!configured || !targetUrl) return false;
   try {
     return new URL(targetUrl).origin === new URL(configured).origin;
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedIpcSender(event) {
+  try {
+    const senderUrl = event?.sender?.getURL?.() || '';
+    if (!senderUrl) return false;
+    const parsed = new URL(senderUrl);
+    return (
+      isTrustedAppOrigin(senderUrl) ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1'
+    );
   } catch {
     return false;
   }
@@ -379,6 +404,12 @@ function updateTrayMenu() {
         toggleFullscreen();
       },
     },
+    {
+      label: s.screenshot,
+      click: () => {
+        void triggerGlobalScreenshot();
+      },
+    },
     { type: 'separator' },
     {
       label: s.language,
@@ -527,12 +558,18 @@ function setupPermissions() {
           thumbnailSize: { width: 320, height: 180 },
         });
         if (sources && sources.length > 0) {
-          callback({ video: sources[0] });
+          let chosen = null;
+          if (pendingDisplaySource && pendingDisplaySource.expiresAt > Date.now()) {
+            chosen = sources.find((s) => s.id === pendingDisplaySource.id) || null;
+          }
+          pendingDisplaySource = null;
+          callback({ video: chosen || sources[0] });
           return;
         }
       } catch {
         // Fall through to deny cleanly
       }
+      pendingDisplaySource = null;
       callback({});
     });
   }
@@ -778,6 +815,348 @@ function registerCustomProtocol() {
   }
 }
 
+function sendUpdateDownloadProgress(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.webContents.send('chatly:update-download-progress', payload);
+    } catch {
+      // ignore closed window
+    }
+  }
+}
+
+function cancelActiveUpdateDownload() {
+  if (!activeUpdateDownload) return false;
+  const current = activeUpdateDownload;
+  activeUpdateDownload = null;
+  try {
+    current.cancelled = true;
+    current.req?.destroy();
+  } catch {
+    // ignore abort error
+  }
+  try {
+    current.fileStream?.close();
+  } catch {
+    // ignore
+  }
+  try {
+    if (current.tempPath && fs.existsSync(current.tempPath)) {
+      fs.unlinkSync(current.tempPath);
+    }
+  } catch {
+    // ignore cleanup error
+  }
+  sendUpdateDownloadProgress({ status: 'cancelled', percent: 0, receivedBytes: 0, totalBytes: 0 });
+  return true;
+}
+
+function isAllowedUpdateUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (parsed.protocol === 'https:') return true;
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function downloadUpdateInstaller(rawUrl) {
+  if (!isAllowedUpdateUrl(rawUrl)) {
+    return Promise.resolve({ ok: false, error: 'Download URL must use HTTPS.' });
+  }
+
+  cancelActiveUpdateDownload();
+  downloadedUpdatePath = '';
+
+  const tempDir = app.getPath('temp');
+  const destPath = path.join(tempDir, 'Chatly-Setup-Update.exe');
+  try {
+    if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+  } catch {
+    // ignore pre-cleanup
+  }
+
+  const state = {
+    cancelled: false,
+    req: null,
+    fileStream: null,
+    tempPath: destPath,
+  };
+  activeUpdateDownload = state;
+
+  return new Promise((resolve) => {
+    let lastEmitAt = 0;
+
+    const fail = (message) => {
+      if (activeUpdateDownload === state) activeUpdateDownload = null;
+      try {
+        state.fileStream?.close();
+      } catch {
+        // ignore
+      }
+      try {
+        if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+      } catch {
+        // ignore
+      }
+      if (!state.cancelled) {
+        sendUpdateDownloadProgress({
+          status: 'error',
+          percent: 0,
+          receivedBytes: 0,
+          totalBytes: 0,
+          error: message,
+        });
+      }
+      resolve({ ok: false, error: message });
+    };
+
+    const requestUrl = (targetUrl, redirectsLeft) => {
+      if (state.cancelled) {
+        resolve({ ok: false, error: 'Cancelled' });
+        return;
+      }
+      let parsed;
+      try {
+        parsed = new URL(targetUrl);
+      } catch {
+        fail('Invalid download URL.');
+        return;
+      }
+      if (!isAllowedUpdateUrl(parsed.href)) {
+        fail('Redirected URL is not HTTPS.');
+        return;
+      }
+
+      const client = parsed.protocol === 'http:' ? http : https;
+      const req = client.get(
+        parsed.href,
+        {
+          headers: {
+            'User-Agent': `ChatlyDesktop/${app.getVersion()}`,
+            Accept: 'application/octet-stream, */*',
+          },
+          timeout: 30000,
+        },
+        (res) => {
+          if (state.cancelled) {
+            res.resume();
+            return;
+          }
+
+          if (
+            res.statusCode &&
+            res.statusCode >= 300 &&
+            res.statusCode < 400 &&
+            res.headers.location
+          ) {
+            res.resume();
+            if (redirectsLeft <= 0) {
+              fail('Too many redirects while downloading update.');
+              return;
+            }
+            const nextUrl = new URL(res.headers.location, parsed.href).href;
+            requestUrl(nextUrl, redirectsLeft - 1);
+            return;
+          }
+
+          if (res.statusCode !== 200) {
+            res.resume();
+            fail(`Download failed (HTTP ${res.statusCode || 'error'}).`);
+            return;
+          }
+
+          const contentType = String(res.headers['content-type'] || '').toLowerCase();
+          if (contentType.includes('text/html')) {
+            res.resume();
+            fail('The update link points to a web page instead of the .exe installer.');
+            return;
+          }
+
+          const totalBytes = Number(res.headers['content-length'] || 0) || 0;
+          let receivedBytes = 0;
+          const fileStream = fs.createWriteStream(destPath);
+          state.fileStream = fileStream;
+
+          sendUpdateDownloadProgress({
+            status: 'downloading',
+            percent: 0,
+            receivedBytes: 0,
+            totalBytes,
+          });
+
+          res.on('data', (chunk) => {
+            if (state.cancelled) return;
+            receivedBytes += chunk.length;
+            const now = Date.now();
+            if (now - lastEmitAt >= 120) {
+              lastEmitAt = now;
+              const percent =
+                totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : 0;
+              sendUpdateDownloadProgress({
+                status: 'downloading',
+                percent,
+                receivedBytes,
+                totalBytes,
+              });
+            }
+          });
+
+          res.pipe(fileStream);
+
+          fileStream.on('finish', () => {
+            fileStream.close(() => {
+              if (state.cancelled) {
+                try {
+                  if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+                } catch {
+                  // ignore
+                }
+                resolve({ ok: false, error: 'Cancelled' });
+                return;
+              }
+              try {
+                const stat = fs.statSync(destPath);
+                if (stat.size < 1024) {
+                  fail('Downloaded installer file is incomplete.');
+                  return;
+                }
+                // Verify Windows PE ("MZ") header so non-executable payloads are rejected
+                if (process.platform === 'win32') {
+                  const fd = fs.openSync(destPath, 'r');
+                  const header = Buffer.alloc(2);
+                  fs.readSync(fd, header, 0, 2, 0);
+                  fs.closeSync(fd);
+                  if (header[0] !== 0x4d || header[1] !== 0x5a) {
+                    fail('Downloaded file is not a valid Windows .exe installer.');
+                    return;
+                  }
+                }
+                if (activeUpdateDownload === state) activeUpdateDownload = null;
+                downloadedUpdatePath = destPath;
+                sendUpdateDownloadProgress({
+                  status: 'ready',
+                  percent: 100,
+                  receivedBytes: stat.size,
+                  totalBytes: totalBytes || stat.size,
+                  filePath: destPath,
+                });
+                resolve({ ok: true, filePath: destPath });
+              } catch (err) {
+                fail(err?.message || 'Failed to verify downloaded installer.');
+              }
+            });
+          });
+
+          fileStream.on('error', (err) => {
+            fail(err?.message || 'Could not write installer to disk.');
+          });
+
+          res.on('error', (err) => {
+            fail(err?.message || 'Connection interrupted while downloading.');
+          });
+        }
+      );
+
+      state.req = req;
+      req.on('timeout', () => {
+        req.destroy(new Error('Download timed out.'));
+      });
+      req.on('error', (err) => {
+        if (!state.cancelled) {
+          fail(err?.message || 'Network error while downloading update.');
+        }
+      });
+    };
+
+    requestUrl(rawUrl, 8);
+  });
+}
+
+function launchDownloadedUpdateInstaller() {
+  const tempRoot = path.resolve(app.getPath('temp'));
+  const target = downloadedUpdatePath ? path.resolve(downloadedUpdatePath) : '';
+  if (!target || !target.startsWith(tempRoot) || !fs.existsSync(target)) {
+    return false;
+  }
+  try {
+    const child = spawn(target, [], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    child.unref();
+  } catch {
+    shell.openPath(target).catch(() => {});
+  }
+  isQuitting = true;
+  setTimeout(() => {
+    app.quit();
+  }, 250);
+  return true;
+}
+
+async function captureScreenForCrop(options = {}) {
+  const hideWindow = options?.hideWindow !== false;
+  let hidMain = false;
+
+  if (hideWindow && mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+    hidMain = true;
+    mainWindow.hide();
+    await new Promise((r) => setTimeout(r, 220));
+  }
+
+  try {
+    const display =
+      mainWindow && !mainWindow.isDestroyed()
+        ? screen.getDisplayMatching(mainWindow.getBounds())
+        : screen.getPrimaryDisplay();
+    const scale = Math.min(2, display.scaleFactor || 1);
+    const width = Math.max(640, Math.min(3840, Math.round(display.size.width * scale)));
+    const height = Math.max(360, Math.min(2160, Math.round(display.size.height * scale)));
+
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width, height },
+    });
+    const chosen =
+      sources.find((s) => String(s.display_id) === String(display.id)) || sources[0];
+
+    if (!chosen || chosen.thumbnail.isEmpty()) {
+      return null;
+    }
+
+    const size = chosen.thumbnail.getSize();
+    return {
+      dataUrl: chosen.thumbnail.toDataURL(),
+      width: size.width,
+      height: size.height,
+    };
+  } finally {
+    if (hidMain) {
+      showAndFocusWindow();
+    }
+  }
+}
+
+async function triggerGlobalScreenshot() {
+  try {
+    const capture = await captureScreenForCrop({ hideWindow: true });
+    showAndFocusWindow();
+    if (capture && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('chatly:screenshot-captured', capture);
+    }
+  } catch {
+    showAndFocusWindow();
+  }
+}
+
 function setupIpc() {
   ipcMain.handle('chatly:get-app-url', () => getConfiguredAppUrl());
   ipcMain.handle('chatly:get-app-version', () => app.getVersion());
@@ -918,6 +1297,72 @@ function setupIpc() {
   ipcMain.handle('chatly:is-call-window-open', () =>
     Boolean(callWindow && !callWindow.isDestroyed())
   );
+
+  // In-app updater IPC
+  ipcMain.handle('chatly:download-update', (event, rawUrl) => {
+    if (!isTrustedIpcSender(event)) {
+      return { ok: false, error: 'Untrusted origin' };
+    }
+    return downloadUpdateInstaller(rawUrl);
+  });
+  ipcMain.handle('chatly:cancel-update-download', (event) => {
+    if (!isTrustedIpcSender(event)) return false;
+    return cancelActiveUpdateDownload();
+  });
+  ipcMain.handle('chatly:install-update', (event) => {
+    if (!isTrustedIpcSender(event)) return false;
+    return launchDownloadedUpdateInstaller();
+  });
+
+  // Screenshot & clipboard IPC
+  ipcMain.handle('chatly:capture-screen', async (event, opts) => {
+    if (!isTrustedIpcSender(event)) return null;
+    return captureScreenForCrop(opts || {});
+  });
+  ipcMain.handle('chatly:copy-image-data-url', (event, dataUrl) => {
+    if (!isTrustedIpcSender(event) || typeof dataUrl !== 'string') return false;
+    if (!dataUrl.startsWith('data:image/')) return false;
+    try {
+      const img = nativeImage.createFromDataURL(dataUrl);
+      if (img.isEmpty()) return false;
+      clipboard.writeImage(img);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  // Screen/Window share picker IPC
+  ipcMain.handle('chatly:get-screen-sources', async (event) => {
+    if (!isTrustedIpcSender(event)) return [];
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ['screen', 'window'],
+        thumbnailSize: { width: 360, height: 220 },
+        fetchWindowIcons: true,
+      });
+      return sources
+        .filter((s) => s.thumbnail && !s.thumbnail.isEmpty())
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          kind: s.id.startsWith('screen:') ? 'screen' : 'window',
+          thumbnailDataUrl: s.thumbnail.toDataURL(),
+          appIconDataUrl:
+            s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.toDataURL() : null,
+        }));
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('chatly:select-screen-source', (event, sourceId) => {
+    if (!isTrustedIpcSender(event) || typeof sourceId !== 'string') return false;
+    pendingDisplaySource = {
+      id: sourceId,
+      expiresAt: Date.now() + 20000,
+    };
+    return true;
+  });
 }
 
 function resolveCallWindowUrl(event, routePath) {
@@ -1253,12 +1698,29 @@ if (!gotSingleInstanceLock) {
     createTray();
     createMainWindow();
 
+    try {
+      globalShortcut.register('CommandOrControl+Alt+A', () => {
+        void triggerGlobalScreenshot();
+      });
+    } catch {
+      // ignore if another app already holds the shortcut
+    }
+
     app.on('activate', () => showAndFocusWindow());
+  });
+
+  app.on('will-quit', () => {
+    try {
+      globalShortcut.unregisterAll();
+    } catch {
+      // ignore
+    }
   });
 
   app.on('before-quit', () => {
     isQuitting = true;
     allowCallWindowClose = true;
+    cancelActiveUpdateDownload();
     if (callWindow && !callWindow.isDestroyed()) {
       callWindow.destroy();
     }

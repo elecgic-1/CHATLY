@@ -13,6 +13,7 @@ import {
   onSnapshot,
   writeBatch,
   serverTimestamp,
+  Timestamp,
   arrayUnion,
   arrayRemove,
   increment,
@@ -23,6 +24,7 @@ import { db, OperationType, handleFirestoreError } from '../firebase/config';
 import type {
   ChatMessage,
   MessageAttachment,
+  MessageEditEntry,
   MessagePoll,
   MessageReplyPreview,
   MessageType,
@@ -101,6 +103,7 @@ export async function sendMessage(params: {
   forwarded?: boolean;
   conversationTitle?: string;
   mentions?: string[];
+  disappearingDurationSec?: number;
 }): Promise<string> {
   const trimmed = params.content.trim().slice(0, LIMITS.MESSAGE_MAX);
   const type: MessageType =
@@ -148,6 +151,11 @@ export async function sendMessage(params: {
   }
   if (validMentions.length > 0) {
     messagePayload.mentions = validMentions;
+  }
+  if (params.disappearingDurationSec && params.disappearingDurationSec > 0) {
+    messagePayload.expiresAt = Timestamp.fromMillis(
+      Date.now() + params.disappearingDurationSec * 1000
+    );
   }
 
   const previewText =
@@ -276,12 +284,34 @@ export async function editMessageContent(
 ): Promise<void> {
   const clean = newContent.trim().slice(0, LIMITS.MESSAGE_MAX);
   if (!clean) throw new Error('Message cannot be empty.');
-  const now = serverTimestamp();
+  const msgRef = doc(db, 'conversations', conversationId, 'messages', messageId);
   try {
-    await updateDoc(doc(db, 'conversations', conversationId, 'messages', messageId), {
-      content: clean,
-      editedAt: now,
-      updatedAt: now,
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(msgRef);
+      if (!snap.exists()) return;
+      const existing = snap.data() as ChatMessage;
+      const prevContent = (existing.content || '').slice(0, LIMITS.MESSAGE_MAX);
+      if (prevContent === clean) return;
+
+      const prevHistory: MessageEditEntry[] = Array.isArray(existing.editHistory)
+        ? existing.editHistory
+        : [];
+      const entryTs =
+        existing.editedAt?.toMillis?.() ??
+        existing.createdAt?.toMillis?.() ??
+        Date.now();
+      const nextHistory = [
+        ...prevHistory,
+        { content: prevContent, editedAt: entryTs },
+      ].slice(-20);
+
+      const now = serverTimestamp();
+      tx.update(msgRef, {
+        content: clean,
+        editHistory: nextHistory,
+        editedAt: now,
+        updatedAt: now,
+      });
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/messages/${messageId}`);

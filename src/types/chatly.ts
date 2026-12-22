@@ -95,6 +95,9 @@ export interface DeviceSessionRecord {
   createdAt: Timestamp;
 }
 
+export type ConversationLabel = '' | 'work' | 'family' | 'friends' | 'study' | 'important';
+export type DisappearingDurationSec = 0 | 3600 | 86400 | 604800;
+
 export interface Conversation {
   id: string;
   type: 'direct' | 'group';
@@ -108,6 +111,7 @@ export interface Conversation {
   themeId?: ChatThemeId;
   quickEmoji?: string;
   nicknames?: Record<string, string>;
+  disappearingDurationSec?: DisappearingDurationSec;
   createdBy: string;
   lastMessageText?: string;
   lastMessageType?: string;
@@ -127,6 +131,7 @@ export interface ConversationMember {
   pinned?: boolean;
   pinnedAt?: Timestamp | null;
   archived?: boolean;
+  label?: ConversationLabel;
   unreadCount: number;
   lastReadAt?: Timestamp | null;
   joinedAt: Timestamp;
@@ -162,6 +167,11 @@ export interface MessageReplyPreview {
   type: string;
 }
 
+export interface MessageEditEntry {
+  content: string;
+  editedAt: number;
+}
+
 export type MessageType = 'text' | 'image' | 'video' | 'file' | 'audio' | 'poll' | 'system' | 'call';
 
 export interface ChatMessage {
@@ -182,10 +192,26 @@ export interface ChatMessage {
   unsent: boolean;
   forwarded?: boolean;
   editedAt?: Timestamp | null;
+  editHistory?: MessageEditEntry[];
+  expiresAt?: Timestamp | null;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
   // Client-only optimistic flag
   pending?: boolean;
+}
+
+export type ScheduledMessageStatus = 'pending' | 'sent' | 'cancelled';
+
+export interface ScheduledMessageRecord {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  content: string;
+  sendAt: Timestamp;
+  status: ScheduledMessageStatus;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
 }
 
 export interface TypingState {

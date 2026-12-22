@@ -31,6 +31,10 @@ import type { CallSession, CallType } from '../../types/chatly';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { startCallRingtoneLoop } from '../../utils/validation';
+import {
+  ScreenSharePickerModal,
+  type DesktopScreenSource,
+} from './ScreenSharePickerModal';
 
 interface OutgoingCallTarget {
   conversationId: string;
@@ -92,6 +96,9 @@ export function CallModal({
   const [durationSec, setDurationSec] = useState(0);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [screenPickerOpen, setScreenPickerOpen] = useState(false);
+  const [screenSources, setScreenSources] = useState<DesktopScreenSource[]>([]);
+  const [loadingScreenSources, setLoadingScreenSources] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [floating, setFloating] = useState(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
@@ -879,11 +886,7 @@ export function CallModal({
     syncMediaElements();
   };
 
-  const toggleScreenShare = async () => {
-    if (isScreenSharing) {
-      await stopScreenShare();
-      return;
-    }
+  const startDisplayMediaCapture = async () => {
     if (
       !navigator.mediaDevices ||
       typeof navigator.mediaDevices.getDisplayMedia !== 'function'
@@ -977,6 +980,46 @@ export function CallModal({
       }
       showToast(t('call.screenShareFailed'), 'error', (err as Error)?.message || undefined);
     }
+  };
+
+  const loadScreenSources = async () => {
+    if (!window.chatlyDesktop?.getScreenSources) return;
+    setLoadingScreenSources(true);
+    try {
+      const list = await window.chatlyDesktop.getScreenSources();
+      setScreenSources(Array.isArray(list) ? list : []);
+    } catch {
+      setScreenSources([]);
+    } finally {
+      setLoadingScreenSources(false);
+    }
+  };
+
+  const handleSelectScreenSource = async (sourceId: string) => {
+    setScreenPickerOpen(false);
+    try {
+      await window.chatlyDesktop?.selectScreenSource?.(sourceId);
+    } catch {
+      // fall through
+    }
+    await startDisplayMediaCapture();
+  };
+
+  const toggleScreenShare = async () => {
+    if (isScreenSharing) {
+      await stopScreenShare();
+      return;
+    }
+    if (
+      typeof window !== 'undefined' &&
+      window.chatlyDesktop?.getScreenSources &&
+      window.chatlyDesktop?.selectScreenSource
+    ) {
+      setScreenPickerOpen(true);
+      await loadScreenSources();
+      return;
+    }
+    await startDisplayMediaCapture();
   };
 
   const formattedTimer = formatDuration(durationSec);
@@ -1354,6 +1397,15 @@ export function CallModal({
           )}
         </div>
       </div>
+
+      <ScreenSharePickerModal
+        open={screenPickerOpen}
+        sources={screenSources}
+        loading={loadingScreenSources}
+        onRefresh={loadScreenSources}
+        onSelect={handleSelectScreenSource}
+        onClose={() => setScreenPickerOpen(false)}
+      />
     </div>
   );
 }

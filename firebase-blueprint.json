@@ -134,6 +134,7 @@
         "themeId": { "type": "string", "maxLength": 32 },
         "quickEmoji": { "type": "string", "maxLength": 16 },
         "nicknames": { "type": "object" },
+        "disappearingDurationSec": { "type": "integer", "enum": [0, 3600, 86400, 604800] },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
         "lastMessageText": { "type": "string", "maxLength": 500 },
         "lastMessageType": { "type": "string", "maxLength": 30 },
@@ -158,6 +159,7 @@
         "pinned": { "type": "boolean" },
         "pinnedAt": { "type": ["string", "null"], "format": "date-time" },
         "archived": { "type": "boolean" },
+        "label": { "type": "string", "enum": ["", "work", "family", "friends", "study", "important"] },
         "unreadCount": { "type": "number" },
         "lastReadAt": { "type": "string", "format": "date-time" },
         "joinedAt": { "type": "string", "format": "date-time" }
@@ -185,10 +187,29 @@
         "unsent": { "type": "boolean" },
         "forwarded": { "type": "boolean" },
         "editedAt": { "type": "string", "format": "date-time" },
+        "editHistory": { "type": "array" },
+        "expiresAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["conversationId", "senderId", "content", "type", "readBy", "deliveredTo", "unsent", "createdAt", "updatedAt"]
+    },
+    "ScheduledMessage": {
+      "title": "ScheduledMessage",
+      "description": "Owner-only scheduled message queued for delivery.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "sendAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["pending", "sent", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "conversationId", "senderId", "senderName", "content", "sendAt", "status", "createdAt", "updatedAt"]
     },
     "TypingState": {
       "title": "TypingState",
@@ -476,6 +497,10 @@
     "/userReports/{reportId}": {
       "schema": { "$ref": "#/entities/UserReport" },
       "description": "User reports with categories and reasons submitted for admin review."
+    },
+    "/scheduledMessages/{scheduledId}": {
+      "schema": { "$ref": "#/entities/ScheduledMessage" },
+      "description": "Owner-only scheduled messages queued for delivery."
     }
   }
 }

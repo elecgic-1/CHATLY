@@ -21,6 +21,7 @@ import {
   ArrowUpCircle,
   CheckCircle2,
   RefreshCw,
+  Lock,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
@@ -62,6 +63,16 @@ import type {
   UserSettings,
 } from '../../types/chatly';
 import { formatConversationTime } from '../../utils/validation';
+import {
+  getAppLockAutoMinutes,
+  hasAppLockPin,
+  isValidPinFormat,
+  removeAppLockPin,
+  setAppLockAutoMinutes,
+  setAppLocked,
+  setAppLockPin,
+  subscribeAppLockChange,
+} from '../../utils/appLock';
 
 export default function SettingsPage() {
   const navigate = useNavigate();
@@ -98,6 +109,15 @@ export default function SettingsPage() {
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [otpError, setOtpError] = useState('');
   const [cancellingDeletion, setCancellingDeletion] = useState(false);
+
+  // Local App Lock (PIN) state
+  const [pinEnabled, setPinEnabled] = useState(() => hasAppLockPin());
+  const [autoLockMin, setAutoLockMin] = useState(() => getAppLockAutoMinutes());
+  const [showPinForm, setShowPinForm] = useState(false);
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [savingPin, setSavingPin] = useState(false);
 
   const isDesktopApp =
     typeof window !== 'undefined' && Boolean(window.chatlyDesktop?.isDesktop);
@@ -150,6 +170,13 @@ export default function SettingsPage() {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [otpCooldown]);
+
+  useEffect(() => {
+    return subscribeAppLockChange(() => {
+      setPinEnabled(hasAppLockPin());
+      setAutoLockMin(getAppLockAutoMinutes());
+    });
+  }, []);
 
   if (!profile) return null;
 
@@ -222,6 +249,40 @@ export default function SettingsPage() {
     } finally {
       setCancellingDeletion(false);
     }
+  };
+
+  const handleSavePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinError('');
+    if (!isValidPinFormat(newPin)) {
+      setPinError(t('appLock.invalidPin'));
+      return;
+    }
+    if (newPin !== confirmPin) {
+      setPinError(t('appLock.pinMismatch'));
+      return;
+    }
+    setSavingPin(true);
+    try {
+      await setAppLockPin(newPin, autoLockMin || 5);
+      setNewPin('');
+      setConfirmPin('');
+      setShowPinForm(false);
+      showToast(t('appLock.savedToast'), 'success');
+    } catch (err: unknown) {
+      setPinError((err as Error).message || t('appLock.invalidPin'));
+    } finally {
+      setSavingPin(false);
+    }
+  };
+
+  const handleDisablePin = () => {
+    removeAppLockPin();
+    setShowPinForm(false);
+    setNewPin('');
+    setConfirmPin('');
+    setPinError('');
+    showToast(t('appLock.disabledToast'), 'info');
   };
 
   const persistSettings = async (next: UserSettings) => {
@@ -587,6 +648,145 @@ export default function SettingsPage() {
           </div>
         </section>
 
+        {/* Local App Lock (PIN) */}
+        <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Lock className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
+              <div>
+                <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                  {t('appLock.settingsTitle')}
+                </h2>
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5">
+                  {t('appLock.settingsDesc')}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {pinEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setAppLocked(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/18 text-xs font-semibold cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  {t('appLock.lockNowBtn')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setPinError('');
+                  setNewPin('');
+                  setConfirmPin('');
+                  setShowPinForm((prev) => !prev);
+                }}
+                className="px-3 py-1.5 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] cursor-pointer"
+              >
+                {pinEnabled ? t('appLock.changeBtn') : t('appLock.enableBtn')}
+              </button>
+              {pinEnabled && (
+                <button
+                  type="button"
+                  onClick={handleDisablePin}
+                  className="px-3 py-1.5 rounded-xl border border-rose-300/70 dark:border-rose-900/70 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                >
+                  {t('appLock.disableBtn')}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {pinEnabled && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-[#E4E4E0] dark:border-[#282825]">
+              <span className="text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+                {t('appLock.autoLockLabel')}
+              </span>
+              <select
+                value={autoLockMin}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setAutoLockMin(val);
+                  setAppLockAutoMinutes(val);
+                }}
+                className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-1.5 text-xs font-medium text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
+              >
+                <option value={0}>{t('appLock.autoManual')}</option>
+                {[1, 5, 15, 30].map((m) => (
+                  <option key={m} value={m}>
+                    {t('appLock.autoMinutes', { min: m })}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {showPinForm && (
+            <form
+              onSubmit={handleSavePin}
+              className="pt-3 border-t border-[#E4E4E0] dark:border-[#282825] grid grid-cols-1 sm:grid-cols-2 gap-3"
+            >
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+                  {t('appLock.newPinLabel')}
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={6}
+                  value={newPin}
+                  onChange={(e) => {
+                    setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    setPinError('');
+                  }}
+                  placeholder={t('appLock.pinPlaceholder')}
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm font-mono tracking-[0.25em] text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92]">
+                  {t('appLock.confirmPinLabel')}
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={6}
+                  value={confirmPin}
+                  onChange={(e) => {
+                    setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    setPinError('');
+                  }}
+                  placeholder={t('appLock.pinPlaceholder')}
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2 text-sm font-mono tracking-[0.25em] text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
+                />
+              </div>
+              {pinError && (
+                <p className="sm:col-span-2 text-xs text-rose-600 dark:text-rose-400">
+                  {pinError}
+                </p>
+              )}
+              <div className="sm:col-span-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPinForm(false)}
+                  className="px-3.5 py-1.5 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] text-xs font-semibold hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPin}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {t('common.save')}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+
         {/* Security & Sessions */}
         {(() => {
           const activeSessions = sessions
@@ -819,7 +1019,10 @@ export default function SettingsPage() {
                 </p>
                 {(() => {
                   const directDownloadUrl = getValidHttpUrl(releaseConfig?.desktopDownloadUrl);
-                  if (directDownloadUrl) {
+                  const canInAppUpdate = Boolean(
+                    window.chatlyDesktop?.downloadUpdate && window.chatlyDesktop?.installUpdate
+                  );
+                  if (directDownloadUrl && !canInAppUpdate) {
                     return (
                       <a
                         href={directDownloadUrl}

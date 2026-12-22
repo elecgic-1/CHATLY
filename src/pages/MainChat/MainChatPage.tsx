@@ -17,6 +17,7 @@ import {
   Plus,
   Shield,
   UserPlus,
+  Lock,
 } from 'lucide-react';
 import { db } from '../../services/firebase/config';
 import { useAuth } from '../../contexts/AuthContext';
@@ -43,6 +44,7 @@ import {
   subscribeUserConversations,
   toggleArchiveConversation,
   togglePinConversation,
+  updateConversationLabel,
 } from '../../services/conversations/conversationService';
 import {
   loadOlderMessages,
@@ -51,6 +53,12 @@ import {
   subscribeMessages,
   subscribeTypingStates,
 } from '../../services/messages/messageService';
+import {
+  createScheduledMessage,
+  deleteScheduledMessage,
+  markScheduledMessageSent,
+  subscribeUserScheduledMessages,
+} from '../../services/messages/scheduledMessageService';
 import {
   DEFAULT_USER_SETTINGS,
   getUserPublicProfile,
@@ -68,11 +76,18 @@ import {
   evaluateInteractionPermission,
 } from '../../services/friends/friendService';
 import { formatConversationTime, playChimeSound } from '../../utils/validation';
+import {
+  hasAppLockPin,
+  setAppLocked,
+  subscribeAppLockChange,
+} from '../../utils/appLock';
 import type {
   ChatMessage,
   Conversation,
+  ConversationLabel,
   ConversationMember,
   MessagePoll,
+  ScheduledMessageRecord,
   TypingState,
   UserPublicProfile,
 } from '../../types/chatly';
@@ -101,6 +116,9 @@ export default function MainChatPage() {
   const [pinnedMap, setPinnedMap] = useState<Record<string, boolean>>({});
   const [pinnedAtMap, setPinnedAtMap] = useState<Record<string, number>>({});
   const [archivedMap, setArchivedMap] = useState<Record<string, boolean>>({});
+  const [labelMap, setLabelMap] = useState<Record<string, ConversationLabel>>({});
+  const [scheduledMessages, setScheduledMessages] = useState<ScheduledMessageRecord[]>([]);
+  const [pinConfigured, setPinConfigured] = useState(() => hasAppLockPin());
   const [activeMembers, setActiveMembers] = useState<ConversationMember[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [oldestSnap, setOldestSnap] = useState<QueryDocumentSnapshot | null>(null);
@@ -156,6 +174,9 @@ export default function MainChatPage() {
   navigateRef.current = navigate;
   const tRef = useRef(t);
   tRef.current = t;
+  const sendingScheduledIdsRef = useRef<Set<string>>(new Set());
+  const conversationsRef = useRef<Conversation[]>(conversations);
+  conversationsRef.current = conversations;
   const soundEnabled = privateInfo?.settings?.soundEnabled !== false;
 
   const activeConversation = useMemo(
@@ -295,6 +316,10 @@ export default function MainChatPage() {
               [c.id]: data.pinnedAt?.toMillis?.() ?? 0,
             }));
             setArchivedMap((prev) => ({ ...prev, [c.id]: Boolean(data.archived) }));
+            setLabelMap((prev) => ({
+              ...prev,
+              [c.id]: (data.label as ConversationLabel) || '',
+            }));
           }
         },
         () => {}
@@ -302,6 +327,60 @@ export default function MainChatPage() {
     );
     return () => unsubs.forEach((u) => u());
   }, [conversations.map((c) => c.id).join(','), profile?.uid]);
+
+  // Track local App Lock PIN configuration
+  useEffect(() => {
+    return subscribeAppLockChange(() => {
+      setPinConfigured(hasAppLockPin());
+    });
+  }, []);
+
+  // Subscribe to pending scheduled messages owned by the current user
+  useEffect(() => {
+    if (!profile?.uid) {
+      setScheduledMessages([]);
+      return;
+    }
+    return subscribeUserScheduledMessages(profile.uid, setScheduledMessages);
+  }, [profile?.uid]);
+
+  // Lightweight client dispatcher: sends due scheduled messages while Chatly is open
+  useEffect(() => {
+    if (!profile || scheduledMessages.length === 0) return;
+
+    const flushDue = async () => {
+      const now = Date.now();
+      for (const item of scheduledMessages) {
+        if (item.status !== 'pending') continue;
+        const dueMs = item.sendAt?.toMillis?.() ?? Infinity;
+        if (dueMs > now) continue;
+        if (sendingScheduledIdsRef.current.has(item.id)) continue;
+        const conv = conversationsRef.current.find((c) => c.id === item.conversationId);
+        if (!conv) continue;
+        sendingScheduledIdsRef.current.add(item.id);
+        try {
+          await sendMessage({
+            conversationId: conv.id,
+            senderId: profile.uid,
+            senderName: profile.displayName,
+            participants: conv.participants,
+            content: item.content,
+            conversationTitle: conv.type === 'group' ? conv.groupName : undefined,
+            disappearingDurationSec: conv.disappearingDurationSec,
+          });
+          await markScheduledMessageSent(item.id);
+        } catch {
+          // Leave pending for retry on next tick
+        } finally {
+          sendingScheduledIdsRef.current.delete(item.id);
+        }
+      }
+    };
+
+    flushDue();
+    const timer = window.setInterval(flushDue, 15_000);
+    return () => window.clearInterval(timer);
+  }, [profile, scheduledMessages]);
 
   // Sync unread count to browser tab title & Electron desktop tray/taskbar
   const totalUnreadMessages = useMemo(
@@ -461,7 +540,7 @@ export default function MainChatPage() {
   };
 
   const handleCreatePoll = async (poll: MessagePoll) => {
-    if (!activeConversation) return;
+    if (!activeConversation || activeConversation.type !== 'group') return;
     await sendMessage({
       conversationId: activeConversation.id,
       senderId: profile.uid,
@@ -470,7 +549,8 @@ export default function MainChatPage() {
       content: poll.question,
       type: 'poll',
       poll,
-      conversationTitle: activeConversation.type === 'group' ? activeConversation.groupName : undefined,
+      conversationTitle: activeConversation.groupName,
+      disappearingDurationSec: activeConversation.disappearingDurationSec,
     });
   };
 
@@ -619,6 +699,18 @@ export default function MainChatPage() {
             </Link>
           )}
 
+          {pinConfigured && (
+            <button
+              type="button"
+              onClick={() => setAppLocked(true)}
+              title={t('appLock.lockAppTooltip')}
+              aria-label={t('appLock.lockAppTooltip')}
+              className="p-2 rounded-xl text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] hover:text-[#2563EB] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
+            >
+              <Lock className="w-4 h-4" />
+            </button>
+          )}
+
           <Link
             to="/settings"
             title={t('common.settings')}
@@ -679,6 +771,7 @@ export default function MainChatPage() {
               pinnedMap={pinnedMap}
               pinnedAtMap={pinnedAtMap}
               archivedMap={archivedMap}
+              labelMap={labelMap}
               activeConversationId={routeConvId || null}
               collapsed={sidebarCollapsed}
               onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
@@ -699,6 +792,11 @@ export default function MainChatPage() {
                   .catch((err: unknown) =>
                     showToast(t('common.error'), 'error', (err as Error).message)
                   );
+              }}
+              onChangeLabel={(convId, nextLabel) => {
+                updateConversationLabel(convId, profile.uid, nextLabel).catch((err: unknown) =>
+                  showToast(t('common.error'), 'error', (err as Error).message)
+                );
               }}
               onOpenNewMessage={(initialQuery) => {
                 setNewMessageInitialQuery(initialQuery || '');
@@ -824,13 +922,54 @@ export default function MainChatPage() {
                   callType,
                 });
               }}
-              onOpenPollModal={() => setShowCreatePollModal(true)}
+              onOpenPollModal={() => {
+                if (activeConversation.type === 'group') {
+                  setShowCreatePollModal(true);
+                }
+              }}
               onForwardMessage={(msg) => setForwardingMessage(msg)}
               onOpenLightbox={(url, title, kind) => setLightboxMedia({ url, title, kind })}
               onUnblockPartner={() => {
                 if (partner) unblockUser(profile.uid, partner.uid);
               }}
               onLeftGroup={() => navigate('/chat')}
+              scheduledMessages={scheduledMessages.filter(
+                (item) => item.conversationId === activeConversation.id
+              )}
+              onScheduleMessage={async (content, sendAtMs) => {
+                await createScheduledMessage({
+                  conversationId: activeConversation.id,
+                  senderId: profile.uid,
+                  senderName: profile.displayName,
+                  content,
+                  sendAtMs,
+                });
+                showToast(t('schedule.scheduledToast'), 'success');
+              }}
+              onSendScheduledNow={async (item) => {
+                if (sendingScheduledIdsRef.current.has(item.id)) return;
+                sendingScheduledIdsRef.current.add(item.id);
+                try {
+                  await sendMessage({
+                    conversationId: activeConversation.id,
+                    senderId: profile.uid,
+                    senderName: profile.displayName,
+                    participants: activeConversation.participants,
+                    content: item.content,
+                    conversationTitle:
+                      activeConversation.type === 'group' ? activeConversation.groupName : undefined,
+                    disappearingDurationSec: activeConversation.disappearingDurationSec,
+                  });
+                  await markScheduledMessageSent(item.id);
+                  showToast(t('schedule.sentToast'), 'success');
+                } finally {
+                  sendingScheduledIdsRef.current.delete(item.id);
+                }
+              }}
+              onCancelScheduled={async (scheduledId) => {
+                await deleteScheduledMessage(scheduledId);
+                showToast(t('schedule.cancelledToast'), 'info');
+              }}
             />
           ) : (
             <div className="flex-1 overflow-y-auto chat-canvas-bg p-8 xl:p-12 flex items-center justify-center">
@@ -1101,6 +1240,7 @@ export default function MainChatPage() {
             attachments: forwardingMessage.attachments,
             poll: forwardingMessage.poll,
             forwarded: true,
+            disappearingDurationSec: targetConv.disappearingDurationSec,
           });
           showToast(t('chat.msgForwarded'), 'success');
         }}

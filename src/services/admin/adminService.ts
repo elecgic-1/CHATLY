@@ -340,14 +340,65 @@ export function sanitizeNoticeParam(raw: string | undefined, _fallbackVersion?: 
     .slice(0, 64);
 }
 
-export function generateFormatCodeForVersion(version: string): string {
-  const digits = version.trim().replace(/[^0-9]/g, '').slice(0, 8) || '100';
-  const rand = crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
-  return `CHLY-${digits}-${rand}`.slice(0, 64);
+export function generateFormatCodeForVersion(
+  version: string,
+  existingCodes?: Iterable<string>
+): string {
+  const clean = version.trim().replace(/^v/i, '');
+  const match = clean.match(/^(\d{2})\.(\d{1,2})\.\d+$/);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: '2-digit',
+    month: '2-digit',
+  }).formatToParts(new Date());
+  const nowYy = parts.find((p) => p.type === 'year')?.value || String(new Date().getFullYear()).slice(-2);
+  const nowMm = parts.find((p) => p.type === 'month')?.value || String(new Date().getMonth() + 1).padStart(2, '0');
+  const yy = match ? match[1] : nowYy;
+  const mm = match ? String(Number(match[2])).padStart(2, '0') : nowMm;
+  const prefix = `${yy}${mm}0`;
+
+  const takenSuffixes = new Set<string>();
+  const suffixRegex = new RegExp(`^${prefix}\\.(\\d{5})$`);
+  if (existingCodes) {
+    for (const raw of existingCodes) {
+      const normalized = String(raw || '').trim();
+      const found = normalized.match(suffixRegex);
+      if (found?.[1]) takenSuffixes.add(found[1]);
+    }
+  }
+
+  const buf = new Uint32Array(1);
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    crypto.getRandomValues(buf);
+    const rand = String(10000 + (buf[0] % 90000));
+    if (!takenSuffixes.has(rand)) {
+      return `${prefix}.${rand}`;
+    }
+  }
+
+  for (let n = 10000; n < 100000; n += 1) {
+    const rand = String(n);
+    if (!takenSuffixes.has(rand)) {
+      return `${prefix}.${rand}`;
+    }
+  }
+
+  return `${prefix}.10000`;
 }
 
-export function createNextNoticeParam(version: string, _currentParam?: string): string {
-  return generateFormatCodeForVersion(version);
+export function createNextNoticeParam(
+  version: string,
+  currentParam?: string,
+  existingCodes?: Iterable<string>
+): string {
+  const combined = new Set<string>();
+  if (currentParam?.trim()) combined.add(currentParam.trim());
+  if (existingCodes) {
+    for (const c of existingCodes) {
+      if (c?.trim()) combined.add(c.trim());
+    }
+  }
+  return generateFormatCodeForVersion(version, combined);
 }
 
 function sanitizeLockedCodes(raw?: string[]): string[] {

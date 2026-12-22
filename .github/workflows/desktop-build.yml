@@ -12,7 +12,7 @@ on:
         required: false
         default: ''
       build_code:
-        description: 'Mã định dạng riêng cho bản build (để trống sẽ tự tạo mã mới mỗi lần build)'
+        description: 'Build riêng cho bản phát hành (vd: 26120.32324 — để trống sẽ tự tạo ngẫu nhiên)'
         required: false
         default: ''
   push:
@@ -66,7 +66,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
 
-      - name: Sync version format code (build-info.json)
+      - name: Sync Build number (build-info.json)
         shell: bash
         run: node scripts/generate-version-txt.cjs --sync
         env:

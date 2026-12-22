@@ -765,9 +765,31 @@ export function AdminPage() {
       return;
     }
 
+    const usedBuildCodes = new Set<string>();
+    for (const b of desktopBuilds) {
+      if (b.formatCode?.trim()) usedBuildCodes.add(b.formatCode.trim().toLowerCase());
+    }
+    if (activePublishedNotice.noticeId?.trim()) {
+      usedBuildCodes.add(activePublishedNotice.noticeId.trim().toLowerCase());
+    }
+    for (const log of logs) {
+      if (log.action !== 'publish_update_notice') continue;
+      const m = (log.details || '').match(/\(([^)]+)\)\s*$/);
+      if (m?.[1]?.trim()) usedBuildCodes.add(m[1].trim().toLowerCase());
+    }
+
     const isPublishingNotice =
       Boolean(cleanVer && cleanCode) &&
       (cleanVer !== activePublishedNotice.version || cleanCode !== activePublishedNotice.noticeId);
+
+    if (
+      isPublishingNotice &&
+      cleanCode.toLowerCase() !== activePublishedNotice.noticeId.trim().toLowerCase() &&
+      usedBuildCodes.has(cleanCode.toLowerCase())
+    ) {
+      showToast(t('admin.duplicateBuildToast', { build: cleanCode }), 'error');
+      return;
+    }
 
     setSavingConfig(true);
     try {
@@ -1894,7 +1916,23 @@ export function AdminPage() {
                               onClick={() => {
                                 const ver = config.latestDesktopVersion?.trim() || '';
                                 if (!ver) return;
-                                const nextParam = createNextNoticeParam(ver, config.updateNoticeId);
+                                const existingCodes: string[] = [];
+                                for (const b of desktopBuilds) {
+                                  if (b.formatCode?.trim()) existingCodes.push(b.formatCode.trim());
+                                }
+                                if (activePublishedNotice.noticeId?.trim()) {
+                                  existingCodes.push(activePublishedNotice.noticeId.trim());
+                                }
+                                for (const log of logs) {
+                                  if (log.action !== 'publish_update_notice') continue;
+                                  const m = (log.details || '').match(/\(([^)]+)\)\s*$/);
+                                  if (m?.[1]?.trim()) existingCodes.push(m[1].trim());
+                                }
+                                const nextParam = createNextNoticeParam(
+                                  ver,
+                                  config.updateNoticeId,
+                                  existingCodes
+                                );
                                 setConfig((prev) => ({ ...prev, updateNoticeId: nextParam }));
                               }}
                               className="text-[11px] font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer disabled:opacity-40 shrink-0"

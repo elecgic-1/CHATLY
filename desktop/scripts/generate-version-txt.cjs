@@ -5,6 +5,7 @@ const path = require('path');
 const DESKTOP_DIR = path.resolve(__dirname, '..');
 const PACKAGE_JSON_PATH = path.join(DESKTOP_DIR, 'package.json');
 const BUILD_INFO_PATH = path.join(DESKTOP_DIR, 'build-info.json');
+const BUILD_HISTORY_PATH = path.join(DESKTOP_DIR, 'build-history.json');
 const CONFIG_JSON_PATH = path.join(DESKTOP_DIR, 'config.json');
 const RELEASE_DIR = path.join(DESKTOP_DIR, 'release');
 
@@ -46,10 +47,93 @@ function computeNextCalVer(currentVersion) {
   return `${prefix}.1`;
 }
 
-function generateBuildCode(version) {
-  const digits = String(version || '26.12.1').replace(/[^0-9]/g, '').slice(0, 8) || '26121';
-  const rand = crypto.randomBytes(4).toString('hex').toUpperCase();
-  return `CHLY-${digits}-${rand}`;
+function getCurrentYyMm() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: '2-digit',
+    month: '2-digit',
+  }).formatToParts(new Date());
+  const yy = parts.find((p) => p.type === 'year')?.value || String(new Date().getFullYear()).slice(-2);
+  const mm = parts.find((p) => p.type === 'month')?.value || String(new Date().getMonth() + 1).padStart(2, '0');
+  return { yy, mm };
+}
+
+function collectUsedBuilds(existingCode) {
+  const used = new Set();
+  const add = (val) => {
+    const clean = sanitizeCode(val).toLowerCase();
+    if (clean) used.add(clean);
+  };
+
+  add(existingCode);
+
+  const history = readJson(BUILD_HISTORY_PATH, []);
+  if (Array.isArray(history)) {
+    for (const item of history) add(item);
+  }
+
+  const envUsed = String(process.env.CHATLY_USED_BUILDS || '');
+  if (envUsed) {
+    for (const part of envUsed.split(/[\s,;]+/)) add(part);
+  }
+
+  if (fs.existsSync(RELEASE_DIR)) {
+    try {
+      for (const file of fs.readdirSync(RELEASE_DIR)) {
+        if (!file.endsWith('.txt')) continue;
+        const content = fs.readFileSync(path.join(RELEASE_DIR, file), 'utf8');
+        const m = content.match(/^(?:Build|Format Code)\s*:\s*(\S+)/im);
+        if (m?.[1]) add(m[1]);
+      }
+    } catch {
+      // ignore unreadable release directory entries
+    }
+  }
+
+  return used;
+}
+
+function recordBuildInHistory(buildCode) {
+  const clean = sanitizeCode(buildCode);
+  if (!clean) return;
+  const raw = readJson(BUILD_HISTORY_PATH, []);
+  const list = Array.isArray(raw) ? raw.map((x) => sanitizeCode(x)).filter(Boolean) : [];
+  if (!list.some((item) => item.toLowerCase() === clean.toLowerCase())) {
+    list.push(clean);
+    fs.writeFileSync(BUILD_HISTORY_PATH, `${JSON.stringify(list, null, 2)}\n`, 'utf8');
+  }
+}
+
+function generateBuildCode(version, usedSet) {
+  const clean = String(version || '').trim().replace(/^v/i, '');
+  const match = clean.match(/^(\d{2})\.(\d{1,2})\.\d+$/);
+  const fallback = getCurrentYyMm();
+  const yy = match ? match[1] : fallback.yy;
+  const mm = match ? String(Number(match[2])).padStart(2, '0') : fallback.mm;
+  const prefix = `${yy}${mm}0`;
+
+  const takenSuffixes = new Set();
+  for (const code of usedSet) {
+    const m = code.match(new RegExp(`^${prefix}\\.(\\d{5})$`));
+    if (m?.[1]) takenSuffixes.add(m[1]);
+  }
+
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const suffix = String(crypto.randomInt(10000, 100000));
+    if (!takenSuffixes.has(suffix)) {
+      return `${prefix}.${suffix}`;
+    }
+  }
+
+  // Deterministic fallback if almost all 90,000 slots in the month are taken
+  for (let n = 10000; n < 100000; n += 1) {
+    const suffix = String(n);
+    if (!takenSuffixes.has(suffix)) {
+      return `${prefix}.${suffix}`;
+    }
+  }
+
+  throw new Error(`No unused 5-digit build suffix left for ${prefix}.`);
 }
 
 const bumpOnly = process.argv.includes('--bump');
@@ -70,22 +154,30 @@ const existingInfo = readJson(BUILD_INFO_PATH, {});
 const envCode = sanitizeCode(process.env.CHATLY_BUILD_CODE);
 const existingCode = sanitizeCode(existingInfo.buildCode);
 const existingVersion = String(existingInfo.version || '').trim().replace(/^v/i, '');
+const usedBuilds = collectUsedBuilds(existingCode);
 
 let buildCode = envCode;
+if (buildCode && syncOnly && usedBuilds.has(buildCode.toLowerCase())) {
+  console.error(
+    `[Chatly] Build "${buildCode}" already exists in history for this month. Choose a different 5-digit suffix or leave build_code empty.`
+  );
+  process.exit(1);
+}
 if (!buildCode) {
   if (syncOnly) {
-    // Always generate a fresh unique format code for every new build when not explicitly provided.
-    buildCode = generateBuildCode(version);
+    // Always generate a fresh unique Build number for every new build when not explicitly provided.
+    buildCode = generateBuildCode(version, usedBuilds);
   } else if (existingCode && existingVersion === version) {
-    // Keep the exact format code that was baked into the installer during --sync.
+    // Keep the exact Build number that was baked into the installer during --sync.
     buildCode = existingCode;
   } else {
-    buildCode = generateBuildCode(version);
+    buildCode = generateBuildCode(version, usedBuilds);
   }
 }
 
 const nextInfo = { version, buildCode };
 fs.writeFileSync(BUILD_INFO_PATH, `${JSON.stringify(nextInfo, null, 2)}\n`, 'utf8');
+recordBuildInHistory(buildCode);
 
 if (syncOnly) {
   console.log(`[Chatly] Synced build-info.json -> v${version} (${buildCode})`);
@@ -100,17 +192,17 @@ const builtAt = new Date().toISOString();
 
 const lines = [
   '========================================',
-  '  CHATLY DESKTOP - VERSION FORMAT CODE',
+  '  CHATLY DESKTOP - BUILD NUMBER',
   '========================================',
   `Version     : v${version}`,
-  `Format Code : ${buildCode}`,
+  `Build       : ${buildCode}`,
   `Installer   : chatly_setup_v${version}.exe`,
   `Server URL  : ${appUrl}`,
   `Built (UTC) : ${builtAt}`,
   '----------------------------------------',
-  'Paste Format Code above into Admin -> Release & Updates -> Notice.',
-  'Old Desktop apps (<= v1.0.5 without a code, or with an older code)',
-  'will show the update popup once for this Format Code.',
+  'Paste Build above into Admin -> Release & Updates.',
+  'Old Desktop apps (<= v1.0.5 without a Build, or with an older Build)',
+  'will show the update popup once for this Build.',
   '',
 ];
 

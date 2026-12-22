@@ -1043,6 +1043,8 @@ export default function SettingsPage() {
           open={updateModalOpen}
           latestVersion={updateEval.latestVersion}
           currentVersion={currentVersion}
+          latestBuild={updateEval.targetFormatCode}
+          currentBuild={currentBuildCode}
           title={releaseConfig.updateTitle}
           notes={releaseConfig.updateNotes}
           downloadUrl={releaseConfig.desktopDownloadUrl}

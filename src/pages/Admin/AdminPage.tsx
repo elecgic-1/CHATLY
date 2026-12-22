@@ -2840,6 +2840,8 @@ export function AdminPage() {
         isPreview
         latestVersion={config.latestDesktopVersion?.trim() || '26.12.1'}
         currentVersion="26.12.0"
+        latestBuild={config.updateNoticeId?.trim() || ''}
+        currentBuild={detectedBuildCode}
         title={config.updateTitle}
         notes={config.updateNotes}
         downloadUrl={config.desktopDownloadUrl}

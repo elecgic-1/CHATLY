@@ -99,6 +99,8 @@ interface UpdatePromptModalProps {
   open: boolean;
   latestVersion: string;
   currentVersion?: string | null;
+  latestBuild?: string | null;
+  currentBuild?: string | null;
   title?: string;
   notes?: string;
   downloadUrl?: string;
@@ -114,6 +116,8 @@ export function UpdatePromptModal({
   open,
   latestVersion,
   currentVersion,
+  latestBuild,
+  currentBuild,
   title,
   notes,
   downloadUrl,
@@ -130,6 +134,12 @@ export function UpdatePromptModal({
 
   const cleanLatest = normalizeVersion(latestVersion) || '26.12.1';
   const cleanCurrent = normalizeVersion(currentVersion || '');
+  const cleanLatestBuild = (latestBuild || '').trim();
+  const isSameVersion = Boolean(cleanCurrent && cleanLatest && cleanCurrent === cleanLatest);
+  const subtitleVersionLabel =
+    isSameVersion && cleanLatestBuild
+      ? `v${cleanLatest} (Build ${cleanLatestBuild})`
+      : `v${cleanLatest}`;
   const validUrl = getValidHttpUrl(downloadUrl);
   const headline = title?.trim() || t('update.defaultTitle', { version: `v${cleanLatest}` });
   const bodyNotes = notes?.trim() || t('update.defaultNotes');
@@ -221,13 +231,15 @@ export function UpdatePromptModal({
         {/* Version bar */}
         <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#F4F4F1] dark:bg-[#0C0C0B] border border-[#E4E4E0] dark:border-[#242421]">
           <span className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-            {t('update.subtitle', { version: `v${cleanLatest}` })}
+            {t('update.subtitle', { version: subtitleVersionLabel })}
           </span>
-          <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#2563EB]/12 dark:bg-[#3B82F6]/15 text-[#2563EB] dark:text-[#60A5FA] shrink-0">
-            {cleanCurrent
-              ? `v${cleanCurrent} → v${cleanLatest}`
-              : `v${cleanLatest}`}
-          </span>
+          {!isSameVersion && (
+            <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#2563EB]/12 dark:bg-[#3B82F6]/15 text-[#2563EB] dark:text-[#60A5FA] shrink-0">
+              {cleanCurrent
+                ? `v${cleanCurrent} → v${cleanLatest}`
+                : `v${cleanLatest}`}
+            </span>
+          )}
         </div>
 
         {/* Release notes */}
@@ -466,6 +478,8 @@ export function UpdateNotifier() {
         forceUpdate
         latestVersion={evaluation.latestVersion || currentVersion || '26.12.1'}
         currentVersion={currentVersion}
+        latestBuild={evaluation.targetFormatCode}
+        currentBuild={currentBuildCode}
         title={config.updateTitle}
         notes={config.updateNotes}
         downloadUrl={config.desktopDownloadUrl}
@@ -509,6 +523,8 @@ export function UpdateNotifier() {
       open
       latestVersion={latestVersion}
       currentVersion={currentVersion}
+      latestBuild={evaluation.targetFormatCode}
+      currentBuild={currentBuildCode}
       title={config.updateTitle}
       notes={config.updateNotes}
       downloadUrl={config.desktopDownloadUrl}

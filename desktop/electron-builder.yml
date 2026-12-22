@@ -30,7 +30,7 @@ win:
   icon: icons/icon.ico
   signAndEditExecutable: true
 nsis:
-  artifactName: chatly_setup_v${version}.${ext}
+  artifactName: build_chatly_setup.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

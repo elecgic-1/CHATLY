@@ -184,6 +184,25 @@ if (syncOnly) {
   process.exit(0);
 }
 
+const targetExeName = `build${buildCode}_chatly_setup.exe`;
+const installerBasePath = path.join(RELEASE_DIR, 'build_chatly_setup.exe');
+const targetExePath = path.join(RELEASE_DIR, targetExeName);
+if (fs.existsSync(installerBasePath)) {
+  if (fs.existsSync(targetExePath)) {
+    fs.unlinkSync(targetExePath);
+  }
+  fs.renameSync(installerBasePath, targetExePath);
+  console.log(`[Chatly] Renamed installer -> ${targetExeName}`);
+}
+const blockmapBasePath = `${installerBasePath}.blockmap`;
+const targetBlockmapPath = `${targetExePath}.blockmap`;
+if (fs.existsSync(blockmapBasePath)) {
+  if (fs.existsSync(targetBlockmapPath)) {
+    fs.unlinkSync(targetBlockmapPath);
+  }
+  fs.renameSync(blockmapBasePath, targetBlockmapPath);
+}
+
 const config = readJson(CONFIG_JSON_PATH, {});
 const appUrl = String(config.appUrl || 'https://chatly.devs.li').trim();
 const outFileName = `chatly_version_code_v${version}.txt`;
@@ -196,7 +215,7 @@ const lines = [
   '========================================',
   `Version     : v${version}`,
   `Build       : ${buildCode}`,
-  `Installer   : chatly_setup_v${version}.exe`,
+  `Installer   : ${targetExeName}`,
   `Server URL  : ${appUrl}`,
   `Built (UTC) : ${builtAt}`,
   '----------------------------------------',

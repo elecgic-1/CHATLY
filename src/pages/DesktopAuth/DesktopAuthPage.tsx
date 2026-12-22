@@ -1,6 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { GoogleAuthProvider, reauthenticateWithPopup, signInWithPopup } from 'firebase/auth';
+import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
+import {
+  browserPopupRedirectResolver,
+  GoogleAuthProvider,
+  inMemoryPersistence,
+  initializeAuth,
+  reauthenticateWithPopup,
+  signInWithPopup,
+  signOut,
+  type Auth,
+} from 'firebase/auth';
 import {
   AlertCircle,
   ArrowRight,
@@ -10,7 +20,7 @@ import {
   Loader2,
   ShieldCheck,
 } from 'lucide-react';
-import { auth, firebaseConfig, googleProvider } from '../../services/firebase/config';
+import { firebaseConfig } from '../../services/firebase/config';
 import { useAuth } from '../../contexts/AuthContext';
 import { Avatar } from '../../components/common/Avatar';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
@@ -138,8 +148,24 @@ export default function DesktopAuthPage() {
     if (!callbackParams) return;
     setError('');
     setLoadingMode('google');
+
+    let tempApp: FirebaseApp | null = null;
+    let tempAuth: Auth | null = null;
+
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      tempApp = initializeApp(
+        firebaseConfig,
+        `desktop-google-auth-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      );
+      tempAuth = initializeAuth(tempApp, {
+        persistence: inMemoryPersistence,
+        popupRedirectResolver: browserPopupRedirectResolver,
+      });
+
+      const isolatedProvider = new GoogleAuthProvider();
+      isolatedProvider.setCustomParameters({ prompt: 'select_account' });
+
+      const result = await signInWithPopup(tempAuth, isolatedProvider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
       const idToken = credential?.idToken || undefined;
       const accessToken = credential?.accessToken || undefined;
@@ -147,6 +173,11 @@ export default function DesktopAuthPage() {
       if (!idToken && !accessToken) {
         throw new Error(t('auth.desktopNoToken'));
       }
+
+      await signOut(tempAuth).catch(() => {});
+      await deleteApp(tempApp).catch(() => {});
+      tempAuth = null;
+      tempApp = null;
 
       setHandedOff(true);
       submitTokensToDesktopApp({
@@ -158,6 +189,13 @@ export default function DesktopAuthPage() {
     } catch (err: unknown) {
       handleAuthError(err);
       setLoadingMode('none');
+    } finally {
+      if (tempAuth) {
+        await signOut(tempAuth).catch(() => {});
+      }
+      if (tempApp) {
+        await deleteApp(tempApp).catch(() => {});
+      }
     }
   };
 

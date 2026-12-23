@@ -22,9 +22,8 @@ import {
 import type { AdminAppConfig } from '../../types/chatly';
 
 const SKIPPED_VERSION_STORAGE_KEY = 'chatly_update_skipped_version';
-const SEEN_NOTICE_STORAGE_KEY = 'chatly_update_seen_notice_id';
-const SEEN_NOTICES_MAP_STORAGE_KEY = 'chatly_update_seen_notices';
-const MAX_SEEN_NOTICE_ENTRIES = 100;
+const SKIPPED_NOTICES_MAP_STORAGE_KEY = 'chatly_update_skipped_notices';
+const MAX_SKIPPED_NOTICE_ENTRIES = 100;
 const LEGACY_NO_CODE_MAX_VERSION = '1.0.5';
 
 function normalizeVersion(raw?: string): string {
@@ -60,14 +59,10 @@ function saveSkippedVersion(version: string): void {
   writeStorage(SKIPPED_VERSION_STORAGE_KEY, normalizeVersion(version));
 }
 
-function readSeenNoticesMap(): Record<string, true> {
+function readSkippedNoticesMap(): Record<string, true> {
   const map: Record<string, true> = {};
-  const legacySingle = readStorage(SEEN_NOTICE_STORAGE_KEY);
-  if (legacySingle) {
-    map[legacySingle] = true;
-  }
   try {
-    const raw = localStorage.getItem(SEEN_NOTICES_MAP_STORAGE_KEY);
+    const raw = localStorage.getItem(SKIPPED_NOTICES_MAP_STORAGE_KEY);
     if (!raw) return map;
     const parsed = JSON.parse(raw) as unknown;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -83,27 +78,29 @@ function readSeenNoticesMap(): Record<string, true> {
   return map;
 }
 
-function saveSeenNoticeKey(noticeKey: string, current: Record<string, true>): Record<string, true> {
+function saveSkippedNoticeKey(
+  noticeKey: string,
+  current: Record<string, true>
+): Record<string, true> {
   const next: Record<string, true> = { ...current, [noticeKey]: true };
   const keys = Object.keys(next);
-  if (keys.length > MAX_SEEN_NOTICE_ENTRIES) {
+  if (keys.length > MAX_SKIPPED_NOTICE_ENTRIES) {
     const trimmed: Record<string, true> = {};
-    keys.slice(keys.length - MAX_SEEN_NOTICE_ENTRIES).forEach((k) => {
+    keys.slice(keys.length - MAX_SKIPPED_NOTICE_ENTRIES).forEach((k) => {
       trimmed[k] = true;
     });
     try {
-      localStorage.setItem(SEEN_NOTICES_MAP_STORAGE_KEY, JSON.stringify(trimmed));
+      localStorage.setItem(SKIPPED_NOTICES_MAP_STORAGE_KEY, JSON.stringify(trimmed));
     } catch {
       // ignore storage failures
     }
     return trimmed;
   }
   try {
-    localStorage.setItem(SEEN_NOTICES_MAP_STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(SKIPPED_NOTICES_MAP_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // ignore storage failures
   }
-  writeStorage(SEEN_NOTICE_STORAGE_KEY, noticeKey);
   return next;
 }
 
@@ -123,6 +120,7 @@ interface UpdatePromptModalProps {
   downloadUrl?: string;
   isPreview?: boolean;
   forceUpdate?: boolean;
+  hideDismissActions?: boolean;
   onClose: () => void;
   onRemindLater: () => void;
   onSkipVersion: () => void;
@@ -140,6 +138,7 @@ export function UpdatePromptModal({
   downloadUrl,
   isPreview = false,
   forceUpdate = false,
+  hideDismissActions = false,
   onClose,
   onRemindLater,
   onSkipVersion,
@@ -213,7 +212,6 @@ export function UpdatePromptModal({
     if (window.chatlyDesktop?.openExternal) {
       window.chatlyDesktop.openExternal(validUrl).catch(() => {});
     }
-    onUpdateNow?.();
   };
 
   const handleDesktopOpen = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -225,7 +223,6 @@ export function UpdatePromptModal({
       e.preventDefault();
       window.chatlyDesktop.openExternal(validUrl).catch(() => {});
     }
-    onUpdateNow?.();
   };
 
   const handleStartInAppDownload = async () => {
@@ -484,32 +481,57 @@ export function UpdatePromptModal({
               )}
 
               {dlStatus !== 'ready' && (
-                <div className="flex justify-center pt-0.5">
+                hideDismissActions ? (
                   <button
                     type="button"
                     onClick={handleExternalFallback}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#2563EB] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#1A1A18] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-sm font-medium transition-colors cursor-pointer"
                   >
-                    <ExternalLink className="w-3 h-3" />
-                    {t('update.downloadInBrowser')}
+                    <ExternalLink className="w-4 h-4" />
+                    {t('update.openDownloadLink')}
                   </button>
-                </div>
+                ) : (
+                  <div className="flex justify-center pt-0.5">
+                    <button
+                      type="button"
+                      onClick={handleExternalFallback}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#2563EB] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      {t('update.downloadInBrowser')}
+                    </button>
+                  </div>
+                )
               )}
             </>
           ) : (
-            <a
-              href={validUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={handleDesktopOpen}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              {t('update.updateNow')}
-            </a>
+            <>
+              <a
+                href={validUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={handleDesktopOpen}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                {t('update.updateNow')}
+              </a>
+              {hideDismissActions && (
+                <a
+                  href={validUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={handleDesktopOpen}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#1A1A18] hover:bg-[#F4F4F1] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-sm font-medium transition-colors cursor-pointer"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  {t('update.openDownloadLink')}
+                </a>
+              )}
+            </>
           )}
 
-          {!forceUpdate && dlStatus !== 'downloading' && (
+          {!forceUpdate && !hideDismissActions && dlStatus !== 'downloading' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
@@ -639,8 +661,10 @@ export function evaluateDesktopUpdateStatus(params: {
 
   const isOldFormatCode =
     Boolean(normalizedCurrentCode) && normalizedCurrentCode !== normalizedTargetCode;
+  const isMissingCodeUpdate =
+    !normalizedCurrentCode && Boolean(normalizedTargetCode);
 
-  if (isLegacyNoCode || isOldFormatCode) {
+  if (isLegacyNoCode || isOldFormatCode || isMissingCodeUpdate) {
     return { status: 'update-available', latestVersion, targetFormatCode };
   }
 
@@ -657,7 +681,9 @@ export function UpdateNotifier() {
   const [currentBuildCode, setCurrentBuildCode] = useState<string>('');
   const [versionChecked, setVersionChecked] = useState(false);
   const [dismissedNoticeKey, setDismissedNoticeKey] = useState<string>('');
-  const [seenNotices, setSeenNotices] = useState<Record<string, true>>(() => readSeenNoticesMap());
+  const [skippedNotices, setSkippedNotices] = useState<Record<string, true>>(() =>
+    readSkippedNoticesMap()
+  );
   const [, setSkippedVersion] = useState<string>(() => readSkippedVersion());
 
   useEffect(() => {
@@ -721,25 +747,22 @@ export function UpdateNotifier() {
   const latestVersion = evaluation.latestVersion;
   const noticeKey = evaluation.targetFormatCode;
 
-  // This specific format code notice was already acknowledged once on this Desktop install.
-  if (seenNotices[noticeKey]) {
+  // Only explicitly skipped notices stay hidden across app restarts.
+  if (skippedNotices[noticeKey]) {
     return null;
   }
 
-  // Dismissed for this session via "Remind me later".
+  // Dismissed for this session via "Remind me later" or closing the popup.
   if (dismissedNoticeKey === noticeKey) {
     return null;
   }
 
-  const acknowledgeOnce = () => {
-    setSeenNotices((prev) => saveSeenNoticeKey(noticeKey, prev));
-    setDismissedNoticeKey(noticeKey);
-  };
   const remindLater = () => setDismissedNoticeKey(noticeKey);
   const skipForever = () => {
     saveSkippedVersion(latestVersion);
     setSkippedVersion(latestVersion);
-    acknowledgeOnce();
+    setSkippedNotices((prev) => saveSkippedNoticeKey(noticeKey, prev));
+    setDismissedNoticeKey(noticeKey);
   };
 
   return (
@@ -755,7 +778,6 @@ export function UpdateNotifier() {
       onClose={remindLater}
       onRemindLater={remindLater}
       onSkipVersion={skipForever}
-      onUpdateNow={acknowledgeOnce}
     />
   );
 }

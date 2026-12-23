@@ -1419,6 +1419,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'update.restartAndInstall': 'Restart & install',
     'update.cancelDownload': 'Cancel download',
     'update.downloadInBrowser': 'Or download in browser',
+    'update.openDownloadLink': 'Open download link',
     'update.downloadFailed': 'Could not download the update installer.',
 
     // Desktop Screenshot & Cropper
@@ -2870,6 +2871,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'update.restartAndInstall': 'Khởi động lại & cài đặt',
     'update.cancelDownload': 'Hủy tải xuống',
     'update.downloadInBrowser': 'Hoặc tải bằng trình duyệt',
+    'update.openDownloadLink': 'Mở link tải',
     'update.downloadFailed': 'Không thể tải tệp cập nhật lúc này.',
 
     // Desktop Screenshot & Cropper

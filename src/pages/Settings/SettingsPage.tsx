@@ -26,7 +26,6 @@ import { createPortal } from 'react-dom';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import {
   evaluateDesktopUpdateStatus,
-  getValidHttpUrl,
   readDesktopBuildInfo,
   UpdatePromptModal,
 } from '../../components/common/UpdateNotifier';
@@ -46,7 +45,11 @@ import {
 } from '../../services/users/userService';
 import { requestPushNotificationsPermission } from '../../services/notifications/notificationService';
 import { logoutCurrentUser, requestRegistrationOtp } from '../../services/auth/authService';
-import { fetchAdminConfig, fetchPublicDesktopDownloadUrl } from '../../services/admin/adminService';
+import {
+  fetchAdminConfig,
+  fetchPublicDesktopDownloadUrl,
+  subscribePublicAppConfig,
+} from '../../services/admin/adminService';
 import {
   cancelSelfAccountDeletion,
   formatDeletionRemaining,
@@ -105,11 +108,13 @@ export default function SettingsPage() {
   useEffect(() => {
     if (isDesktopApp) {
       let cancelled = false;
-      Promise.all([readDesktopBuildInfo(), fetchAdminConfig()]).then(([info, cfg]) => {
+      readDesktopBuildInfo().then((info) => {
         if (cancelled) return;
         setCurrentVersion(info.version);
         setCurrentBuildCode(info.buildCode);
-        setReleaseConfig(cfg);
+      });
+      const unsubConfig = subscribePublicAppConfig((cfg) => {
+        if (!cancelled && cfg) setReleaseConfig(cfg);
       });
       window.chatlyDesktop
         ?.getAutoStart?.()
@@ -119,6 +124,7 @@ export default function SettingsPage() {
         .catch(() => {});
       return () => {
         cancelled = true;
+        unsubConfig();
       };
     }
     let cancelled = false;
@@ -817,41 +823,14 @@ export default function SettingsPage() {
                 <p className="text-xs font-medium text-[#2563EB] dark:text-[#60A5FA]">
                   {t('settings.updateAvailable', { version: `v${updateEval.latestVersion}` })}
                 </p>
-                {(() => {
-                  const directDownloadUrl = getValidHttpUrl(releaseConfig?.desktopDownloadUrl);
-                  const canInAppUpdate = Boolean(
-                    window.chatlyDesktop?.downloadUpdate && window.chatlyDesktop?.installUpdate
-                  );
-                  if (directDownloadUrl && !canInAppUpdate) {
-                    return (
-                      <a
-                        href={directDownloadUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => {
-                          if (window.chatlyDesktop?.openExternal) {
-                            e.preventDefault();
-                            window.chatlyDesktop.openExternal(directDownloadUrl).catch(() => {});
-                          }
-                        }}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        {t('settings.viewUpdate')}
-                      </a>
-                    );
-                  }
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => setUpdateModalOpen(true)}
-                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      {t('settings.viewUpdate')}
-                    </button>
-                  );
-                })()}
+                <button
+                  type="button"
+                  onClick={() => setUpdateModalOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {t('settings.viewUpdate')}
+                </button>
               </div>
             ) : updateEval.status === 'up-to-date' ? (
               <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400">
@@ -1040,10 +1019,11 @@ export default function SettingsPage() {
           document.body
         )}
 
-      {/* Manual Update Modal from Settings */}
+      {/* Manual Update Modal from Settings (only Update now + Open download link) */}
       {isDesktopApp && releaseConfig && updateEval.status === 'update-available' && (
         <UpdatePromptModal
           open={updateModalOpen}
+          hideDismissActions
           latestVersion={updateEval.latestVersion}
           currentVersion={currentVersion}
           latestBuild={updateEval.targetFormatCode}
@@ -1054,7 +1034,6 @@ export default function SettingsPage() {
           onClose={() => setUpdateModalOpen(false)}
           onRemindLater={() => setUpdateModalOpen(false)}
           onSkipVersion={() => setUpdateModalOpen(false)}
-          onUpdateNow={() => setUpdateModalOpen(false)}
         />
       )}
     </div>

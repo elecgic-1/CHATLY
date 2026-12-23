@@ -3,74 +3,119 @@ param(
   [string]$ConfigPath
 )
 
-$ErrorActionPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
 
-if (-not (Test-Path -LiteralPath $ConfigPath)) {
-  exit 1
+$tempUiDir = ''
+$logPath = Join-Path ([System.IO.Path]::GetTempPath()) 'chatly-updater.log'
+
+function Write-UpdaterLog([string]$msg) {
+  try {
+    $line = "$(Get-Date -Format 'o') $msg`r`n"
+    [System.IO.File]::AppendAllText($logPath, $line, [System.Text.Encoding]::UTF8)
+  } catch {}
+}
+
+$installerPath = ''
+$appExePath = ''
+$oldPid = 0
+
+function Start-SilentInstallerFallback([string]$exePath) {
+  if (-not $exePath -or -not (Test-Path -LiteralPath $exePath)) { return $null }
+  Write-UpdaterLog "Starting installer: $exePath"
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $exePath
+  $psi.Arguments = '--updated /S --force-run'
+  $psi.WorkingDirectory = (Split-Path -Parent $exePath)
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  try {
+    return [System.Diagnostics.Process]::Start($psi)
+  } catch {
+    Write-UpdaterLog "Direct start failed ($($_.Exception.Message)), retrying with ShellExecute"
+    try {
+      $psiFallback = New-Object System.Diagnostics.ProcessStartInfo
+      $psiFallback.FileName = $exePath
+      $psiFallback.Arguments = '--updated /S --force-run'
+      $psiFallback.WorkingDirectory = (Split-Path -Parent $exePath)
+      $psiFallback.UseShellExecute = $true
+      return [System.Diagnostics.Process]::Start($psiFallback)
+    } catch {
+      Write-UpdaterLog "Fallback start failed: $($_.Exception.Message)"
+      return $null
+    }
+  }
 }
 
 try {
-  $rawConfig = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8
+  if (-not (Test-Path -LiteralPath $ConfigPath)) {
+    Write-UpdaterLog "Config not found: $ConfigPath"
+    exit 1
+  }
+
+  $tempUiDir = Split-Path -Parent $ConfigPath
+  $rawConfig = [System.IO.File]::ReadAllText($ConfigPath, [System.Text.Encoding]::UTF8)
   $cfg = $rawConfig | ConvertFrom-Json
-} catch {
-  exit 1
-}
 
-$installerPath = [string]$cfg.installerPath
-$appExePath = [string]$cfg.appExePath
-$iconPath = [string]$cfg.iconPath
-$oldPid = 0
-try { $oldPid = [int]$cfg.oldPid } catch { $oldPid = 0 }
-$isDark = [bool]$cfg.isDark
+  $installerPath = [string]$cfg.installerPath
+  $appExePath = [string]$cfg.appExePath
+  $iconPath = [string]$cfg.iconPath
+  try { $oldPid = [int]$cfg.oldPid } catch { $oldPid = 0 }
+  $isDark = [bool]$cfg.isDark
 
-$titleText = if ($cfg.title) { [string]$cfg.title } else { 'Updating Chatly' }
-$subtitleText = [string]$cfg.subtitle
-$statusClosing = if ($cfg.statusClosing) { [string]$cfg.statusClosing } else { 'Closing Chatly...' }
-$statusInstalling = if ($cfg.statusInstalling) { [string]$cfg.statusInstalling } else { 'Installing update...' }
-$statusRelaunching = if ($cfg.statusRelaunching) { [string]$cfg.statusRelaunching } else { 'Restarting Chatly...' }
-$footerText = if ($cfg.footer) { [string]$cfg.footer } else { 'Please wait a moment. Chatly will reopen automatically.' }
+  $titleText = if ($cfg.title) { [string]$cfg.title } else { 'Updating Chatly' }
+  $subtitleText = [string]$cfg.subtitle
+  $statusClosing = if ($cfg.statusClosing) { [string]$cfg.statusClosing } else { 'Closing Chatly...' }
+  $statusInstalling = if ($cfg.statusInstalling) { [string]$cfg.statusInstalling } else { 'Installing update...' }
+  $statusRelaunching = if ($cfg.statusRelaunching) { [string]$cfg.statusRelaunching } else { 'Restarting Chatly...' }
+  $footerText = if ($cfg.footer) { [string]$cfg.footer } else { 'Please wait a moment. Chatly will reopen automatically.' }
 
-if (-not $installerPath -or -not (Test-Path -LiteralPath $installerPath)) {
-  exit 1
-}
+  if (-not $installerPath -or -not (Test-Path -LiteralPath $installerPath)) {
+    Write-UpdaterLog "Installer not found: $installerPath"
+    exit 1
+  }
 
-$tempUiDir = Split-Path -Parent $ConfigPath
+  # Mark started so Electron knows PowerShell initialized successfully
+  try {
+    [System.IO.File]::WriteAllText((Join-Path $tempUiDir 'started.ok'), 'ok', [System.Text.Encoding]::UTF8)
+  } catch {}
+  Write-UpdaterLog "Updater UI starting (oldPid=$oldPid, installer=$installerPath)"
 
-Add-Type -AssemblyName PresentationFramework
-Add-Type -AssemblyName PresentationCore
-Add-Type -AssemblyName WindowsBase
+  Add-Type -AssemblyName PresentationFramework
+  Add-Type -AssemblyName PresentationCore
+  Add-Type -AssemblyName WindowsBase
 
-if ($isDark) {
-  $cardBg = '#141413'
-  $cardBorder = '#2A2A27'
-  $titleColor = '#F5F4F0'
-  $subtitleColor = '#9A9A92'
-  $statusColor = '#C8C7C0'
-  $trackBg = '#242421'
-  $footerColor = '#7F7E77'
-  $accentColor = '#60A5FA'
-  $iconBoxBg = '#1E2A44'
-  $shadowOpacity = '0.52'
-} else {
-  $cardBg = '#FFFFFF'
-  $cardBorder = '#DFDFDA'
-  $titleColor = '#141413'
-  $subtitleColor = '#6E6E68'
-  $statusColor = '#454540'
-  $trackBg = '#EAEAE5'
-  $footerColor = '#85847E'
-  $accentColor = '#2563EB'
-  $iconBoxBg = '#EBF2FE'
-  $shadowOpacity = '0.18'
-}
+  if ($isDark) {
+    $cardBg = '#141413'
+    $cardBorder = '#2A2A27'
+    $titleColor = '#F5F4F0'
+    $subtitleColor = '#9A9A92'
+    $statusColor = '#C8C7C0'
+    $trackBg = '#242421'
+    $footerColor = '#7F7E77'
+    $accentColor = '#60A5FA'
+    $iconBoxBg = '#1E2A44'
+    $shadowOpacity = '0.52'
+  } else {
+    $cardBg = '#FFFFFF'
+    $cardBorder = '#DFDFDA'
+    $titleColor = '#141413'
+    $subtitleColor = '#6E6E68'
+    $statusColor = '#454540'
+    $trackBg = '#EAEAE5'
+    $footerColor = '#85847E'
+    $accentColor = '#2563EB'
+    $iconBoxBg = '#EBF2FE'
+    $shadowOpacity = '0.18'
+  }
 
-[xml]$xaml = @"
+  [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Chatly Updater"
         Width="444"
         Height="226"
         WindowStyle="None"
+        WindowState="Normal"
         AllowsTransparency="True"
         Background="Transparent"
         ResizeMode="NoResize"
@@ -194,185 +239,179 @@ if ($isDark) {
 </Window>
 "@
 
-$reader = New-Object System.Xml.XmlNodeReader $xaml
-$window = [Windows.Markup.XamlReader]::Load($reader)
+  $reader = New-Object System.Xml.XmlNodeReader $xaml
+  $window = [Windows.Markup.XamlReader]::Load($reader)
 
-$cardBorderEl = $window.FindName('CardBorder')
-$appIconImg = $window.FindName('AppIconImage')
-$iconFallback = $window.FindName('IconFallback')
-$titleBlock = $window.FindName('TitleBlock')
-$subtitleBlock = $window.FindName('SubtitleBlock')
-$statusBlock = $window.FindName('StatusBlock')
-$percentBlock = $window.FindName('PercentBlock')
-$progressTrack = $window.FindName('ProgressTrack')
-$progressFill = $window.FindName('ProgressFill')
-$footerBlock = $window.FindName('FooterBlock')
+  $cardBorderEl = $window.FindName('CardBorder')
+  $appIconImg = $window.FindName('AppIconImage')
+  $iconFallback = $window.FindName('IconFallback')
+  $titleBlock = $window.FindName('TitleBlock')
+  $subtitleBlock = $window.FindName('SubtitleBlock')
+  $statusBlock = $window.FindName('StatusBlock')
+  $percentBlock = $window.FindName('PercentBlock')
+  $progressTrack = $window.FindName('ProgressTrack')
+  $progressFill = $window.FindName('ProgressFill')
+  $footerBlock = $window.FindName('FooterBlock')
 
-$titleBlock.Text = $titleText
-if ($subtitleText) {
-  $subtitleBlock.Text = $subtitleText
-} else {
-  $subtitleBlock.Visibility = 'Collapsed'
-}
-$statusBlock.Text = $statusClosing
-$footerBlock.Text = $footerText
+  $titleBlock.Text = $titleText
+  if ($subtitleText) {
+    $subtitleBlock.Text = $subtitleText
+  } else {
+    $subtitleBlock.Visibility = 'Collapsed'
+  }
+  $statusBlock.Text = $statusClosing
+  $footerBlock.Text = $footerText
 
-# Load Chatly icon without locking the file on disk
-if ($iconPath -and (Test-Path -LiteralPath $iconPath)) {
-  try {
-    $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
-    $bmp.BeginInit()
-    $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
-    $bmp.UriSource = New-Object System.Uri($iconPath, [System.UriKind]::Absolute)
-    $bmp.EndInit()
-    $bmp.Freeze()
-    $appIconImg.Source = $bmp
-    $iconFallback.Visibility = 'Collapsed'
-  } catch {
+  if ($iconPath -and (Test-Path -LiteralPath $iconPath)) {
+    try {
+      $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
+      $bmp.BeginInit()
+      $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+      $bmp.UriSource = New-Object System.Uri($iconPath, [System.UriKind]::Absolute)
+      $bmp.EndInit()
+      $bmp.Freeze()
+      $appIconImg.Source = $bmp
+      $iconFallback.Visibility = 'Collapsed'
+    } catch {
+      $appIconImg.Visibility = 'Collapsed'
+    }
+  } else {
     $appIconImg.Visibility = 'Collapsed'
   }
-} else {
-  $appIconImg.Visibility = 'Collapsed'
-}
 
-# Allow user to drag the progress window if desired
-$cardBorderEl.Add_MouseLeftButtonDown({
-  try { $window.DragMove() } catch {}
-})
+  $cardBorderEl.Add_MouseLeftButtonDown({
+    try { $window.DragMove() } catch {}
+  })
 
-function Update-ProgressVisual([double]$pct) {
-  $clamped = [Math]::Max(4.0, [Math]::Min(100.0, $pct))
-  $trackWidth = $progressTrack.ActualWidth
-  if ($trackWidth -le 0) { $trackWidth = 360.0 }
-  $progressFill.Width = [Math]::Round($trackWidth * ($clamped / 100.0), 1)
-  $percentBlock.Text = "$([Math]::Round($clamped))%"
-}
-
-function Start-SilentInstaller {
-  $psi = New-Object System.Diagnostics.ProcessStartInfo
-  $psi.FileName = $installerPath
-  $psi.Arguments = '--updated /S --force-run'
-  $psi.WorkingDirectory = (Split-Path -Parent $installerPath)
-  $psi.UseShellExecute = $false
-  $psi.CreateNoWindow = $true
-  try {
-    return [System.Diagnostics.Process]::Start($psi)
-  } catch {
-    try {
-      $psiFallback = New-Object System.Diagnostics.ProcessStartInfo
-      $psiFallback.FileName = $installerPath
-      $psiFallback.Arguments = '--updated /S --force-run'
-      $psiFallback.WorkingDirectory = (Split-Path -Parent $installerPath)
-      $psiFallback.UseShellExecute = $true
-      return [System.Diagnostics.Process]::Start($psiFallback)
-    } catch {
-      return $null
-    }
+  function Update-ProgressVisual([double]$pct) {
+    $clamped = [Math]::Max(4.0, [Math]::Min(100.0, $pct))
+    $trackWidth = $progressTrack.ActualWidth
+    if ($trackWidth -le 0) { $trackWidth = 360.0 }
+    $progressFill.Width = [Math]::Round($trackWidth * ($clamped / 100.0), 1)
+    $percentBlock.Text = "$([Math]::Round($clamped))%"
   }
-}
 
-$script:phase = 'closing'
-$script:progress = 8.0
-$script:startedAt = [DateTime]::UtcNow
-$script:phaseAt = [DateTime]::UtcNow
-$script:installerProc = $null
-$script:relaunchAttempted = $false
+  $script:phase = 'closing'
+  $script:progress = 8.0
+  $script:phaseAt = [DateTime]::UtcNow
+  $script:installerProc = $null
+  $script:relaunchAttempted = $false
 
-$appProcName = if ($appExePath) {
-  [System.IO.Path]::GetFileNameWithoutExtension($appExePath)
-} else {
-  'Chatly'
-}
+  $appProcName = if ($appExePath) {
+    [System.IO.Path]::GetFileNameWithoutExtension($appExePath)
+  } else {
+    'Chatly'
+  }
 
-$timer = New-Object System.Windows.Threading.DispatcherTimer
-$timer.Interval = [TimeSpan]::FromMilliseconds(80)
-$timer.Add_Tick({
-  $now = [DateTime]::UtcNow
-  $phaseMs = ($now - $script:phaseAt).TotalMilliseconds
+  $timer = New-Object System.Windows.Threading.DispatcherTimer
+  $timer.Interval = [TimeSpan]::FromMilliseconds(80)
+  $timer.Add_Tick({
+    $now = [DateTime]::UtcNow
+    $phaseMs = ($now - $script:phaseAt).TotalMilliseconds
 
-  if ($script:phase -eq 'closing') {
-    $oldStillAlive = $false
-    if ($oldPid -gt 0) {
-      $p = Get-Process -Id $oldPid -ErrorAction SilentlyContinue
-      if ($null -ne $p) { $oldStillAlive = $true }
+    if ($script:phase -eq 'closing') {
+      $oldAlive = $false
+      if ($oldPid -gt 0) {
+        $p = Get-Process -Id $oldPid -ErrorAction SilentlyContinue
+        if ($null -ne $p) { $oldAlive = $true }
+      }
+      if ($script:progress -lt 16.0) {
+        $script:progress += 0.9
+      }
+      Update-ProgressVisual $script:progress
+
+      if ((-not $oldAlive -and $phaseMs -ge 350) -or $phaseMs -ge 7500) {
+        $statusBlock.Text = $statusInstalling
+        $script:installerProc = Start-SilentInstallerFallback $installerPath
+        $script:phase = 'installing'
+        $script:phaseAt = $now
+        if ($null -eq $script:installerProc) {
+          Write-UpdaterLog 'Installer failed to launch'
+          $script:phase = 'relaunching'
+          $script:phaseAt = $now
+        }
+      }
+      return
     }
-    if ($script:progress -lt 16.0) {
-      $script:progress += 0.9
-    }
-    Update-ProgressVisual $script:progress
 
-    if ((-not $oldStillAlive -and $phaseMs -ge 240) -or $phaseMs -ge 6500) {
-      $statusBlock.Text = $statusInstalling
-      $script:installerProc = Start-SilentInstaller
-      $script:phase = 'installing'
-      $script:phaseAt = $now
-      if ($null -eq $script:installerProc) {
+    if ($script:phase -eq 'installing') {
+      $remaining = 92.0 - $script:progress
+      if ($remaining -gt 0.2) {
+        $script:progress += [Math]::Max(0.14, $remaining * 0.032)
+      }
+      Update-ProgressVisual $script:progress
+
+      $exited = $true
+      if ($null -ne $script:installerProc) {
+        try {
+          $script:installerProc.Refresh()
+          $exited = $script:installerProc.HasExited
+        } catch {
+          $exited = $true
+        }
+      }
+
+      if ($exited) {
+        $exitCode = -1
+        try { $exitCode = $script:installerProc.ExitCode } catch {}
+        Write-UpdaterLog "Installer exited with code $exitCode"
+        $script:progress = 100.0
+        Update-ProgressVisual 100.0
+        $statusBlock.Text = $statusRelaunching
         $script:phase = 'relaunching'
         $script:phaseAt = $now
       }
-    }
-    return
-  }
-
-  if ($script:phase -eq 'installing') {
-    $remaining = 92.0 - $script:progress
-    if ($remaining -gt 0.2) {
-      $script:progress += [Math]::Max(0.14, $remaining * 0.032)
-    }
-    Update-ProgressVisual $script:progress
-
-    $exited = $true
-    if ($null -ne $script:installerProc) {
-      try {
-        $script:installerProc.Refresh()
-        $exited = $script:installerProc.HasExited
-      } catch {
-        $exited = $true
-      }
+      return
     }
 
-    if ($exited) {
-      $script:progress = 100.0
+    if ($script:phase -eq 'relaunching') {
       Update-ProgressVisual 100.0
-      $statusBlock.Text = $statusRelaunching
-      $script:phase = 'relaunching'
-      $script:phaseAt = $now
-    }
-    return
-  }
+      $newRunning = @(Get-Process -Name $appProcName -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $oldPid }).Count -gt 0
 
-  if ($script:phase -eq 'relaunching') {
-    Update-ProgressVisual 100.0
-    $newRunning = @(Get-Process -Name $appProcName -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $oldPid }).Count -gt 0
+      if (-not $newRunning -and -not $script:relaunchAttempted -and $phaseMs -ge 2200) {
+        $script:relaunchAttempted = $true
+        if ($appExePath -and (Test-Path -LiteralPath $appExePath)) {
+          Write-UpdaterLog "Relaunching Chatly manually: $appExePath"
+          try {
+            Start-Process -FilePath $appExePath -WorkingDirectory (Split-Path -Parent $appExePath) | Out-Null
+          } catch {
+            Write-UpdaterLog "Manual relaunch error: $($_.Exception.Message)"
+          }
+        }
+      }
 
-    if (-not $newRunning -and -not $script:relaunchAttempted -and $phaseMs -ge 2200) {
-      $script:relaunchAttempted = $true
-      if ($appExePath -and (Test-Path -LiteralPath $appExePath)) {
-        try {
-          Start-Process -FilePath $appExePath -WorkingDirectory (Split-Path -Parent $appExePath) | Out-Null
-        } catch {}
+      if (($newRunning -and $phaseMs -ge 700) -or $phaseMs -ge 4500) {
+        $timer.Stop()
+        $window.Close()
       }
     }
+  })
 
-    if (($newRunning -and $phaseMs -ge 650) -or $phaseMs -ge 4200) {
-      $timer.Stop()
-      $window.Close()
-    }
+  $window.Add_ContentRendered({
+    try {
+      $window.WindowState = 'Normal'
+      $window.Topmost = $true
+      [void]$window.Activate()
+    } catch {}
+    Update-ProgressVisual $script:progress
+    $timer.Start()
+  })
+
+  $window.Add_Closed({
+    try { $timer.Stop() } catch {}
+    try {
+      if ($tempUiDir -and (Test-Path -LiteralPath $tempUiDir) -and $tempUiDir.EndsWith('chatly-update-ui')) {
+        Remove-Item -LiteralPath $tempUiDir -Recurse -Force -ErrorAction SilentlyContinue
+      }
+    } catch {}
+  })
+
+  [void]$window.ShowDialog()
+} catch {
+  Write-UpdaterLog "Updater UI crashed: $($_.Exception.ToString())"
+  if ($installerPath -and (Test-Path -LiteralPath $installerPath)) {
+    Start-Sleep -Milliseconds 600
+    [void](Start-SilentInstallerFallback $installerPath)
   }
-})
-
-$window.Add_ContentRendered({
-  Update-ProgressVisual $script:progress
-  $timer.Start()
-})
-
-$window.Add_Closed({
-  try { $timer.Stop() } catch {}
-  try {
-    if ($tempUiDir -and (Test-Path -LiteralPath $tempUiDir) -and $tempUiDir.EndsWith('chatly-update-ui')) {
-      Remove-Item -LiteralPath $tempUiDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-  } catch {}
-})
-
-[void]$window.ShowDialog()
+  exit 1
+}

@@ -1069,16 +1069,19 @@ function downloadUpdateInstaller(rawUrl) {
     return Promise.resolve({ ok: false, error: 'Download URL must use HTTPS.' });
   }
 
+  const prevDownloaded = downloadedUpdatePath;
   cancelActiveUpdateDownload();
   downloadedUpdatePath = '';
+  if (prevDownloaded && fs.existsSync(prevDownloaded)) {
+    try {
+      fs.unlinkSync(prevDownloaded);
+    } catch {
+      // ignore if previous installer is still running/locked
+    }
+  }
 
   const tempDir = app.getPath('temp');
-  const destPath = path.join(tempDir, 'Chatly-Setup-Update.exe');
-  try {
-    if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
-  } catch {
-    // ignore pre-cleanup
-  }
+  const destPath = path.join(tempDir, `Chatly-Setup-Update-${Date.now()}.exe`);
 
   const state = {
     cancelled: false,
@@ -1115,7 +1118,57 @@ function downloadUpdateInstaller(rawUrl) {
       resolve({ ok: false, error: message });
     };
 
-    const requestUrl = (targetUrl, redirectsLeft) => {
+    const resolveGithubReleaseExeUrl = (releasePageUrl, cb) => {
+      try {
+        const parsedPage = new URL(releasePageUrl);
+        if (parsedPage.hostname.toLowerCase() !== 'github.com') {
+          cb('');
+          return;
+        }
+        const parts = parsedPage.pathname.split('/').filter(Boolean);
+        if (parts.length < 5 || parts[2] !== 'releases' || parts[3] !== 'tag') {
+          cb('');
+          return;
+        }
+        const owner = parts[0];
+        const repo = parts[1];
+        const tag = parts[4];
+        const expandedUrl = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(
+          repo
+        )}/releases/expanded_assets/${encodeURIComponent(tag)}`;
+        const assetReq = https.get(
+          expandedUrl,
+          { headers: { 'User-Agent': `ChatlyDesktop/${app.getVersion()}` }, timeout: 10000 },
+          (assetRes) => {
+            if (assetRes.statusCode !== 200) {
+              assetRes.resume();
+              cb('');
+              return;
+            }
+            let html = '';
+            assetRes.on('data', (c) => {
+              if (html.length < 256 * 1024) html += c.toString('utf8');
+            });
+            assetRes.on('end', () => {
+              const m =
+                html.match(
+                  /href="(\/[^"]+\/releases\/download\/[^"]*build[^"]*_chatly_setup\.exe)"/i
+                ) || html.match(/href="(\/[^"]+\/releases\/download\/[^"]+\.exe)"/i);
+              cb(m?.[1] ? `https://github.com${m[1]}` : '');
+            });
+          }
+        );
+        assetReq.on('error', () => cb(''));
+        assetReq.on('timeout', () => {
+          assetReq.destroy();
+          cb('');
+        });
+      } catch {
+        cb('');
+      }
+    };
+
+    const requestUrl = (targetUrl, redirectsLeft, triedGithubResolve = false) => {
       if (state.cancelled) {
         resolve({ ok: false, error: 'Cancelled' });
         return;
@@ -1160,7 +1213,7 @@ function downloadUpdateInstaller(rawUrl) {
               return;
             }
             const nextUrl = new URL(res.headers.location, parsed.href).href;
-            requestUrl(nextUrl, redirectsLeft - 1);
+            requestUrl(nextUrl, redirectsLeft - 1, triedGithubResolve);
             return;
           }
 
@@ -1173,6 +1226,16 @@ function downloadUpdateInstaller(rawUrl) {
           const contentType = String(res.headers['content-type'] || '').toLowerCase();
           if (contentType.includes('text/html')) {
             res.resume();
+            if (!triedGithubResolve) {
+              resolveGithubReleaseExeUrl(parsed.href, (exeUrl) => {
+                if (exeUrl) {
+                  requestUrl(exeUrl, redirectsLeft - 1, true);
+                } else {
+                  fail('The update link points to a web page instead of the .exe installer.');
+                }
+              });
+              return;
+            }
             fail('The update link points to a web page instead of the .exe installer.');
             return;
           }
@@ -1302,12 +1365,44 @@ function launchDownloadedUpdateInstaller(options = {}) {
   const isWin = process.platform === 'win32';
   let launchedWithUi = false;
 
+  const quitForUpdate = () => {
+    isQuitting = true;
+    if (tray) {
+      try {
+        tray.destroy();
+      } catch {
+        // ignore tray cleanup errors
+      }
+      tray = null;
+    }
+    setTimeout(() => {
+      app.quit();
+    }, 180);
+    setTimeout(() => {
+      app.exit(0);
+    }, 1200);
+  };
+
   if (isWin) {
-    const scriptSourcePath = path.join(__dirname, 'updater-window.ps1');
+    const resourceScriptPath = process.resourcesPath
+      ? path.join(process.resourcesPath, 'updater-window.ps1')
+      : '';
+    const scriptSourcePath =
+      resourceScriptPath && fs.existsSync(resourceScriptPath)
+        ? resourceScriptPath
+        : path.join(__dirname, 'updater-window.ps1');
+
     if (fs.existsSync(scriptSourcePath)) {
       try {
         const uiTempDir = path.join(tempRoot, 'chatly-update-ui');
         fs.mkdirSync(uiTempDir, { recursive: true });
+
+        const startedFlagPath = path.join(uiTempDir, 'started.ok');
+        try {
+          if (fs.existsSync(startedFlagPath)) fs.unlinkSync(startedFlagPath);
+        } catch {
+          // ignore
+        }
 
         const sourceIcon = findIconFile('icon.png', APP_ICON_PATH);
         let tempIconPath = '';
@@ -1320,9 +1415,10 @@ function launchDownloadedUpdateInstaller(options = {}) {
           }
         }
 
-        const rawLang = options?.language === 'vi' || options?.language === 'en'
-          ? options.language
-          : getSavedLanguage();
+        const rawLang =
+          options?.language === 'vi' || options?.language === 'en'
+            ? options.language
+            : getSavedLanguage();
         const isVi = rawLang === 'vi';
         const isDark =
           options?.theme === 'dark'
@@ -1365,13 +1461,20 @@ function launchDownloadedUpdateInstaller(options = {}) {
         // UTF-8 BOM ensures Windows PowerShell 5.1 renders Vietnamese text crisply
         fs.writeFileSync(tempScriptPath, `\uFEFF${scriptContent}`, 'utf8');
 
+        let fallbackFired = false;
+        const triggerFallbackOnce = () => {
+          if (fallbackFired) return;
+          fallbackFired = true;
+          launchSilentInstallerFallback(target, true);
+        };
+
+        // -STA is REQUIRED for WPF ShowDialog; omit -WindowStyle Hidden so the WPF
+        // card does not inherit SW_HIDE (windowsHide: true already suppresses the console).
         const psChild = spawn(
           'powershell.exe',
           [
             '-NoProfile',
-            '-NonInteractive',
-            '-WindowStyle',
-            'Hidden',
+            '-STA',
             '-ExecutionPolicy',
             'Bypass',
             '-File',
@@ -1386,8 +1489,14 @@ function launchDownloadedUpdateInstaller(options = {}) {
             windowsHide: true,
           }
         );
+
         psChild.once('error', () => {
-          launchSilentInstallerFallback(target, true);
+          triggerFallbackOnce();
+        });
+        psChild.once('exit', (code) => {
+          if (code !== 0 || !fs.existsSync(startedFlagPath)) {
+            triggerFallbackOnce();
+          }
         });
         psChild.unref();
         launchedWithUi = true;
@@ -1401,18 +1510,7 @@ function launchDownloadedUpdateInstaller(options = {}) {
     launchSilentInstallerFallback(target, isWin);
   }
 
-  isQuitting = true;
-  if (tray) {
-    try {
-      tray.destroy();
-    } catch {
-      // ignore tray cleanup errors
-    }
-    tray = null;
-  }
-  setTimeout(() => {
-    app.quit();
-  }, 220);
+  quitForUpdate();
   return true;
 }
 

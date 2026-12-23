@@ -406,8 +406,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     const unsubCalls = subscribeIncomingCalls(uid, setIncomingCall);
 
+    let systemAway = false;
+
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
+      if (!systemAway && document.visibilityState === 'visible') {
         setPresenceStatus(uid, true);
       } else {
         setPresenceStatus(uid, false);
@@ -418,8 +420,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPresenceStatus(uid, false);
     };
 
+    const unsubPower = window.chatlyDesktop?.onPowerStateChange?.((state) => {
+      if (state === 'locked' || state === 'suspended') {
+        systemAway = true;
+        setPresenceStatus(uid, false);
+      } else if (state === 'unlocked' || state === 'resumed') {
+        systemAway = false;
+        if (document.visibilityState === 'visible') {
+          setPresenceStatus(uid, true);
+        }
+      }
+    });
+
     const heartbeat = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (!systemAway && document.visibilityState === 'visible') {
         setPresenceStatus(uid, true);
       }
     }, 60_000);
@@ -438,6 +452,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubFriendRequests();
       unsubSystemAlerts();
       unsubCalls();
+      unsubPower?.();
       window.clearInterval(heartbeat);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('beforeunload', handleUnload);

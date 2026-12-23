@@ -95,6 +95,18 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
     ipcRenderer.on('chatly:window-maximized-changed', handler);
     return () => ipcRenderer.removeListener('chatly:window-maximized-changed', handler);
   },
+  getAlwaysOnTop: () => ipcRenderer.invoke('chatly:get-always-on-top'),
+  setAlwaysOnTop: (enabled) => ipcRenderer.invoke('chatly:set-always-on-top', Boolean(enabled)),
+  onAlwaysOnTopChange: (callback) => {
+    const handler = (_event, enabled) => callback(Boolean(enabled));
+    ipcRenderer.on('chatly:always-on-top-changed', handler);
+    return () => ipcRenderer.removeListener('chatly:always-on-top-changed', handler);
+  },
+  onPowerStateChange: (callback) => {
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on('chatly:power-state', handler);
+    return () => ipcRenderer.removeListener('chatly:power-state', handler);
+  },
   onQuickLock: (callback) => {
     const handler = () => callback();
     ipcRenderer.on('chatly:quick-lock', handler);

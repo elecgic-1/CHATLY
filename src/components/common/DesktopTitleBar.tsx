@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Copy, Lock, Minus, Square, X } from 'lucide-react';
+import { Copy, Lock, Minus, Pin, PinOff, Square, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -21,6 +21,7 @@ export function DesktopTitleBar() {
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [isMaximized, setIsMaximized] = useState(false);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [pinConfigured, setPinConfigured] = useState(() => hasAppLockPin());
   const enabled = hasDesktopWindowControls();
 
@@ -44,12 +45,22 @@ export function DesktopTitleBar() {
     const unsubMax = window.chatlyDesktop?.onWindowMaximizedChange?.((max) => {
       if (active) setIsMaximized(Boolean(max));
     });
+    window.chatlyDesktop
+      ?.getAlwaysOnTop?.()
+      .then((val) => {
+        if (active) setAlwaysOnTop(Boolean(val));
+      })
+      .catch(() => {});
+    const unsubPin = window.chatlyDesktop?.onAlwaysOnTopChange?.((val) => {
+      if (active) setAlwaysOnTop(Boolean(val));
+    });
     const unsubLock = subscribeAppLockChange(() => {
       setPinConfigured(hasAppLockPin());
     });
     return () => {
       active = false;
       unsubMax?.();
+      unsubPin?.();
       unsubLock();
     };
   }, [enabled]);
@@ -103,6 +114,34 @@ export function DesktopTitleBar() {
             }`}
           >
             <Lock className="w-3.5 h-3.5" />
+          </button>
+        )}
+
+        {window.chatlyDesktop?.setAlwaysOnTop && (
+          <button
+            type="button"
+            onClick={() => {
+              const next = !alwaysOnTop;
+              setAlwaysOnTop(next);
+              window.chatlyDesktop
+                ?.setAlwaysOnTop?.(next)
+                .then((saved) => setAlwaysOnTop(Boolean(saved)))
+                .catch(() => setAlwaysOnTop(!next));
+            }}
+            title={alwaysOnTop ? t('window.unpinOnTop') : t('window.pinOnTop')}
+            aria-label={alwaysOnTop ? t('window.unpinOnTop') : t('window.pinOnTop')}
+            aria-pressed={alwaysOnTop}
+            className={`w-10 h-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+              alwaysOnTop
+                ? 'bg-[#2563EB]/12 dark:bg-[#3B82F6]/18 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/20'
+                : 'text-[#6E6E68] dark:text-[#9A9A92] hover:bg-[#D8D8D2] dark:hover:bg-[#232320] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+            }`}
+          >
+            {alwaysOnTop ? (
+              <PinOff className="w-3.5 h-3.5" />
+            ) : (
+              <Pin className="w-3.5 h-3.5" />
+            )}
           </button>
         )}
 

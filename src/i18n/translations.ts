@@ -1450,6 +1450,8 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'window.maximize': 'Maximize',
     'window.restore': 'Restore',
     'window.close': 'Close',
+    'window.pinOnTop': 'Pin on top',
+    'window.unpinOnTop': 'Unpin from top',
   },
   vi: {
     // Common
@@ -2899,5 +2901,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'window.maximize': 'Phóng to',
     'window.restore': 'Khôi phục kích thước',
     'window.close': 'Đóng',
+    'window.pinOnTop': 'Ghim luôn trên cùng',
+    'window.unpinOnTop': 'Bỏ ghim trên cùng',
   },
 };

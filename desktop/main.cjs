@@ -10,6 +10,7 @@ const {
   ipcMain,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   screen,
   session,
   shell,
@@ -63,6 +64,39 @@ const TRAY_STRINGS = {
     vietnamese: 'Tiếng Việt',
     quit: 'Thoát hoàn toàn',
     unreadTooltip: (count) => `${APP_TITLE} (${count} tin chưa đọc)`,
+  },
+};
+
+const CONTEXT_MENU_STRINGS = {
+  en: {
+    addToDict: 'Add to dictionary',
+    undo: 'Undo',
+    redo: 'Redo',
+    cut: 'Cut',
+    copy: 'Copy',
+    paste: 'Paste',
+    selectAll: 'Select all',
+    copyImage: 'Copy image',
+    saveImageAs: 'Save image as...',
+    copyImageLink: 'Copy image link',
+    openLink: 'Open link in browser',
+    copyLink: 'Copy link',
+    searchGoogle: (snippet) => `Search Google for "${snippet}"`,
+  },
+  vi: {
+    addToDict: 'Thêm vào từ điển',
+    undo: 'Hoàn tác',
+    redo: 'Làm lại',
+    cut: 'Cắt',
+    copy: 'Sao chép',
+    paste: 'Dán',
+    selectAll: 'Chọn tất cả',
+    copyImage: 'Sao chép ảnh',
+    saveImageAs: 'Lưu ảnh...',
+    copyImageLink: 'Sao chép link ảnh',
+    openLink: 'Mở liên kết bằng trình duyệt',
+    copyLink: 'Sao chép liên kết',
+    searchGoogle: (snippet) => `Tìm "${snippet}" trên Google`,
   },
 };
 
@@ -225,6 +259,168 @@ function clampZoomFactor(value) {
 function getSavedZoomFactor() {
   const settings = readJsonFile(getUserSettingsPath(), {});
   return clampZoomFactor(settings.zoomFactor ?? 1.0);
+}
+
+function getSavedAlwaysOnTop() {
+  const settings = readJsonFile(getUserSettingsPath(), {});
+  return Boolean(settings.alwaysOnTop);
+}
+
+function applyAlwaysOnTop(enabled) {
+  const next = Boolean(enabled);
+  const current = readJsonFile(getUserSettingsPath(), {});
+  writeJsonFile(getUserSettingsPath(), { ...current, alwaysOnTop: next });
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setAlwaysOnTop(next, 'floating');
+    if (!mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send('chatly:always-on-top-changed', next);
+    }
+  }
+  return next;
+}
+
+function isSafeDownloadableMediaUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  if (rawUrl.startsWith('blob:') || rawUrl.startsWith('data:image/')) return true;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function setupContextMenu(webContents) {
+  if (!webContents || webContents.isDestroyed()) return;
+  webContents.on('context-menu', (_event, params) => {
+    if (webContents.isDestroyed()) return;
+    const s = CONTEXT_MENU_STRINGS[getSavedLanguage()] || CONTEXT_MENU_STRINGS.en;
+    const template = [];
+    const pushSep = () => {
+      if (template.length > 0 && template[template.length - 1].type !== 'separator') {
+        template.push({ type: 'separator' });
+      }
+    };
+
+    // Spellcheck suggestions inside editable inputs
+    if (params.isEditable && params.misspelledWord) {
+      const suggestions = Array.isArray(params.dictionarySuggestions)
+        ? params.dictionarySuggestions.slice(0, 5)
+        : [];
+      for (const word of suggestions) {
+        template.push({
+          label: word,
+          click: () => {
+            if (!webContents.isDestroyed()) webContents.replaceMisspelling(word);
+          },
+        });
+      }
+      if (suggestions.length > 0) pushSep();
+      template.push({
+        label: s.addToDict,
+        click: () => {
+          if (!webContents.isDestroyed()) {
+            webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord);
+          }
+        },
+      });
+      pushSep();
+    }
+
+    // Image actions
+    if (params.mediaType === 'image' && params.srcURL) {
+      template.push({
+        label: s.copyImage,
+        click: () => {
+          if (!webContents.isDestroyed()) webContents.copyImageAt(params.x, params.y);
+        },
+      });
+      if (isSafeDownloadableMediaUrl(params.srcURL)) {
+        template.push({
+          label: s.saveImageAs,
+          click: () => {
+            if (!webContents.isDestroyed()) webContents.downloadURL(params.srcURL);
+          },
+        });
+      }
+      if (!params.srcURL.startsWith('data:') && !params.srcURL.startsWith('blob:')) {
+        template.push({
+          label: s.copyImageLink,
+          click: () => clipboard.writeText(params.srcURL),
+        });
+      }
+      pushSep();
+    }
+
+    // Link actions
+    if (params.linkURL) {
+      try {
+        const parsed = new URL(params.linkURL);
+        if (ALLOWED_EXTERNAL_PROTOCOLS.has(parsed.protocol)) {
+          template.push({
+            label: s.openLink,
+            click: () => safeOpenExternal(parsed.href),
+          });
+        }
+      } catch {
+        // ignore invalid link URL
+      }
+      template.push({
+        label: s.copyLink,
+        click: () => clipboard.writeText(params.linkURL),
+      });
+      pushSep();
+    }
+
+    // Editable text controls
+    if (params.isEditable) {
+      template.push(
+        { label: s.undo, role: 'undo', enabled: Boolean(params.editFlags?.canUndo) },
+        { label: s.redo, role: 'redo', enabled: Boolean(params.editFlags?.canRedo) },
+        { type: 'separator' },
+        { label: s.cut, role: 'cut', enabled: Boolean(params.editFlags?.canCut) },
+        { label: s.copy, role: 'copy', enabled: Boolean(params.editFlags?.canCopy) },
+        { label: s.paste, role: 'paste', enabled: Boolean(params.editFlags?.canPaste) },
+        { type: 'separator' },
+        { label: s.selectAll, role: 'selectAll', enabled: Boolean(params.editFlags?.canSelectAll) }
+      );
+    } else if (params.selectionText && params.selectionText.trim()) {
+      const selected = params.selectionText.trim();
+      const snippet = selected.length > 26 ? `${selected.slice(0, 26)}…` : selected;
+      template.push(
+        { label: s.copy, role: 'copy' },
+        {
+          label: s.searchGoogle(snippet),
+          click: () =>
+            safeOpenExternal(`https://www.google.com/search?q=${encodeURIComponent(selected)}`),
+        }
+      );
+    }
+
+    while (template.length > 0 && template[template.length - 1].type === 'separator') {
+      template.pop();
+    }
+    if (template.length === 0) return;
+
+    const menu = Menu.buildFromTemplate(template);
+    const parentWin = BrowserWindow.fromWebContents(webContents) || mainWindow || undefined;
+    menu.popup({ window: parentWin });
+  });
+}
+
+function setupPowerMonitor() {
+  if (!powerMonitor) return;
+  const emitPowerState = (state, shouldLock) => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+    mainWindow.webContents.send('chatly:power-state', state);
+    if (shouldLock) {
+      mainWindow.webContents.send('chatly:quick-lock');
+    }
+  };
+  powerMonitor.on('lock-screen', () => emitPowerState('locked', true));
+  powerMonitor.on('suspend', () => emitPowerState('suspended', true));
+  powerMonitor.on('unlock-screen', () => emitPowerState('unlocked', false));
+  powerMonitor.on('resume', () => emitPowerState('resumed', false));
 }
 
 function normalizeLanguage(value) {
@@ -1515,6 +1711,14 @@ function setupIpc() {
     if (!isTrustedIpcSender(event)) return false;
     return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized());
   });
+  ipcMain.handle('chatly:get-always-on-top', (event) => {
+    if (!isTrustedIpcSender(event)) return false;
+    return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop());
+  });
+  ipcMain.handle('chatly:set-always-on-top', (event, enabled) => {
+    if (!isTrustedIpcSender(event)) return false;
+    return applyAlwaysOnTop(enabled);
+  });
 }
 
 function resolveCallWindowUrl(event, routePath) {
@@ -1679,6 +1883,12 @@ function createMainWindow() {
   if (state.isMaximized) {
     mainWindow.maximize();
   }
+
+  if (getSavedAlwaysOnTop()) {
+    mainWindow.setAlwaysOnTop(true, 'floating');
+  }
+
+  setupContextMenu(mainWindow.webContents);
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.webContents.setZoomFactor(getSavedZoomFactor());
@@ -1868,6 +2078,7 @@ if (!gotSingleInstanceLock) {
     setupIpc();
     createTray();
     createMainWindow();
+    setupPowerMonitor();
 
     try {
       globalShortcut.register('CommandOrControl+Alt+A', () => {

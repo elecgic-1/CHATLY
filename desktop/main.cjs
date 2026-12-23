@@ -9,6 +9,7 @@ const {
   globalShortcut,
   ipcMain,
   nativeImage,
+  nativeTheme,
   screen,
   session,
   shell,
@@ -1080,25 +1081,142 @@ function downloadUpdateInstaller(rawUrl) {
   });
 }
 
-function launchDownloadedUpdateInstaller() {
-  const tempRoot = path.resolve(app.getPath('temp'));
-  const target = downloadedUpdatePath ? path.resolve(downloadedUpdatePath) : '';
-  if (!target || !target.startsWith(tempRoot) || !fs.existsSync(target)) {
-    return false;
-  }
+function launchSilentInstallerFallback(target, isWin) {
+  const args = isWin ? ['--updated', '/S', '--force-run'] : [];
   try {
-    const child = spawn(target, [], {
+    const child = spawn(target, args, {
+      cwd: path.dirname(target),
       detached: true,
       stdio: 'ignore',
+      windowsHide: isWin,
     });
     child.unref();
   } catch {
     shell.openPath(target).catch(() => {});
   }
+}
+
+function launchDownloadedUpdateInstaller(options = {}) {
+  const tempRoot = path.resolve(app.getPath('temp'));
+  const target = downloadedUpdatePath ? path.resolve(downloadedUpdatePath) : '';
+  if (!target || !target.startsWith(tempRoot) || !fs.existsSync(target)) {
+    return false;
+  }
+
+  const isWin = process.platform === 'win32';
+  let launchedWithUi = false;
+
+  if (isWin) {
+    const scriptSourcePath = path.join(__dirname, 'updater-window.ps1');
+    if (fs.existsSync(scriptSourcePath)) {
+      try {
+        const uiTempDir = path.join(tempRoot, 'chatly-update-ui');
+        fs.mkdirSync(uiTempDir, { recursive: true });
+
+        const sourceIcon = findIconFile('icon.png', APP_ICON_PATH);
+        let tempIconPath = '';
+        if (sourceIcon && fs.existsSync(sourceIcon)) {
+          tempIconPath = path.join(uiTempDir, 'icon.png');
+          try {
+            fs.copyFileSync(sourceIcon, tempIconPath);
+          } catch {
+            tempIconPath = '';
+          }
+        }
+
+        const rawLang = options?.language === 'vi' || options?.language === 'en'
+          ? options.language
+          : getSavedLanguage();
+        const isVi = rawLang === 'vi';
+        const isDark =
+          options?.theme === 'dark'
+            ? true
+            : options?.theme === 'light'
+              ? false
+              : Boolean(nativeTheme?.shouldUseDarkColors);
+
+        const cleanVer = (v) =>
+          typeof v === 'string' ? v.trim().replace(/^v/i, '').slice(0, 32) : '';
+        const curVer = cleanVer(options?.currentVersion || app.getVersion());
+        const nextVer = cleanVer(options?.targetVersion);
+        const subtitle =
+          curVer && nextVer
+            ? `v${curVer} → v${nextVer}`
+            : nextVer
+              ? `v${nextVer}`
+              : '';
+
+        const uiConfig = {
+          installerPath: target,
+          appExePath: process.execPath,
+          oldPid: process.pid,
+          iconPath: tempIconPath,
+          title: isVi ? 'Đang cập nhật Chatly' : 'Updating Chatly',
+          subtitle,
+          statusClosing: isVi ? 'Đang đóng ứng dụng...' : 'Closing Chatly...',
+          statusInstalling: isVi ? 'Đang cài đặt phiên bản mới...' : 'Installing new version...',
+          statusRelaunching: isVi ? 'Đang mở lại Chatly...' : 'Restarting Chatly...',
+          footer: isVi
+            ? 'Vui lòng đợi trong giây lát, ứng dụng sẽ tự mở lại.'
+            : 'Please wait a moment. Chatly will reopen automatically.',
+          isDark,
+        };
+
+        const configPath = path.join(uiTempDir, 'config.json');
+        const tempScriptPath = path.join(uiTempDir, 'updater-window.ps1');
+        const scriptContent = fs.readFileSync(scriptSourcePath, 'utf8').replace(/^\uFEFF/, '');
+        fs.writeFileSync(configPath, JSON.stringify(uiConfig), 'utf8');
+        // UTF-8 BOM ensures Windows PowerShell 5.1 renders Vietnamese text crisply
+        fs.writeFileSync(tempScriptPath, `\uFEFF${scriptContent}`, 'utf8');
+
+        const psChild = spawn(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-WindowStyle',
+            'Hidden',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-File',
+            tempScriptPath,
+            '-ConfigPath',
+            configPath,
+          ],
+          {
+            cwd: uiTempDir,
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true,
+          }
+        );
+        psChild.once('error', () => {
+          launchSilentInstallerFallback(target, true);
+        });
+        psChild.unref();
+        launchedWithUi = true;
+      } catch {
+        launchedWithUi = false;
+      }
+    }
+  }
+
+  if (!launchedWithUi) {
+    launchSilentInstallerFallback(target, isWin);
+  }
+
   isQuitting = true;
+  if (tray) {
+    try {
+      tray.destroy();
+    } catch {
+      // ignore tray cleanup errors
+    }
+    tray = null;
+  }
   setTimeout(() => {
     app.quit();
-  }, 250);
+  }, 220);
   return true;
 }
 
@@ -1309,9 +1427,9 @@ function setupIpc() {
     if (!isTrustedIpcSender(event)) return false;
     return cancelActiveUpdateDownload();
   });
-  ipcMain.handle('chatly:install-update', (event) => {
+  ipcMain.handle('chatly:install-update', (event, options) => {
     if (!isTrustedIpcSender(event)) return false;
-    return launchDownloadedUpdateInstaller();
+    return launchDownloadedUpdateInstaller(options && typeof options === 'object' ? options : {});
   });
 
   // Screenshot & clipboard IPC

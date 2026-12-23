@@ -71,7 +71,7 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
   },
   downloadUpdate: (url) => ipcRenderer.invoke('chatly:download-update', url),
   cancelUpdateDownload: () => ipcRenderer.invoke('chatly:cancel-update-download'),
-  installUpdate: () => ipcRenderer.invoke('chatly:install-update'),
+  installUpdate: (options) => ipcRenderer.invoke('chatly:install-update', options),
   onUpdateDownloadProgress: (callback) => {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('chatly:update-download-progress', handler);

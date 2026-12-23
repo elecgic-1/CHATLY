@@ -8,6 +8,7 @@ directories:
 files:
   - main.cjs
   - preload.cjs
+  - updater-window.ps1
   - config.json
   - build-info.json
   - offline.html
@@ -37,6 +38,7 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Chatly
+  runAfterFinish: true
   installerIcon: icons/icon.ico
   uninstallerIcon: icons/icon.ico
   installerHeaderIcon: icons/icon.ico

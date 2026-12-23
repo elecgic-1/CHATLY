@@ -52,7 +52,12 @@ export interface ChatlyDesktopBridge {
     url: string
   ) => Promise<{ ok: boolean; filePath?: string; error?: string }>;
   cancelUpdateDownload?: () => Promise<boolean>;
-  installUpdate?: () => Promise<boolean>;
+  installUpdate?: (options?: {
+    currentVersion?: string;
+    targetVersion?: string;
+    language?: 'en' | 'vi';
+    theme?: 'light' | 'dark';
+  }) => Promise<boolean>;
   onUpdateDownloadProgress?: (
     callback: (payload: {
       status: 'downloading' | 'ready' | 'error' | 'cancelled';

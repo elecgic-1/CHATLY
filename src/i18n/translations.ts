@@ -1415,7 +1415,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     // Desktop In-App Updater
     'update.downloading': 'Downloading installer...',
     'update.downloadingDesc': 'Downloading the latest Chatly setup directly inside the app.',
-    'update.readyToInstall': 'Installer ready. Restart Chatly to complete the update.',
+    'update.readyToInstall': 'Update ready. Chatly will close, update silently, and reopen.',
     'update.restartAndInstall': 'Restart & install',
     'update.cancelDownload': 'Cancel download',
     'update.downloadInBrowser': 'Or download in browser',
@@ -2864,7 +2864,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     // Desktop In-App Updater
     'update.downloading': 'Đang tải bộ cài đặt...',
     'update.downloadingDesc': 'Đang tải trực tiếp bản cập nhật Chatly mới nhất ngay trong ứng dụng.',
-    'update.readyToInstall': 'Đã tải xong! Khởi động lại Chatly để cài đặt bản mới.',
+    'update.readyToInstall': 'Đã tải xong! Chatly sẽ đóng, tự cập nhật ngầm và tự mở lại.',
     'update.restartAndInstall': 'Khởi động lại & cài đặt',
     'update.cancelDownload': 'Hủy tải xuống',
     'update.downloadInBrowser': 'Hoặc tải bằng trình duyệt',

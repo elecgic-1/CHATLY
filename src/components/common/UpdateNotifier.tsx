@@ -145,7 +145,7 @@ export function UpdatePromptModal({
   onSkipVersion,
   onUpdateNow,
 }: UpdatePromptModalProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [dlStatus, setDlStatus] = useState<'idle' | 'downloading' | 'ready' | 'error' | 'cancelled'>('idle');
   const [dlPercent, setDlPercent] = useState(0);
   const [receivedBytes, setReceivedBytes] = useState(0);
@@ -265,7 +265,15 @@ export function UpdatePromptModal({
     if (!window.chatlyDesktop?.installUpdate || installing) return;
     setInstalling(true);
     try {
-      const launched = await window.chatlyDesktop.installUpdate();
+      const isDark =
+        typeof document !== 'undefined' &&
+        document.documentElement.classList.contains('dark');
+      const launched = await window.chatlyDesktop.installUpdate({
+        currentVersion: currentVersion || undefined,
+        targetVersion: latestVersion || undefined,
+        language,
+        theme: isDark ? 'dark' : 'light',
+      });
       if (launched) {
         onUpdateNow?.();
       } else {

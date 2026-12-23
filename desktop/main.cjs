@@ -6,6 +6,7 @@ const {
   Tray,
   clipboard,
   desktopCapturer,
+  dialog,
   globalShortcut,
   ipcMain,
   nativeImage,
@@ -21,6 +22,7 @@ const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const path = require('path');
+const zlib = require('zlib');
 
 const APP_TITLE = 'Chatly';
 const DEFAULT_APP_URL = 'https://chatly.devs.li';
@@ -45,6 +47,15 @@ const TRAY_STRINGS = {
     zoomReset: 'Actual Size (Ctrl 0)',
     fullscreen: 'Full Screen (F11)',
     screenshot: 'Capture Screen (Ctrl+Alt+A)',
+    dnd: 'Do Not Disturb',
+    dndOff: 'Off',
+    dnd1h: 'For 1 hour',
+    dnd8h: 'For 8 hours',
+    dndForever: 'Until I turn it back on',
+    dndBadge: 'DND',
+    thumbarLock: 'Lock Chatly',
+    thumbarCapture: 'Capture Screen',
+    thumbarOpen: 'Open Chatly',
     language: 'Language',
     english: 'English',
     vietnamese: 'Tiếng Việt',
@@ -59,6 +70,15 @@ const TRAY_STRINGS = {
     zoomReset: 'Kích thước mặc định (Ctrl 0)',
     fullscreen: 'Toàn màn hình (F11)',
     screenshot: 'Chụp màn hình (Ctrl+Alt+A)',
+    dnd: 'Không làm phiền (DND)',
+    dndOff: 'Tắt',
+    dnd1h: 'Trong 1 giờ',
+    dnd8h: 'Trong 8 giờ',
+    dndForever: 'Đến khi bật lại',
+    dndBadge: 'DND',
+    thumbarLock: 'Khóa Chatly',
+    thumbarCapture: 'Chụp màn hình',
+    thumbarOpen: 'Mở Chatly',
     language: 'Ngôn ngữ',
     english: 'English',
     vietnamese: 'Tiếng Việt',
@@ -131,7 +151,11 @@ let activeAuthSession = null;
 let pendingDisplaySource = null;
 let activeUpdateDownload = null;
 let downloadedUpdatePath = '';
+let updateDownloadRatio = -1;
+let dndExpiryTimer = null;
+let downloadCounter = 0;
 const activeNotifications = new Map();
+const activeDownloads = new Map();
 
 function getUserSettingsPath() {
   return path.join(app.getPath('userData'), 'settings.json');
@@ -449,10 +473,452 @@ function applyLanguage(lang, notifyRenderer = false) {
   writeJsonFile(getUserSettingsPath(), { ...current, language: next });
   updateTrayMenu();
   updateUnreadIndicator(unreadCount);
+  setupThumbarButtons();
   if (notifyRenderer && mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('chatly:language-changed', next);
   }
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// Pure-JS PNG generator (zero external deps) for Windows taskbar badge/icons
+// ---------------------------------------------------------------------------
+let crcTable = null;
+function crc32(buf) {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let i = 0; i < 256; i += 1) {
+      let c = i;
+      for (let k = 0; k < 8; k += 1) {
+        c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      }
+      crcTable[i] = c >>> 0;
+    }
+  }
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    crc = crcTable[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const typeBuf = Buffer.from(type, 'ascii');
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function createPngBuffer(width, height, pixelFn) {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (width * 4 + 1);
+    raw[rowStart] = 0; // filter byte: None
+    for (let x = 0; x < width; x += 1) {
+      const [r, g, b, a] = pixelFn(x, y, width, height);
+      const idx = rowStart + 1 + x * 4;
+      raw[idx] = r;
+      raw[idx + 1] = g;
+      raw[idx + 2] = b;
+      raw[idx + 3] = a;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', zlib.deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const PIXEL_FONT = {
+  '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00110', '01000', '10000', '11111'],
+  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  '6': ['01110', '10000', '11110', '10001', '10001', '10001', '01110'],
+  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+  '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+  '+': ['00000', '00100', '00100', '11111', '00100', '00100', '00000'],
+};
+
+function createUnreadBadgeImage(count) {
+  const label = count > 9 ? '9+' : String(count);
+  const scale = label.length === 1 ? 2 : 2;
+  const charW = 5 * scale;
+  const charGap = 1 * scale;
+  const textW = label.length * charW + (label.length - 1) * charGap;
+  const textH = 7 * scale;
+  const size = 32;
+  const startX = Math.floor((size - textW) / 2);
+  const startY = Math.floor((size - textH) / 2);
+
+  const buf = createPngBuffer(size, size, (x, y) => {
+    const dx = x - (size - 1) / 2;
+    const dy = y - (size - 1) / 2;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist > 15.2) return [0, 0, 0, 0];
+    // Thin white outer ring for contrast on both light and dark taskbars
+    if (dist > 13.6) return [255, 255, 255, 255];
+
+    const rx = x - startX;
+    const ry = y - startY;
+    if (rx >= 0 && ry >= 0 && rx < textW && ry < textH) {
+      const charIdx = Math.floor(rx / (charW + charGap));
+      const inCharX = rx - charIdx * (charW + charGap);
+      if (inCharX < charW && charIdx < label.length) {
+        const glyph = PIXEL_FONT[label[charIdx]];
+        const gx = Math.floor(inCharX / scale);
+        const gy = Math.floor(ry / scale);
+        if (glyph && glyph[gy] && glyph[gy][gx] === '1') {
+          return [255, 255, 255, 255];
+        }
+      }
+    }
+    return [220, 38, 38, 255]; // #DC2626
+  });
+
+  return nativeImage.createFromBuffer(buf);
+}
+
+const thumbarIconCache = {};
+function getThumbarIcon(kind) {
+  if (thumbarIconCache[kind]) return thumbarIconCache[kind];
+  const size = 24;
+  const buf = createPngBuffer(size, size, (x, y) => {
+    const white = [245, 244, 240, 255];
+    const bg = [30, 30, 28, 235];
+    const border = [64, 64, 58, 255];
+    // Rounded square tile
+    const cx = Math.min(Math.max(x, 4), size - 5);
+    const cy = Math.min(Math.max(y, 4), size - 5);
+    const d = Math.hypot(x - cx, y - cy);
+    if (d > 4.2) return [0, 0, 0, 0];
+    if (d > 3.2) return border;
+
+    if (kind === 'lock') {
+      // Shackle arc
+      const sd = Math.hypot(x - 11.5, y - 9.5);
+      if (y <= 10 && sd >= 2.2 && sd <= 3.7) return white;
+      if (y >= 9 && y <= 11 && ((x >= 8 && x <= 9) || (x >= 14 && x <= 15))) return white;
+      // Lock body
+      if (x >= 6 && x <= 17 && y >= 11 && y <= 18) {
+        if (x >= 11 && x <= 12 && y >= 13 && y <= 16) return bg;
+        return white;
+      }
+    } else if (kind === 'camera') {
+      // Top bump
+      if (x >= 9 && x <= 14 && y >= 6 && y <= 8) return white;
+      // Camera body
+      if (x >= 5 && x <= 18 && y >= 8 && y <= 17) {
+        const ld = Math.hypot(x - 11.5, y - 12.5);
+        if (ld <= 2.3) return white;
+        if (ld <= 3.4) return bg;
+        return white;
+      }
+    } else if (kind === 'open') {
+      // Chat bubble icon
+      const bd = Math.hypot((x - 11.5) * 0.9, (y - 11) * 1.1);
+      if (bd <= 6.2) return white;
+      if (x >= 7 && x <= 10 && y >= 15 && y <= 18 && y - x <= 11) return white;
+    }
+    return bg;
+  });
+  const img = nativeImage.createFromBuffer(buf);
+  thumbarIconCache[kind] = img;
+  return img;
+}
+
+function setupThumbarButtons() {
+  if (process.platform !== 'win32' || !mainWindow || mainWindow.isDestroyed()) return;
+  const s = TRAY_STRINGS[getSavedLanguage()] || TRAY_STRINGS.en;
+  try {
+    mainWindow.setThumbarButtons([
+      {
+        tooltip: s.thumbarLock,
+        icon: getThumbarIcon('lock'),
+        click: () => {
+          showAndFocusWindow();
+          if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+            mainWindow.webContents.send('chatly:quick-lock');
+          }
+        },
+      },
+      {
+        tooltip: s.thumbarCapture,
+        icon: getThumbarIcon('camera'),
+        click: () => {
+          void triggerGlobalScreenshot();
+        },
+      },
+      {
+        tooltip: s.thumbarOpen,
+        icon: getThumbarIcon('open'),
+        click: () => showAndFocusWindow(),
+      },
+    ]);
+  } catch {
+    // ignore on platforms/states that don't support thumbnail toolbars
+  }
+}
+
+function updateTaskbarProgress() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (updateDownloadRatio >= 0) {
+    mainWindow.setProgressBar(Math.min(1, Math.max(0.02, updateDownloadRatio)));
+    return;
+  }
+  let total = 0;
+  let received = 0;
+  let anyActive = false;
+  let anyIndeterminate = false;
+  for (const dl of activeDownloads.values()) {
+    if (dl.state !== 'progressing') continue;
+    anyActive = true;
+    if (dl.totalBytes > 0) {
+      total += dl.totalBytes;
+      received += dl.receivedBytes;
+    } else {
+      anyIndeterminate = true;
+    }
+  }
+  if (!anyActive) {
+    mainWindow.setProgressBar(-1);
+  } else if (total > 0) {
+    mainWindow.setProgressBar(Math.min(1, Math.max(0.02, received / total)));
+  } else if (anyIndeterminate) {
+    mainWindow.setProgressBar(2); // indeterminate mode on Windows
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Do Not Disturb (DND) mode persisted in userSettings
+// ---------------------------------------------------------------------------
+function getRawDndUntil() {
+  const settings = readJsonFile(getUserSettingsPath(), {});
+  const val = Number(settings.dndUntil || 0);
+  if (val === -1) return -1;
+  if (Number.isFinite(val) && val > Date.now()) return val;
+  return 0;
+}
+
+function isDndActive() {
+  return getRawDndUntil() !== 0;
+}
+
+function getDndState() {
+  const until = getRawDndUntil();
+  return {
+    active: until !== 0,
+    until, // 0 = off, -1 = forever, >0 = epoch ms
+    mode: until === -1 ? 'forever' : until > 0 ? 'timed' : 'off',
+  };
+}
+
+function scheduleDndExpiry(until) {
+  if (dndExpiryTimer) {
+    clearTimeout(dndExpiryTimer);
+    dndExpiryTimer = null;
+  }
+  if (until > Date.now()) {
+    const delay = Math.min(until - Date.now() + 250, 2_147_483_000);
+    dndExpiryTimer = setTimeout(() => {
+      dndExpiryTimer = null;
+      if (!isDndActive()) {
+        const current = readJsonFile(getUserSettingsPath(), {});
+        writeJsonFile(getUserSettingsPath(), { ...current, dndUntil: 0 });
+        updateTrayMenu();
+        updateUnreadIndicator(unreadCount);
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+          mainWindow.webContents.send('chatly:dnd-changed', getDndState());
+        }
+      }
+    }, delay);
+  }
+}
+
+function setDndMode(mode) {
+  let until = 0;
+  if (mode === '1h') until = Date.now() + 60 * 60 * 1000;
+  else if (mode === '8h') until = Date.now() + 8 * 60 * 60 * 1000;
+  else if (mode === 'forever') until = -1;
+  else until = 0;
+
+  const current = readJsonFile(getUserSettingsPath(), {});
+  writeJsonFile(getUserSettingsPath(), { ...current, dndUntil: until });
+  scheduleDndExpiry(until);
+  updateTrayMenu();
+  updateUnreadIndicator(unreadCount);
+  const state = getDndState();
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('chatly:dnd-changed', state);
+  }
+  return state;
+}
+
+// ---------------------------------------------------------------------------
+// Spellcheck language selector ('both' | 'vi' | 'en' | 'off')
+// ---------------------------------------------------------------------------
+function normalizeSpellcheckMode(mode) {
+  if (mode === 'vi' || mode === 'en' || mode === 'off' || mode === 'both') return mode;
+  return 'both';
+}
+
+function getSavedSpellcheckMode() {
+  const settings = readJsonFile(getUserSettingsPath(), {});
+  return normalizeSpellcheckMode(settings.spellcheckMode);
+}
+
+function applySpellcheckMode(mode, persist = true) {
+  const next = normalizeSpellcheckMode(mode);
+  if (persist) {
+    const current = readJsonFile(getUserSettingsPath(), {});
+    writeJsonFile(getUserSettingsPath(), { ...current, spellcheckMode: next });
+  }
+  const langs =
+    next === 'vi'
+      ? ['vi']
+      : next === 'en'
+        ? ['en-US']
+        : next === 'both'
+          ? ['vi', 'en-US']
+          : [];
+  try {
+    const ses = session.defaultSession;
+    ses.setSpellCheckerEnabled(langs.length > 0);
+    if (langs.length > 0) {
+      ses.setSpellCheckerLanguages(langs);
+    }
+  } catch {
+    // ignore unsupported dictionary locale errors
+  }
+  return next;
+}
+
+// ---------------------------------------------------------------------------
+// Native Desktop Download Manager
+// ---------------------------------------------------------------------------
+function getDefaultDownloadDir() {
+  try {
+    return app.getPath('downloads');
+  } catch {
+    return app.getPath('temp');
+  }
+}
+
+function getSavedDownloadDirInfo() {
+  const defaultDir = getDefaultDownloadDir();
+  const settings = readJsonFile(getUserSettingsPath(), {});
+  const custom = typeof settings.downloadDir === 'string' ? settings.downloadDir.trim() : '';
+  if (custom && fs.existsSync(custom)) {
+    return { dir: custom, defaultDir, isCustom: path.resolve(custom) !== path.resolve(defaultDir) };
+  }
+  return { dir: defaultDir, defaultDir, isCustom: false };
+}
+
+function getUniqueSavePath(dir, rawName) {
+  const sanitized = String(rawName || 'download')
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .trim()
+    .slice(0, 180) || 'download';
+  const ext = path.extname(sanitized);
+  const base = path.basename(sanitized, ext) || 'file';
+  let candidate = path.join(dir, sanitized);
+  let i = 1;
+  while (fs.existsSync(candidate) && i < 1000) {
+    candidate = path.join(dir, `${base} (${i})${ext}`);
+    i += 1;
+  }
+  return candidate;
+}
+
+function emitDownloadEvent(record) {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+  try {
+    mainWindow.webContents.send('chatly:download-event', {
+      id: record.id,
+      filename: record.filename,
+      savePath: record.savePath,
+      receivedBytes: record.receivedBytes,
+      totalBytes: record.totalBytes,
+      state: record.state,
+    });
+  } catch {
+    // ignore closed window
+  }
+}
+
+function setupDownloadManager() {
+  session.defaultSession.on('will-download', (_event, item) => {
+    downloadCounter += 1;
+    const id = `dl_${Date.now()}_${downloadCounter}`;
+    const { dir } = getSavedDownloadDirInfo();
+    const rawName = item.getFilename() || 'download';
+    const savePath = getUniqueSavePath(dir, rawName);
+    const filename = path.basename(savePath);
+
+    try {
+      item.setSavePath(savePath);
+    } catch {
+      // fall back to Electron default save handling if target dir isn't writable
+    }
+
+    const record = {
+      id,
+      item,
+      filename,
+      savePath: item.getSavePath() || savePath,
+      receivedBytes: 0,
+      totalBytes: item.getTotalBytes() || 0,
+      state: 'progressing',
+    };
+    activeDownloads.set(id, record);
+    emitDownloadEvent(record);
+    updateTaskbarProgress();
+
+    let lastEmitAt = 0;
+    item.on('updated', (_ev, state) => {
+      record.receivedBytes = item.getReceivedBytes() || 0;
+      record.totalBytes = item.getTotalBytes() || 0;
+      record.savePath = item.getSavePath() || record.savePath;
+      record.state = state === 'interrupted' ? 'interrupted' : 'progressing';
+      updateTaskbarProgress();
+      const now = Date.now();
+      if (now - lastEmitAt >= 120) {
+        lastEmitAt = now;
+        emitDownloadEvent(record);
+      }
+    });
+
+    item.once('done', (_ev, state) => {
+      record.receivedBytes = item.getReceivedBytes() || record.receivedBytes;
+      record.totalBytes = item.getTotalBytes() || record.totalBytes || record.receivedBytes;
+      record.savePath = item.getSavePath() || record.savePath;
+      record.state =
+        state === 'completed'
+          ? 'completed'
+          : state === 'cancelled'
+            ? 'cancelled'
+            : 'interrupted';
+      emitDownloadEvent(record);
+      activeDownloads.delete(id);
+      updateTaskbarProgress();
+    });
+  });
 }
 
 function applyZoomFactor(factor) {
@@ -533,7 +999,8 @@ function showAndFocusWindow() {
     mainWindow.moveTop();
     setTimeout(() => {
       if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.setAlwaysOnTop(false);
+        const pinned = getSavedAlwaysOnTop();
+        mainWindow.setAlwaysOnTop(pinned, pinned ? 'floating' : 'normal');
       }
     }, 150);
   } else {
@@ -547,11 +1014,30 @@ function updateUnreadIndicator(count) {
   if (process.platform === 'darwin' && app.dock) {
     app.dock.setBadge(unreadCount > 0 ? String(unreadCount) : '');
   }
+  if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      if (unreadCount > 0) {
+        const badge = createUnreadBadgeImage(unreadCount);
+        mainWindow.setOverlayIcon(badge, `${unreadCount} unread`);
+      } else {
+        mainWindow.setOverlayIcon(null, '');
+      }
+    } catch {
+      // ignore overlay errors
+    }
+  }
   if (tray) {
     const s = TRAY_STRINGS[getSavedLanguage()] || TRAY_STRINGS.en;
-    tray.setToolTip(unreadCount > 0 ? s.unreadTooltip(unreadCount) : APP_TITLE);
+    const baseTip = unreadCount > 0 ? s.unreadTooltip(unreadCount) : APP_TITLE;
+    tray.setToolTip(isDndActive() ? `${baseTip} · ${s.dndBadge}` : baseTip);
   }
-  if (mainWindow && !mainWindow.isDestroyed() && unreadCount > 0 && !mainWindow.isFocused()) {
+  if (
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    unreadCount > 0 &&
+    !mainWindow.isFocused() &&
+    !isDndActive()
+  ) {
     mainWindow.flashFrame(true);
   }
 }
@@ -560,6 +1046,7 @@ function updateTrayMenu() {
   if (!tray) return;
   const lang = getSavedLanguage();
   const s = TRAY_STRINGS[lang] || TRAY_STRINGS.en;
+  const dndState = getDndState();
   const menu = Menu.buildFromTemplate([
     {
       label: s.open,
@@ -608,6 +1095,35 @@ function updateTrayMenu() {
       },
     },
     { type: 'separator' },
+    {
+      label: s.dnd,
+      submenu: [
+        {
+          label: s.dndOff,
+          type: 'radio',
+          checked: !dndState.active,
+          click: () => setDndMode('off'),
+        },
+        {
+          label: s.dnd1h,
+          type: 'radio',
+          checked: dndState.mode === 'timed' && dndState.until - Date.now() <= 2 * 60 * 60 * 1000,
+          click: () => setDndMode('1h'),
+        },
+        {
+          label: s.dnd8h,
+          type: 'radio',
+          checked: dndState.mode === 'timed' && dndState.until - Date.now() > 2 * 60 * 60 * 1000,
+          click: () => setDndMode('8h'),
+        },
+        {
+          label: s.dndForever,
+          type: 'radio',
+          checked: dndState.mode === 'forever',
+          click: () => setDndMode('forever'),
+        },
+      ],
+    },
     {
       label: s.language,
       submenu: [
@@ -1013,6 +1529,13 @@ function registerCustomProtocol() {
 }
 
 function sendUpdateDownloadProgress(payload) {
+  if (payload?.status === 'downloading') {
+    updateDownloadRatio =
+      typeof payload.percent === 'number' ? Math.max(0.02, Math.min(0.99, payload.percent / 100)) : 2;
+  } else {
+    updateDownloadRatio = -1;
+  }
+  updateTaskbarProgress();
   if (mainWindow && !mainWindow.isDestroyed()) {
     try {
       mainWindow.webContents.send('chatly:update-download-progress', payload);
@@ -1602,6 +2125,7 @@ function setupIpc() {
     }
   });
   ipcMain.on('chatly:show-notification', (_event, payload) => {
+    if (isDndActive()) return;
     if (!payload || typeof payload !== 'object') return;
     if (!Notification || !Notification.isSupported()) return;
     const title = String(payload.title || APP_TITLE).trim().slice(0, 120) || APP_TITLE;
@@ -1817,6 +2341,81 @@ function setupIpc() {
     if (!isTrustedIpcSender(event)) return false;
     return applyAlwaysOnTop(enabled);
   });
+
+  // Do Not Disturb (DND) IPC
+  ipcMain.handle('chatly:get-dnd-state', (event) => {
+    if (!isTrustedIpcSender(event)) return { active: false, until: 0, mode: 'off' };
+    return getDndState();
+  });
+  ipcMain.handle('chatly:set-dnd-mode', (event, mode) => {
+    if (!isTrustedIpcSender(event)) return getDndState();
+    return setDndMode(mode);
+  });
+
+  // Spellcheck language selector IPC
+  ipcMain.handle('chatly:get-spellcheck-mode', (event) => {
+    if (!isTrustedIpcSender(event)) return 'both';
+    return getSavedSpellcheckMode();
+  });
+  ipcMain.handle('chatly:set-spellcheck-mode', (event, mode) => {
+    if (!isTrustedIpcSender(event)) return getSavedSpellcheckMode();
+    return applySpellcheckMode(mode, true);
+  });
+
+  // Native Download Manager IPC
+  ipcMain.handle('chatly:get-download-dir', (event) => {
+    if (!isTrustedIpcSender(event)) return { dir: '', defaultDir: '', isCustom: false };
+    return getSavedDownloadDirInfo();
+  });
+  ipcMain.handle('chatly:choose-download-dir', async (event) => {
+    if (!isTrustedIpcSender(event)) return getSavedDownloadDirInfo();
+    const res = await dialog.showOpenDialog(mainWindow || undefined, {
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (!res.canceled && res.filePaths?.[0]) {
+      const chosen = res.filePaths[0];
+      const current = readJsonFile(getUserSettingsPath(), {});
+      writeJsonFile(getUserSettingsPath(), { ...current, downloadDir: chosen });
+    }
+    return getSavedDownloadDirInfo();
+  });
+  ipcMain.handle('chatly:reset-download-dir', (event) => {
+    if (!isTrustedIpcSender(event)) return getSavedDownloadDirInfo();
+    const current = readJsonFile(getUserSettingsPath(), {});
+    writeJsonFile(getUserSettingsPath(), { ...current, downloadDir: '' });
+    return getSavedDownloadDirInfo();
+  });
+  ipcMain.handle('chatly:open-downloaded-file', async (event, filePath) => {
+    if (!isTrustedIpcSender(event) || typeof filePath !== 'string' || !filePath) return false;
+    try {
+      if (!fs.existsSync(filePath)) return false;
+      const err = await shell.openPath(filePath);
+      return !err;
+    } catch {
+      return false;
+    }
+  });
+  ipcMain.handle('chatly:show-downloaded-in-folder', (event, filePath) => {
+    if (!isTrustedIpcSender(event) || typeof filePath !== 'string' || !filePath) return false;
+    try {
+      if (!fs.existsSync(filePath)) return false;
+      shell.showItemInFolder(filePath);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  ipcMain.handle('chatly:cancel-download', (event, downloadId) => {
+    if (!isTrustedIpcSender(event) || typeof downloadId !== 'string') return false;
+    const rec = activeDownloads.get(downloadId);
+    if (!rec?.item) return false;
+    try {
+      rec.item.cancel();
+      return true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 function resolveCallWindowUrl(event, routePath) {
@@ -1991,6 +2590,8 @@ function createMainWindow() {
   mainWindow.once('ready-to-show', () => {
     mainWindow.webContents.setZoomFactor(getSavedZoomFactor());
     mainWindow.show();
+    setupThumbarButtons();
+    updateUnreadIndicator(unreadCount);
   });
 
   mainWindow.webContents.on('did-finish-load', () => {
@@ -2173,6 +2774,9 @@ if (!gotSingleInstanceLock) {
     }
     registerCustomProtocol();
     setupPermissions();
+    applySpellcheckMode(getSavedSpellcheckMode(), false);
+    setupDownloadManager();
+    scheduleDndExpiry(getRawDndUntil());
     setupIpc();
     createTray();
     createMainWindow();

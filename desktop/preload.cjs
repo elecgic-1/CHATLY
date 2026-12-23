@@ -112,4 +112,25 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
     ipcRenderer.on('chatly:quick-lock', handler);
     return () => ipcRenderer.removeListener('chatly:quick-lock', handler);
   },
+  getDndState: () => ipcRenderer.invoke('chatly:get-dnd-state'),
+  setDndMode: (mode) => ipcRenderer.invoke('chatly:set-dnd-mode', mode),
+  onDndChange: (callback) => {
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on('chatly:dnd-changed', handler);
+    return () => ipcRenderer.removeListener('chatly:dnd-changed', handler);
+  },
+  getSpellcheckMode: () => ipcRenderer.invoke('chatly:get-spellcheck-mode'),
+  setSpellcheckMode: (mode) => ipcRenderer.invoke('chatly:set-spellcheck-mode', mode),
+  getDownloadDir: () => ipcRenderer.invoke('chatly:get-download-dir'),
+  chooseDownloadDir: () => ipcRenderer.invoke('chatly:choose-download-dir'),
+  resetDownloadDir: () => ipcRenderer.invoke('chatly:reset-download-dir'),
+  openDownloadedFile: (filePath) => ipcRenderer.invoke('chatly:open-downloaded-file', filePath),
+  showDownloadedInFolder: (filePath) =>
+    ipcRenderer.invoke('chatly:show-downloaded-in-folder', filePath),
+  cancelDownload: (downloadId) => ipcRenderer.invoke('chatly:cancel-download', downloadId),
+  onDownloadEvent: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('chatly:download-event', handler);
+    return () => ipcRenderer.removeListener('chatly:download-event', handler);
+  },
 });

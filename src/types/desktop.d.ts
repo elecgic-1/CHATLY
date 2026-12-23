@@ -97,6 +97,31 @@ export interface ChatlyDesktopBridge {
     callback: (state: 'locked' | 'suspended' | 'unlocked' | 'resumed') => void
   ) => () => void;
   onQuickLock?: (callback: () => void) => () => void;
+  getDndState?: () => Promise<{ active: boolean; until: number; mode: 'off' | 'timed' | 'forever' }>;
+  setDndMode?: (
+    mode: 'off' | '1h' | '8h' | 'forever'
+  ) => Promise<{ active: boolean; until: number; mode: 'off' | 'timed' | 'forever' }>;
+  onDndChange?: (
+    callback: (state: { active: boolean; until: number; mode: 'off' | 'timed' | 'forever' }) => void
+  ) => () => void;
+  getSpellcheckMode?: () => Promise<'both' | 'vi' | 'en' | 'off'>;
+  setSpellcheckMode?: (mode: 'both' | 'vi' | 'en' | 'off') => Promise<'both' | 'vi' | 'en' | 'off'>;
+  getDownloadDir?: () => Promise<{ dir: string; defaultDir: string; isCustom: boolean }>;
+  chooseDownloadDir?: () => Promise<{ dir: string; defaultDir: string; isCustom: boolean }>;
+  resetDownloadDir?: () => Promise<{ dir: string; defaultDir: string; isCustom: boolean }>;
+  openDownloadedFile?: (filePath: string) => Promise<boolean>;
+  showDownloadedInFolder?: (filePath: string) => Promise<boolean>;
+  cancelDownload?: (downloadId: string) => Promise<boolean>;
+  onDownloadEvent?: (
+    callback: (payload: {
+      id: string;
+      filename: string;
+      savePath: string;
+      receivedBytes: number;
+      totalBytes: number;
+      state: 'progressing' | 'completed' | 'cancelled' | 'interrupted';
+    }) => void
+  ) => () => void;
 }
 
 declare global {

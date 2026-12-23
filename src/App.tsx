@@ -9,6 +9,7 @@ import { CallProvider } from './contexts/CallContext';
 import { UpdateNotifier } from './components/common/UpdateNotifier';
 import { AppLockOverlay } from './components/common/AppLockOverlay';
 import { DesktopTitleBar, hasDesktopWindowControls } from './components/common/DesktopTitleBar';
+import { DesktopDownloadTray } from './components/common/DesktopDownloadTray';
 import { AppRoutes } from './routes/AppRoutes';
 
 function LanguageSync() {
@@ -53,6 +54,7 @@ export default function App() {
                     <AppRoutes />
                   )}
                   <UpdateNotifier />
+                  <DesktopDownloadTray />
                   <AppLockOverlay />
                 </BrowserRouter>
               </CallProvider>

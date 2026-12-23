@@ -21,6 +21,9 @@ import {
   ArrowUpCircle,
   CheckCircle2,
   RefreshCw,
+  BellOff,
+  FolderOpen,
+  SpellCheck,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
@@ -91,6 +94,17 @@ export default function SettingsPage() {
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [autoStartEnabled, setAutoStartEnabled] = useState(false);
   const [autoStartBusy, setAutoStartBusy] = useState(false);
+  const [dndState, setDndState] = useState<{
+    active: boolean;
+    until: number;
+    mode: 'off' | 'timed' | 'forever';
+  }>({ active: false, until: 0, mode: 'off' });
+  const [spellcheckMode, setSpellcheckMode] = useState<'both' | 'vi' | 'en' | 'off'>('both');
+  const [downloadDirInfo, setDownloadDirInfo] = useState<{
+    dir: string;
+    defaultDir: string;
+    isCustom: boolean;
+  } | null>(null);
 
   // Permanent account deletion modal state
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -122,9 +136,31 @@ export default function SettingsPage() {
           if (!cancelled) setAutoStartEnabled(Boolean(enabled));
         })
         .catch(() => {});
+      window.chatlyDesktop
+        ?.getDndState?.()
+        .then((state) => {
+          if (!cancelled && state) setDndState(state);
+        })
+        .catch(() => {});
+      window.chatlyDesktop
+        ?.getSpellcheckMode?.()
+        .then((mode) => {
+          if (!cancelled && mode) setSpellcheckMode(mode);
+        })
+        .catch(() => {});
+      window.chatlyDesktop
+        ?.getDownloadDir?.()
+        .then((info) => {
+          if (!cancelled && info) setDownloadDirInfo(info);
+        })
+        .catch(() => {});
+      const unsubDnd = window.chatlyDesktop?.onDndChange?.((state) => {
+        if (!cancelled && state) setDndState(state);
+      });
       return () => {
         cancelled = true;
         unsubConfig();
+        unsubDnd?.();
       };
     }
     let cancelled = false;
@@ -282,6 +318,50 @@ export default function SettingsPage() {
       showToast(t('settings.autoStartFailedToast'), 'error');
     } finally {
       setAutoStartBusy(false);
+    }
+  };
+
+  const handleDndSelect = async (mode: 'off' | '1h' | '8h' | 'forever') => {
+    const setter = window.chatlyDesktop?.setDndMode;
+    if (!setter) return;
+    try {
+      const next = await setter(mode);
+      if (next) setDndState(next);
+    } catch {
+      // Ignore bridge error
+    }
+  };
+
+  const handleSpellcheckSelect = async (mode: 'both' | 'vi' | 'en' | 'off') => {
+    const setter = window.chatlyDesktop?.setSpellcheckMode;
+    if (!setter) return;
+    try {
+      const saved = await setter(mode);
+      if (saved) setSpellcheckMode(saved);
+    } catch {
+      // Ignore bridge error
+    }
+  };
+
+  const handleChooseDownloadDir = async () => {
+    const chooser = window.chatlyDesktop?.chooseDownloadDir;
+    if (!chooser) return;
+    try {
+      const next = await chooser();
+      if (next) setDownloadDirInfo(next);
+    } catch {
+      // Ignore bridge error
+    }
+  };
+
+  const handleResetDownloadDir = async () => {
+    const resetter = window.chatlyDesktop?.resetDownloadDir;
+    if (!resetter) return;
+    try {
+      const next = await resetter();
+      if (next) setDownloadDirInfo(next);
+    } catch {
+      // Ignore bridge error
     }
   };
 
@@ -757,6 +837,149 @@ export default function SettingsPage() {
                   }`}
                 />
               </button>
+            </div>
+
+            {/* Do Not Disturb */}
+            <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <BellOff className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
+                      {t('settings.dndTitle')}
+                    </p>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                      {t('settings.dndDesc')}
+                    </p>
+                  </div>
+                </div>
+                {dndState.active && dndState.mode === 'timed' && dndState.until > Date.now() && (
+                  <span className="text-[11px] font-medium text-[#2563EB] dark:text-[#60A5FA] whitespace-nowrap shrink-0">
+                    {t('settings.dndActiveUntil', {
+                      time: new Date(dndState.until).toLocaleTimeString(
+                        isVi ? 'vi-VN' : 'en-US',
+                        { hour: '2-digit', minute: '2-digit' }
+                      ),
+                    })}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(
+                  [
+                    { id: 'off', label: t('settings.dndOff') },
+                    { id: '1h', label: t('settings.dnd1h') },
+                    { id: '8h', label: t('settings.dnd8h') },
+                    { id: 'forever', label: t('settings.dndForever') },
+                  ] as const
+                ).map((opt) => {
+                  const isActive =
+                    (opt.id === 'off' && dndState.mode === 'off') ||
+                    (opt.id === 'forever' && dndState.mode === 'forever') ||
+                    (dndState.mode === 'timed' &&
+                      opt.id === '1h' &&
+                      dndState.until - Date.now() <= 2 * 60 * 60 * 1000) ||
+                    (dndState.mode === 'timed' &&
+                      opt.id === '8h' &&
+                      dndState.until - Date.now() > 2 * 60 * 60 * 1000);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleDndSelect(opt.id)}
+                      className={`px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer truncate ${
+                        isActive
+                          ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA]'
+                          : 'border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Spellcheck Language */}
+            <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] space-y-3">
+              <div className="flex items-start gap-2.5">
+                <SpellCheck className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
+                    {t('settings.spellcheckTitle')}
+                  </p>
+                  <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                    {t('settings.spellcheckDesc')}
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(
+                  [
+                    { id: 'both', label: t('settings.spellcheckBoth') },
+                    { id: 'vi', label: t('settings.spellcheckVi') },
+                    { id: 'en', label: t('settings.spellcheckEn') },
+                    { id: 'off', label: t('settings.spellcheckOff') },
+                  ] as const
+                ).map((opt) => {
+                  const isActive = spellcheckMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSpellcheckSelect(opt.id)}
+                      className={`px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer truncate ${
+                        isActive
+                          ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA]'
+                          : 'border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Download Folder */}
+            <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] space-y-3">
+              <div className="flex items-start gap-2.5">
+                <FolderOpen className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
+                    {t('settings.downloadDirTitle')}
+                  </p>
+                  <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                    {t('settings.downloadDirDesc')}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <div
+                  title={downloadDirInfo?.dir || ''}
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] font-mono text-xs text-[#141413] dark:text-[#F5F4F0] truncate"
+                >
+                  {downloadDirInfo?.dir || t('settings.downloadDirDefault')}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleChooseDownloadDir}
+                    className="px-3.5 py-2 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {t('settings.downloadDirChange')}
+                  </button>
+                  {downloadDirInfo?.isCustom && (
+                    <button
+                      type="button"
+                      onClick={handleResetDownloadDir}
+                      className="px-3 py-2 rounded-xl text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      {t('settings.downloadDirReset')}
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
           </section>
         )}

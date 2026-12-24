@@ -837,7 +837,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
       emailProvider: hasGmailRelay ? 'gmail_relay' : hasResend ? 'resend' : hasSendgrid ? 'sendgrid' : null,
       turnConfigured: hasTurn,
       firebaseProjectId: projectId || null,
-      runtime: 'cloudflare-pages',
+      runtime: 'cloudflare',
     });
   }
 

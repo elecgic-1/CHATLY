@@ -1483,6 +1483,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'settings.downloadDirChange': 'Change',
     'settings.downloadDirReset': 'Reset',
     'settings.downloadDirDefault': 'Default',
+    'settings.desktopUpgradeNotice': 'Update Chatly Desktop to enable Do Not Disturb, spellcheck language, and custom download folder.',
   },
   vi: {
     // Common
@@ -2965,5 +2966,6 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'settings.downloadDirChange': 'Đổi thư mục',
     'settings.downloadDirReset': 'Mặc định',
     'settings.downloadDirDefault': 'Mặc định',
+    'settings.desktopUpgradeNotice': 'Hãy cập nhật Chatly Desktop lên bản mới nhất để dùng Không làm phiền, Kiểm tra chính tả và chọn Thư mục tải xuống.',
   },
 };

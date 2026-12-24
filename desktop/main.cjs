@@ -1878,14 +1878,72 @@ function launchSilentInstallerFallback(target, isWin) {
   }
 }
 
-function launchDownloadedUpdateInstaller(options = {}) {
+function appendUpdaterLauncherLog(message) {
+  try {
+    const logPath = path.join(app.getPath('temp'), 'chatly-updater.log');
+    fs.appendFileSync(logPath, `${new Date().toISOString()} [main] ${message}\r\n`, 'utf8');
+  } catch {
+    // ignore log write errors
+  }
+}
+
+function waitForStartedFlag(flagPath, child, timeoutMs) {
+  return new Promise((resolve) => {
+    const deadline = Date.now() + timeoutMs;
+    let settled = false;
+
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(timer);
+      if (child) {
+        child.removeListener('error', onError);
+        child.removeListener('exit', onExit);
+      }
+      resolve(ok);
+    };
+
+    const onError = () => finish(false);
+    const onExit = (code) => {
+      if (code === 0 && fs.existsSync(flagPath)) {
+        finish(true);
+      } else {
+        finish(false);
+      }
+    };
+
+    if (child) {
+      child.once('error', onError);
+      child.once('exit', onExit);
+    }
+
+    const timer = setInterval(() => {
+      if (fs.existsSync(flagPath)) {
+        finish(true);
+      } else if (Date.now() >= deadline) {
+        finish(false);
+      }
+    }, 50);
+
+    if (fs.existsSync(flagPath)) {
+      finish(true);
+    }
+  });
+}
+
+async function launchDownloadedUpdateInstaller(options = {}) {
+  const isWin = process.platform === 'win32';
   const tempRoot = path.resolve(app.getPath('temp'));
   const target = downloadedUpdatePath ? path.resolve(downloadedUpdatePath) : '';
-  if (!target || !target.startsWith(tempRoot) || !fs.existsSync(target)) {
+  const targetInTemp = isWin
+    ? target.toLowerCase().startsWith(tempRoot.toLowerCase())
+    : target.startsWith(tempRoot);
+
+  if (!target || !targetInTemp || !fs.existsSync(target)) {
+    appendUpdaterLauncherLog(`Missing or invalid installer path: ${target || '(empty)'}`);
     return false;
   }
 
-  const isWin = process.platform === 'win32';
   let launchedWithUi = false;
 
   const quitForUpdate = () => {
@@ -1900,136 +1958,189 @@ function launchDownloadedUpdateInstaller(options = {}) {
     }
     setTimeout(() => {
       app.quit();
-    }, 180);
+    }, 150);
     setTimeout(() => {
       app.exit(0);
     }, 1200);
   };
 
   if (isWin) {
-    const resourceScriptPath = process.resourcesPath
-      ? path.join(process.resourcesPath, 'updater-window.ps1')
-      : '';
-    const scriptSourcePath =
-      resourceScriptPath && fs.existsSync(resourceScriptPath)
-        ? resourceScriptPath
-        : path.join(__dirname, 'updater-window.ps1');
+    try {
+      const uiTempDir = path.join(tempRoot, 'chatly-update-ui');
+      fs.mkdirSync(uiTempDir, { recursive: true });
 
-    if (fs.existsSync(scriptSourcePath)) {
+      const startedFlagPath = path.join(uiTempDir, 'started.ok');
       try {
-        const uiTempDir = path.join(tempRoot, 'chatly-update-ui');
-        fs.mkdirSync(uiTempDir, { recursive: true });
+        if (fs.existsSync(startedFlagPath)) fs.unlinkSync(startedFlagPath);
+      } catch {
+        // ignore
+      }
 
-        const startedFlagPath = path.join(uiTempDir, 'started.ok');
+      const sourceIcon = findIconFile('icon.png', APP_ICON_PATH);
+      let tempIconPath = '';
+      if (sourceIcon && fs.existsSync(sourceIcon)) {
+        tempIconPath = path.join(uiTempDir, 'icon.png');
         try {
-          if (fs.existsSync(startedFlagPath)) fs.unlinkSync(startedFlagPath);
+          fs.copyFileSync(sourceIcon, tempIconPath);
         } catch {
-          // ignore
+          tempIconPath = '';
         }
+      }
 
-        const sourceIcon = findIconFile('icon.png', APP_ICON_PATH);
-        let tempIconPath = '';
-        if (sourceIcon && fs.existsSync(sourceIcon)) {
-          tempIconPath = path.join(uiTempDir, 'icon.png');
-          try {
-            fs.copyFileSync(sourceIcon, tempIconPath);
-          } catch {
-            tempIconPath = '';
-          }
-        }
+      const rawLang =
+        options?.language === 'vi' || options?.language === 'en'
+          ? options.language
+          : getSavedLanguage();
+      const isVi = rawLang === 'vi';
+      const isDark =
+        options?.theme === 'dark'
+          ? true
+          : options?.theme === 'light'
+            ? false
+            : Boolean(nativeTheme?.shouldUseDarkColors);
 
-        const rawLang =
-          options?.language === 'vi' || options?.language === 'en'
-            ? options.language
-            : getSavedLanguage();
-        const isVi = rawLang === 'vi';
-        const isDark =
-          options?.theme === 'dark'
-            ? true
-            : options?.theme === 'light'
-              ? false
-              : Boolean(nativeTheme?.shouldUseDarkColors);
+      const cleanVer = (v) =>
+        typeof v === 'string' ? v.trim().replace(/^v/i, '').slice(0, 32) : '';
+      const curVer = cleanVer(options?.currentVersion || app.getVersion());
+      const nextVer = cleanVer(options?.targetVersion);
+      const subtitle =
+        curVer && nextVer
+          ? `v${curVer} → v${nextVer}`
+          : nextVer
+            ? `v${nextVer}`
+            : '';
 
-        const cleanVer = (v) =>
-          typeof v === 'string' ? v.trim().replace(/^v/i, '').slice(0, 32) : '';
-        const curVer = cleanVer(options?.currentVersion || app.getVersion());
-        const nextVer = cleanVer(options?.targetVersion);
-        const subtitle =
-          curVer && nextVer
-            ? `v${curVer} → v${nextVer}`
-            : nextVer
-              ? `v${nextVer}`
-              : '';
+      const uiConfig = {
+        installerPath: target,
+        appExePath: process.execPath,
+        oldPid: process.pid,
+        iconPath: tempIconPath,
+        title: isVi ? 'Đang cập nhật Chatly' : 'Updating Chatly',
+        subtitle,
+        statusClosing: isVi ? 'Đang đóng ứng dụng...' : 'Closing Chatly...',
+        statusInstalling: isVi ? 'Đang cài đặt phiên bản mới...' : 'Installing new version...',
+        statusRelaunching: isVi ? 'Đang mở lại Chatly...' : 'Restarting Chatly...',
+        statusError: isVi
+          ? 'Không thể hoàn tất cập nhật.'
+          : 'Update could not be completed.',
+        footer: isVi
+          ? 'Vui lòng đợi trong giây lát, ứng dụng sẽ tự mở lại.'
+          : 'Please wait a moment. Chatly will reopen automatically.',
+        retryText: isVi ? 'Thử lại' : 'Retry',
+        closeText: isVi ? 'Đóng' : 'Close',
+        isDark,
+      };
 
-        const uiConfig = {
-          installerPath: target,
-          appExePath: process.execPath,
-          oldPid: process.pid,
-          iconPath: tempIconPath,
-          title: isVi ? 'Đang cập nhật Chatly' : 'Updating Chatly',
-          subtitle,
-          statusClosing: isVi ? 'Đang đóng ứng dụng...' : 'Closing Chatly...',
-          statusInstalling: isVi ? 'Đang cài đặt phiên bản mới...' : 'Installing new version...',
-          statusRelaunching: isVi ? 'Đang mở lại Chatly...' : 'Restarting Chatly...',
-          footer: isVi
-            ? 'Vui lòng đợi trong giây lát, ứng dụng sẽ tự mở lại.'
-            : 'Please wait a moment. Chatly will reopen automatically.',
-          isDark,
-        };
+      const configPath = path.join(uiTempDir, 'config.json');
+      fs.writeFileSync(configPath, JSON.stringify(uiConfig), 'utf8');
 
-        const configPath = path.join(uiTempDir, 'config.json');
-        const tempScriptPath = path.join(uiTempDir, 'updater-window.ps1');
-        const scriptContent = fs.readFileSync(scriptSourcePath, 'utf8').replace(/^\uFEFF/, '');
-        fs.writeFileSync(configPath, JSON.stringify(uiConfig), 'utf8');
-        // UTF-8 BOM ensures Windows PowerShell 5.1 renders Vietnamese text crisply
-        fs.writeFileSync(tempScriptPath, `\uFEFF${scriptContent}`, 'utf8');
+      // 1. Primary path: standalone native Win32 GUI updater (ChatlyUpdater.exe)
+      const resourceExePath = process.resourcesPath
+        ? path.join(process.resourcesPath, 'ChatlyUpdater.exe')
+        : '';
+      const devExePath = path.join(__dirname, 'updater-bin', 'ChatlyUpdater.exe');
+      const nativeSourceExe =
+        resourceExePath && fs.existsSync(resourceExePath)
+          ? resourceExePath
+          : fs.existsSync(devExePath)
+            ? devExePath
+            : '';
 
-        let fallbackFired = false;
-        const triggerFallbackOnce = () => {
-          if (fallbackFired) return;
-          fallbackFired = true;
-          launchSilentInstallerFallback(target, true);
-        };
-
-        // -STA is REQUIRED for WPF ShowDialog; omit -WindowStyle Hidden so the WPF
-        // card does not inherit SW_HIDE (windowsHide: true already suppresses the console).
-        const psChild = spawn(
-          'powershell.exe',
-          [
-            '-NoProfile',
-            '-STA',
-            '-ExecutionPolicy',
-            'Bypass',
-            '-File',
-            tempScriptPath,
-            '-ConfigPath',
-            configPath,
-          ],
-          {
+      if (nativeSourceExe) {
+        try {
+          const tempUpdaterExe = path.join(uiTempDir, `ChatlyUpdater-${Date.now()}.exe`);
+          fs.copyFileSync(nativeSourceExe, tempUpdaterExe);
+          appendUpdaterLauncherLog(`Launching native updater: ${tempUpdaterExe}`);
+          const nativeChild = spawn(tempUpdaterExe, ['--config', configPath], {
             cwd: uiTempDir,
             detached: true,
             stdio: 'ignore',
-            windowsHide: true,
+            windowsHide: false,
+          });
+          const ok = await waitForStartedFlag(startedFlagPath, nativeChild, 6000);
+          if (ok) {
+            nativeChild.unref();
+            appendUpdaterLauncherLog('Native updater confirmed started.ok');
+            launchedWithUi = true;
+          } else {
+            appendUpdaterLauncherLog('Native updater did not write started.ok in time');
+            try {
+              nativeChild.kill();
+            } catch {
+              // ignore cleanup errors
+            }
           }
-        );
-
-        psChild.once('error', () => {
-          triggerFallbackOnce();
-        });
-        psChild.once('exit', (code) => {
-          if (code !== 0 || !fs.existsSync(startedFlagPath)) {
-            triggerFallbackOnce();
-          }
-        });
-        psChild.unref();
-        launchedWithUi = true;
-      } catch {
-        launchedWithUi = false;
+        } catch (err) {
+          appendUpdaterLauncherLog(`Native updater launch error: ${err?.message || err}`);
+        }
       }
+
+      // 2. Secondary fallback: PowerShell WPF window
+      if (!launchedWithUi) {
+        const resourceScriptPath = process.resourcesPath
+          ? path.join(process.resourcesPath, 'updater-window.ps1')
+          : '';
+        const scriptSourcePath =
+          resourceScriptPath && fs.existsSync(resourceScriptPath)
+            ? resourceScriptPath
+            : path.join(__dirname, 'updater-window.ps1');
+
+        if (fs.existsSync(scriptSourcePath)) {
+          try {
+            const tempScriptPath = path.join(uiTempDir, 'updater-window.ps1');
+            const scriptContent = fs.readFileSync(scriptSourcePath, 'utf8').replace(/^\uFEFF/, '');
+            fs.writeFileSync(tempScriptPath, `\uFEFF${scriptContent}`, 'utf8');
+
+            const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
+            const psFullPath = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+            const psBin = fs.existsSync(psFullPath) ? psFullPath : 'powershell.exe';
+
+            appendUpdaterLauncherLog(`Launching PowerShell updater fallback: ${psBin}`);
+            const psChild = spawn(
+              psBin,
+              [
+                '-NoProfile',
+                '-STA',
+                '-ExecutionPolicy',
+                'Bypass',
+                '-File',
+                tempScriptPath,
+                '-ConfigPath',
+                configPath,
+              ],
+              {
+                cwd: uiTempDir,
+                detached: true,
+                stdio: 'ignore',
+                windowsHide: false,
+              }
+            );
+            const ok = await waitForStartedFlag(startedFlagPath, psChild, 6000);
+            if (ok) {
+              psChild.unref();
+              appendUpdaterLauncherLog('PowerShell updater confirmed started.ok');
+              launchedWithUi = true;
+            } else {
+              appendUpdaterLauncherLog('PowerShell updater did not write started.ok in time');
+              try {
+                psChild.kill();
+              } catch {
+                // ignore cleanup errors
+              }
+            }
+          } catch (err) {
+            appendUpdaterLauncherLog(`PowerShell updater launch error: ${err?.message || err}`);
+          }
+        }
+      }
+    } catch (err) {
+      appendUpdaterLauncherLog(`Updater setup error: ${err?.message || err}`);
+      launchedWithUi = false;
     }
   }
 
   if (!launchedWithUi) {
+    appendUpdaterLauncherLog('Falling back to direct silent installer');
     launchSilentInstallerFallback(target, isWin);
   }
 

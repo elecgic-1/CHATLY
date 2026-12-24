@@ -104,6 +104,13 @@ jobs:
           ls -lh icons/icon.ico icons/icon.png icons/tray.png
           test -s icons/icon.ico
 
+      - name: Compile native updater popup (ChatlyUpdater.exe)
+        shell: bash
+        run: |
+          node scripts/build-updater.cjs
+          ls -lh updater-bin/ChatlyUpdater.exe
+          test -s updater-bin/ChatlyUpdater.exe
+
       - name: Build Windows installer (.exe) and version code .txt
         shell: bash
         run: |
@@ -112,11 +119,13 @@ jobs:
         env:
           CHATLY_BUILD_CODE: ${{ github.event.inputs.build_code }}
 
-      - name: Verify packaged icons and installer
+      - name: Verify packaged icons, updater, and installer
         shell: bash
         run: |
           ls -lh release/win-unpacked/resources/icons/
           test -s release/win-unpacked/resources/icons/icon.ico
+          ls -lh release/win-unpacked/resources/ChatlyUpdater.exe
+          test -s release/win-unpacked/resources/ChatlyUpdater.exe
           ls -lh release/*.exe release/*.txt
 
       - name: Prepare release notes

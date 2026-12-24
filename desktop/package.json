@@ -13,8 +13,9 @@
     "dev": "node -e \"process.env.CHATLY_APP_URL='http://localhost:3000'; const { spawn } = require('child_process'); const electron = require('electron'); spawn(electron, ['.'], { stdio: 'inherit' }).on('exit', (c) => process.exit(c ?? 0));\"",
     "bump:version": "node scripts/generate-version-txt.cjs --bump",
     "sync:build-info": "node scripts/generate-version-txt.cjs --sync",
-    "build": "node scripts/generate-version-txt.cjs --sync && electron-builder && node scripts/generate-version-txt.cjs",
-    "build:win": "node scripts/generate-version-txt.cjs --sync && electron-builder --win && node scripts/generate-version-txt.cjs",
+    "build:updater": "node scripts/build-updater.cjs",
+    "build": "node scripts/generate-version-txt.cjs --sync && node scripts/build-updater.cjs && electron-builder && node scripts/generate-version-txt.cjs",
+    "build:win": "node scripts/generate-version-txt.cjs --sync && node scripts/build-updater.cjs && electron-builder --win && node scripts/generate-version-txt.cjs",
     "build:mac": "node scripts/generate-version-txt.cjs --sync && electron-builder --mac && node scripts/generate-version-txt.cjs",
     "build:linux": "node scripts/generate-version-txt.cjs --sync && electron-builder --linux && node scripts/generate-version-txt.cjs"
   },

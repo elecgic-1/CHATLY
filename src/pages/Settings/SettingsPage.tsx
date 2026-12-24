@@ -118,6 +118,14 @@ export default function SettingsPage() {
 
   const isDesktopApp =
     typeof window !== 'undefined' && Boolean(window.chatlyDesktop?.isDesktop);
+  const supportsDnd =
+    isDesktopApp && typeof window.chatlyDesktop?.setDndMode === 'function';
+  const supportsSpellcheck =
+    isDesktopApp && typeof window.chatlyDesktop?.setSpellcheckMode === 'function';
+  const supportsDownloadDir =
+    isDesktopApp && typeof window.chatlyDesktop?.chooseDownloadDir === 'function';
+  const hasMissingDesktopFeatures =
+    isDesktopApp && (!supportsDnd || !supportsSpellcheck || !supportsDownloadDir);
 
   useEffect(() => {
     if (isDesktopApp) {
@@ -839,148 +847,162 @@ export default function SettingsPage() {
               </button>
             </div>
 
+            {hasMissingDesktopFeatures && (
+              <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825]">
+                <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
+                  {t('settings.desktopUpgradeNotice')}
+                </p>
+              </div>
+            )}
+
             {/* Do Not Disturb */}
-            <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <BellOff className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0 mt-0.5" />
-                  <div className="min-w-0">
+            {supportsDnd && (
+              <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <BellOff className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
+                        {t('settings.dndTitle')}
+                      </p>
+                      <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                        {t('settings.dndDesc')}
+                      </p>
+                    </div>
+                  </div>
+                  {dndState.active && dndState.mode === 'timed' && dndState.until > Date.now() && (
+                    <span className="text-[11px] font-medium text-[#2563EB] dark:text-[#60A5FA] whitespace-nowrap shrink-0">
+                      {t('settings.dndActiveUntil', {
+                        time: new Date(dndState.until).toLocaleTimeString(
+                          isVi ? 'vi-VN' : 'en-US',
+                          { hour: '2-digit', minute: '2-digit' }
+                        ),
+                      })}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      { id: 'off', label: t('settings.dndOff') },
+                      { id: '1h', label: t('settings.dnd1h') },
+                      { id: '8h', label: t('settings.dnd8h') },
+                      { id: 'forever', label: t('settings.dndForever') },
+                    ] as const
+                  ).map((opt) => {
+                    const isActive =
+                      (opt.id === 'off' && dndState.mode === 'off') ||
+                      (opt.id === 'forever' && dndState.mode === 'forever') ||
+                      (dndState.mode === 'timed' &&
+                        opt.id === '1h' &&
+                        dndState.until - Date.now() <= 2 * 60 * 60 * 1000) ||
+                      (dndState.mode === 'timed' &&
+                        opt.id === '8h' &&
+                        dndState.until - Date.now() > 2 * 60 * 60 * 1000);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleDndSelect(opt.id)}
+                        className={`px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer truncate ${
+                          isActive
+                            ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA]'
+                            : 'border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Spellcheck Language */}
+            {supportsSpellcheck && (
+              <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <SpellCheck className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0 mt-0.5" />
+                  <div>
                     <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
-                      {t('settings.dndTitle')}
+                      {t('settings.spellcheckTitle')}
                     </p>
                     <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                      {t('settings.dndDesc')}
+                      {t('settings.spellcheckDesc')}
                     </p>
                   </div>
                 </div>
-                {dndState.active && dndState.mode === 'timed' && dndState.until > Date.now() && (
-                  <span className="text-[11px] font-medium text-[#2563EB] dark:text-[#60A5FA] whitespace-nowrap shrink-0">
-                    {t('settings.dndActiveUntil', {
-                      time: new Date(dndState.until).toLocaleTimeString(
-                        isVi ? 'vi-VN' : 'en-US',
-                        { hour: '2-digit', minute: '2-digit' }
-                      ),
-                    })}
-                  </span>
-                )}
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(
-                  [
-                    { id: 'off', label: t('settings.dndOff') },
-                    { id: '1h', label: t('settings.dnd1h') },
-                    { id: '8h', label: t('settings.dnd8h') },
-                    { id: 'forever', label: t('settings.dndForever') },
-                  ] as const
-                ).map((opt) => {
-                  const isActive =
-                    (opt.id === 'off' && dndState.mode === 'off') ||
-                    (opt.id === 'forever' && dndState.mode === 'forever') ||
-                    (dndState.mode === 'timed' &&
-                      opt.id === '1h' &&
-                      dndState.until - Date.now() <= 2 * 60 * 60 * 1000) ||
-                    (dndState.mode === 'timed' &&
-                      opt.id === '8h' &&
-                      dndState.until - Date.now() > 2 * 60 * 60 * 1000);
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleDndSelect(opt.id)}
-                      className={`px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer truncate ${
-                        isActive
-                          ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA]'
-                          : 'border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Spellcheck Language */}
-            <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] space-y-3">
-              <div className="flex items-start gap-2.5">
-                <SpellCheck className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
-                    {t('settings.spellcheckTitle')}
-                  </p>
-                  <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                    {t('settings.spellcheckDesc')}
-                  </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      { id: 'both', label: t('settings.spellcheckBoth') },
+                      { id: 'vi', label: t('settings.spellcheckVi') },
+                      { id: 'en', label: t('settings.spellcheckEn') },
+                      { id: 'off', label: t('settings.spellcheckOff') },
+                    ] as const
+                  ).map((opt) => {
+                    const isActive = spellcheckMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSpellcheckSelect(opt.id)}
+                        className={`px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer truncate ${
+                          isActive
+                            ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA]'
+                            : 'border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(
-                  [
-                    { id: 'both', label: t('settings.spellcheckBoth') },
-                    { id: 'vi', label: t('settings.spellcheckVi') },
-                    { id: 'en', label: t('settings.spellcheckEn') },
-                    { id: 'off', label: t('settings.spellcheckOff') },
-                  ] as const
-                ).map((opt) => {
-                  const isActive = spellcheckMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleSpellcheckSelect(opt.id)}
-                      className={`px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer truncate ${
-                        isActive
-                          ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA]'
-                          : 'border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            )}
 
             {/* Download Folder */}
-            <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] space-y-3">
-              <div className="flex items-start gap-2.5">
-                <FolderOpen className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0 mt-0.5" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
-                    {t('settings.downloadDirTitle')}
-                  </p>
-                  <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                    {t('settings.downloadDirDesc')}
-                  </p>
+            {supportsDownloadDir && (
+              <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <FolderOpen className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
+                      {t('settings.downloadDirTitle')}
+                    </p>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                      {t('settings.downloadDirDesc')}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                <div
-                  title={downloadDirInfo?.dir || ''}
-                  className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] font-mono text-xs text-[#141413] dark:text-[#F5F4F0] truncate"
-                >
-                  {downloadDirInfo?.dir || t('settings.downloadDirDefault')}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleChooseDownloadDir}
-                    className="px-3.5 py-2 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap"
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div
+                    title={downloadDirInfo?.dir || ''}
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5] dark:bg-[#0C0C0B] font-mono text-xs text-[#141413] dark:text-[#F5F4F0] truncate"
                   >
-                    {t('settings.downloadDirChange')}
-                  </button>
-                  {downloadDirInfo?.isCustom && (
+                    {downloadDirInfo?.dir || t('settings.downloadDirDefault')}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={handleResetDownloadDir}
-                      className="px-3 py-2 rounded-xl text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer whitespace-nowrap"
+                      onClick={handleChooseDownloadDir}
+                      className="px-3.5 py-2 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      {t('settings.downloadDirReset')}
+                      {t('settings.downloadDirChange')}
                     </button>
-                  )}
+                    {downloadDirInfo?.isCustom && (
+                      <button
+                        type="button"
+                        onClick={handleResetDownloadDir}
+                        className="px-3 py-2 rounded-xl text-xs font-medium text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        {t('settings.downloadDirReset')}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </section>
         )}
 

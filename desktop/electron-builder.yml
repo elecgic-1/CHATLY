@@ -21,6 +21,8 @@ extraResources:
     to: icons/tray.png
   - from: updater-window.ps1
     to: updater-window.ps1
+  - from: updater-bin/ChatlyUpdater.exe
+    to: ChatlyUpdater.exe
 protocols:
   - name: Chatly
     schemes:

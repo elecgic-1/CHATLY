@@ -24,6 +24,8 @@ import {
   BellOff,
   FolderOpen,
   SpellCheck,
+  Keyboard,
+  HardDrive,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
@@ -67,7 +69,7 @@ import type {
   ThemeMode,
   UserSettings,
 } from '../../types/chatly';
-import { formatConversationTime } from '../../utils/validation';
+import { formatConversationTime, formatFileSize } from '../../utils/validation';
 
 export default function SettingsPage() {
   const navigate = useNavigate();
@@ -105,6 +107,30 @@ export default function SettingsPage() {
     defaultDir: string;
     isCustom: boolean;
   } | null>(null);
+  const [startMinimized, setStartMinimized] = useState(false);
+  const [shortcutState, setShortcutState] = useState<{
+    ok: boolean;
+    toggleRegistered: boolean;
+    captureRegistered: boolean;
+    config: {
+      toggleEnabled: boolean;
+      toggleAccel: string;
+      captureEnabled: boolean;
+      captureAccel: string;
+    };
+  }>({
+    ok: true,
+    toggleRegistered: true,
+    captureRegistered: true,
+    config: {
+      toggleEnabled: false,
+      toggleAccel: 'CommandOrControl+Shift+C',
+      captureEnabled: true,
+      captureAccel: 'CommandOrControl+Alt+A',
+    },
+  });
+  const [cacheSizeBytes, setCacheSizeBytes] = useState<number | null>(null);
+  const [clearingCache, setClearingCache] = useState(false);
 
   // Permanent account deletion modal state
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -124,8 +150,20 @@ export default function SettingsPage() {
     isDesktopApp && typeof window.chatlyDesktop?.setSpellcheckMode === 'function';
   const supportsDownloadDir =
     isDesktopApp && typeof window.chatlyDesktop?.chooseDownloadDir === 'function';
+  const supportsStartMinimized =
+    isDesktopApp && typeof window.chatlyDesktop?.setStartMinimized === 'function';
+  const supportsGlobalShortcuts =
+    isDesktopApp && typeof window.chatlyDesktop?.setGlobalShortcuts === 'function';
+  const supportsCacheControl =
+    isDesktopApp && typeof window.chatlyDesktop?.clearCache === 'function';
   const hasMissingDesktopFeatures =
     isDesktopApp && (!supportsDnd || !supportsSpellcheck || !supportsDownloadDir);
+  const hasMissingMoreDesktopFeatures =
+    isDesktopApp &&
+    supportsDnd &&
+    supportsSpellcheck &&
+    supportsDownloadDir &&
+    (!supportsStartMinimized || !supportsGlobalShortcuts || !supportsCacheControl);
 
   useEffect(() => {
     if (isDesktopApp) {
@@ -160,6 +198,24 @@ export default function SettingsPage() {
         ?.getDownloadDir?.()
         .then((info) => {
           if (!cancelled && info) setDownloadDirInfo(info);
+        })
+        .catch(() => {});
+      window.chatlyDesktop
+        ?.getStartMinimized?.()
+        .then((enabled) => {
+          if (!cancelled) setStartMinimized(Boolean(enabled));
+        })
+        .catch(() => {});
+      window.chatlyDesktop
+        ?.getGlobalShortcuts?.()
+        .then((res) => {
+          if (!cancelled && res?.config) setShortcutState(res);
+        })
+        .catch(() => {});
+      window.chatlyDesktop
+        ?.getCacheSize?.()
+        .then((bytes) => {
+          if (!cancelled && typeof bytes === 'number') setCacheSizeBytes(bytes);
         })
         .catch(() => {});
       const unsubDnd = window.chatlyDesktop?.onDndChange?.((state) => {
@@ -370,6 +426,45 @@ export default function SettingsPage() {
       if (next) setDownloadDirInfo(next);
     } catch {
       // Ignore bridge error
+    }
+  };
+
+  const handleStartMinimizedToggle = async () => {
+    const setter = window.chatlyDesktop?.setStartMinimized;
+    if (!setter) return;
+    try {
+      const saved = Boolean(await setter(!startMinimized));
+      setStartMinimized(saved);
+    } catch {
+      // Ignore bridge error
+    }
+  };
+
+  const handleUpdateGlobalShortcuts = async (
+    nextConfig: typeof shortcutState.config
+  ) => {
+    const setter = window.chatlyDesktop?.setGlobalShortcuts;
+    if (!setter) return;
+    try {
+      const res = await setter(nextConfig);
+      if (res?.config) setShortcutState(res);
+    } catch {
+      // Ignore bridge error
+    }
+  };
+
+  const handleClearCache = async () => {
+    const clearer = window.chatlyDesktop?.clearCache;
+    if (!clearer || clearingCache) return;
+    setClearingCache(true);
+    try {
+      const nextSize = await clearer();
+      if (typeof nextSize === 'number') setCacheSizeBytes(nextSize);
+      showToast(t('settings.cacheClearedToast'), 'success');
+    } catch {
+      // Ignore bridge error
+    } finally {
+      setClearingCache(false);
     }
   };
 
@@ -1001,6 +1096,201 @@ export default function SettingsPage() {
                     )}
                   </div>
                 </div>
+              </div>
+            )}
+
+            {hasMissingMoreDesktopFeatures && (
+              <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825]">
+                <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
+                  {t('settings.desktopUpgradeMoreNotice')}
+                </p>
+              </div>
+            )}
+
+            {/* Start Minimized to Tray */}
+            {supportsStartMinimized && (
+              <div className="flex items-center justify-between gap-4 pt-4 border-t border-[#E4E4E0] dark:border-[#282825]">
+                <div>
+                  <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
+                    {t('settings.startMinimizedTitle')}
+                  </p>
+                  <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                    {t('settings.startMinimizedDesc')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={startMinimized}
+                  onClick={handleStartMinimizedToggle}
+                  className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
+                    startMinimized ? 'bg-[#2563EB]' : 'bg-[#D5D5CE] dark:bg-[#32322D]'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                      startMinimized ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
+
+            {/* Global Shortcuts */}
+            {supportsGlobalShortcuts && (
+              <div className="pt-4 border-t border-[#E4E4E0] dark:border-[#282825] space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <Keyboard className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
+                      {t('settings.shortcutsTitle')}
+                    </p>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                      {t('settings.shortcutsDesc')}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={shortcutState.config.toggleEnabled}
+                        onClick={() =>
+                          handleUpdateGlobalShortcuts({
+                            ...shortcutState.config,
+                            toggleEnabled: !shortcutState.config.toggleEnabled,
+                          })
+                        }
+                        className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
+                          shortcutState.config.toggleEnabled
+                            ? 'bg-[#2563EB]'
+                            : 'bg-[#D5D5CE] dark:bg-[#32322D]'
+                        }`}
+                      >
+                        <span
+                          className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                            shortcutState.config.toggleEnabled ? 'translate-x-4' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                      <div>
+                        <p className="text-xs font-medium text-[#141413] dark:text-[#F5F4F0]">
+                          {t('settings.shortcutToggleWin')}
+                        </p>
+                        {shortcutState.config.toggleEnabled && !shortcutState.toggleRegistered && (
+                          <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                            {t('settings.shortcutConflict')}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <select
+                      value={shortcutState.config.toggleAccel}
+                      onChange={(e) =>
+                        handleUpdateGlobalShortcuts({
+                          ...shortcutState.config,
+                          toggleAccel: e.target.value,
+                        })
+                      }
+                      className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-1.5 font-mono text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
+                    >
+                      <option value="CommandOrControl+Shift+C">Ctrl + Shift + C</option>
+                      <option value="CommandOrControl+Shift+Space">Ctrl + Shift + Space</option>
+                      <option value="CommandOrControl+Alt+C">Ctrl + Alt + C</option>
+                      <option value="Alt+Shift+C">Alt + Shift + C</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={shortcutState.config.captureEnabled}
+                        onClick={() =>
+                          handleUpdateGlobalShortcuts({
+                            ...shortcutState.config,
+                            captureEnabled: !shortcutState.config.captureEnabled,
+                          })
+                        }
+                        className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
+                          shortcutState.config.captureEnabled
+                            ? 'bg-[#2563EB]'
+                            : 'bg-[#D5D5CE] dark:bg-[#32322D]'
+                        }`}
+                      >
+                        <span
+                          className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                            shortcutState.config.captureEnabled ? 'translate-x-4' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                      <div>
+                        <p className="text-xs font-medium text-[#141413] dark:text-[#F5F4F0]">
+                          {t('settings.shortcutCapture')}
+                        </p>
+                        {shortcutState.config.captureEnabled && !shortcutState.captureRegistered && (
+                          <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                            {t('settings.shortcutConflict')}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <select
+                      value={shortcutState.config.captureAccel}
+                      onChange={(e) =>
+                        handleUpdateGlobalShortcuts({
+                          ...shortcutState.config,
+                          captureAccel: e.target.value,
+                        })
+                      }
+                      className="rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3 py-1.5 font-mono text-xs text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:border-[#2563EB]"
+                    >
+                      <option value="CommandOrControl+Alt+A">Ctrl + Alt + A</option>
+                      <option value="CommandOrControl+Shift+X">Ctrl + Shift + X</option>
+                      <option value="CommandOrControl+Shift+S">Ctrl + Shift + S</option>
+                      <option value="Alt+Shift+A">Alt + Shift + A</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Cache Size & Clear Cache */}
+            {supportsCacheControl && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-[#E4E4E0] dark:border-[#282825]">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <HardDrive className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[#141413] dark:text-[#F5F4F0]">
+                      {t('settings.cacheTitle')}
+                    </p>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                      {t('settings.cacheDesc')}
+                    </p>
+                    {cacheSizeBytes !== null && (
+                      <p className="text-[11px] font-mono text-[#2563EB] dark:text-[#60A5FA] mt-1 tabular-nums">
+                        {t('settings.cacheSizeLabel', {
+                          size: formatFileSize(cacheSizeBytes),
+                        })}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={clearingCache}
+                  onClick={handleClearCache}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                >
+                  {clearingCache && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {clearingCache ? t('settings.clearingCache') : t('settings.clearCacheBtn')}
+                  </span>
+                </button>
               </div>
             )}
           </section>

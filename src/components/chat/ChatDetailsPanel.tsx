@@ -24,10 +24,12 @@ import {
   Clock,
   Lock,
   Flag,
+  QrCode,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { AvatarCropModal, type AvatarOutputSize } from '../common/AvatarCropModal';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { QrShareModal } from '../common/QrShareModal';
 import { StoredFileButton, StoredImage, StoredVideo } from '../common/StoredMedia';
 import { GroupOwnershipModal } from './GroupOwnershipModal';
 import { ReportUserModal } from './ReportUserModal';
@@ -144,6 +146,7 @@ export function ChatDetailsPanel({
   const [bannedProfiles, setBannedProfiles] = useState<Record<string, UserPublicProfile>>({});
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
+  const [inviteQrOpen, setInviteQrOpen] = useState(false);
 
   const isGroup = conversation.type === 'group';
   const isGroupOwner = isGroup && conversation.createdBy === currentUser.uid;
@@ -1149,6 +1152,15 @@ export function ChatDetailsPanel({
                     </button>
                     <button
                       type="button"
+                      onClick={() => setInviteQrOpen(true)}
+                      title={t('qr.groupTitle')}
+                      aria-label={t('qr.groupTitle')}
+                      className="p-1.5 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#181816] text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
                       disabled={inviteBusy}
                       onClick={async () => {
                         setInviteBusy(true);
@@ -1615,6 +1627,19 @@ export function ChatDetailsPanel({
         conversationId={conversation.id}
         onClose={() => setReportTarget(null)}
       />
+
+      {isGroup && conversation.inviteCode && (
+        <QrShareModal
+          open={inviteQrOpen}
+          title={t('qr.groupTitle')}
+          subtitle={t('qr.groupSubtitle', {
+            name: conversation.groupName || t('chat.groupChat'),
+          })}
+          value={`${window.location.origin}/join/${conversation.inviteCode}`}
+          downloadName={`chatly-group-${conversation.inviteCode}.png`}
+          onClose={() => setInviteQrOpen(false)}
+        />
+      )}
     </aside>
   );
 }

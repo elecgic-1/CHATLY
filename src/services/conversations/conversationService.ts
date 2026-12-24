@@ -726,6 +726,20 @@ export async function toggleArchiveConversation(
   }
 }
 
+export async function toggleHideConversation(
+  conversationId: string,
+  uid: string,
+  hidden: boolean
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId, 'members', uid), {
+      hidden,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/members/${uid}`);
+  }
+}
+
 export async function updateConversationLabel(
   conversationId: string,
   uid: string,

@@ -9,12 +9,19 @@ import {
   Phone,
   ChevronRight,
   Lock,
+  EyeOff,
 } from 'lucide-react';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
+import { HiddenChatPinModal } from '../../components/common/HiddenChatPinModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useToast } from '../../contexts/ToastContext';
-import { unblockUser, updateUserProfile } from '../../services/users/userService';
+import {
+  DEFAULT_USER_SETTINGS,
+  unblockUser,
+  updateUserProfile,
+  updateUserSettings,
+} from '../../services/users/userService';
 import type { CallPrivacyScope, PrivacyScope } from '../../types/chatly';
 import {
   getAppLockAutoMinutes,
@@ -26,9 +33,10 @@ import {
   setAppLockPin,
   subscribeAppLockChange,
 } from '../../utils/appLock';
+import { createHiddenChatPinFields, hasHiddenChatPin } from '../../utils/hiddenChat';
 
 export default function PrivacySettingsPage() {
-  const { profile, blockedUsers, friends } = useAuth();
+  const { profile, privateInfo, blockedUsers, friends, refreshPrivateInfo } = useAuth();
   const { t } = useLanguage();
   const { showToast } = useToast();
 
@@ -39,6 +47,8 @@ export default function PrivacySettingsPage() {
   const [confirmPin, setConfirmPin] = useState('');
   const [pinError, setPinError] = useState('');
   const [savingPin, setSavingPin] = useState(false);
+  const [showHiddenPinModal, setShowHiddenPinModal] = useState(false);
+  const [removingHiddenPin, setRemovingHiddenPin] = useState(false);
 
   useEffect(() => {
     return subscribeAppLockChange(() => {
@@ -289,6 +299,80 @@ export default function PrivacySettingsPage() {
             </form>
           )}
         </section>
+
+        {/* Hidden Chat PIN */}
+        {(() => {
+          const hiddenPinSet = hasHiddenChatPin(privateInfo?.settings);
+          const handleSaveHiddenPin = async (pin: string) => {
+            const fields = await createHiddenChatPinFields(pin);
+            await updateUserSettings(profile.uid, {
+              ...(privateInfo?.settings || DEFAULT_USER_SETTINGS),
+              ...fields,
+            });
+            await refreshPrivateInfo();
+            showToast(t('hidden.pinSavedToast'), 'success');
+          };
+          const handleRemoveHiddenPin = async () => {
+            if (removingHiddenPin) return;
+            setRemovingHiddenPin(true);
+            try {
+              const nextSettings = { ...(privateInfo?.settings || DEFAULT_USER_SETTINGS) };
+              delete nextSettings.hiddenChatPinSalt;
+              delete nextSettings.hiddenChatPinHash;
+              await updateUserSettings(profile.uid, nextSettings);
+              await refreshPrivateInfo();
+              showToast(t('hidden.pinRemovedToast'), 'info');
+            } catch (err: unknown) {
+              showToast(t('common.error'), 'error', (err as Error).message);
+            } finally {
+              setRemovingHiddenPin(false);
+            }
+          };
+
+          return (
+            <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <EyeOff className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                      {t('hidden.settingsTitle')}
+                    </h2>
+                    <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5">
+                      {t('hidden.settingsDesc')}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowHiddenPinModal(true)}
+                    className="px-3 py-1.5 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] cursor-pointer"
+                  >
+                    {hiddenPinSet ? t('hidden.changeBtn') : t('hidden.enableBtn')}
+                  </button>
+                  {hiddenPinSet && (
+                    <button
+                      type="button"
+                      disabled={removingHiddenPin}
+                      onClick={handleRemoveHiddenPin}
+                      className="px-3 py-1.5 rounded-xl border border-rose-300/70 dark:border-rose-900/70 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer disabled:opacity-50"
+                    >
+                      {t('hidden.disableBtn')}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <HiddenChatPinModal
+                open={showHiddenPinModal}
+                mode="setup"
+                onSetupPin={handleSaveHiddenPin}
+                onClose={() => setShowHiddenPinModal(false)}
+              />
+            </section>
+          );
+        })()}
 
         {/* Friends & Communication Security */}
         <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 space-y-5">

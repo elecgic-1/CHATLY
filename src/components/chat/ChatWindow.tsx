@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Phone,
   Video,
@@ -36,6 +37,7 @@ import {
   CalendarClock,
   Timer,
   Scissors,
+  Eye,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { ConfirmModal } from '../common/ConfirmModal';
@@ -67,8 +69,14 @@ import {
   isSyntaxHighlightable,
 } from '../../utils/textFilePreview';
 import {
+  clearChatDraft,
+  getChatDraft,
+  setChatDraft,
+} from '../../utils/chatDrafts';
+import {
   deleteMessageForMe,
   editMessageContent,
+  markViewOnceOpened,
   sendMessage,
   setTypingStatus,
   toggleMessageReaction,
@@ -140,6 +148,8 @@ interface ChatWindowProps {
   onScheduleMessage?: (content: string, sendAtMs: number) => Promise<void>;
   onSendScheduledNow?: (item: ScheduledMessageRecord) => Promise<void>;
   onCancelScheduled?: (scheduledId: string) => Promise<void>;
+  initialDroppedFiles?: File[];
+  onConsumedDroppedFiles?: () => void;
 }
 
 function extractMentionedUids(
@@ -186,6 +196,8 @@ export function ChatWindow({
   onScheduleMessage,
   onSendScheduledNow,
   onCancelScheduled,
+  initialDroppedFiles,
+  onConsumedDroppedFiles,
 }: ChatWindowProps) {
   const { showToast } = useToast();
   const { t } = useLanguage();
@@ -224,6 +236,9 @@ export function ChatWindow({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [capturedScreen, setCapturedScreen] = useState<ScreenCapturePayload | null>(null);
   const [capturingScreen, setCapturingScreen] = useState(false);
+  const [sendAsViewOnce, setSendAsViewOnce] = useState(false);
+  const [viewOnceViewerMsg, setViewOnceViewerMsg] = useState<ChatMessage | null>(null);
+  const draftConvIdRef = useRef<string>('');
   const canCaptureScreen =
     typeof window !== 'undefined' && Boolean(window.chatlyDesktop?.captureScreen);
 
@@ -443,9 +458,13 @@ export function ChatWindow({
   ]);
 
   useEffect(() => {
-    setDraft('');
+    const savedDraft = getChatDraft(currentUser.uid, conversation.id);
+    draftConvIdRef.current = conversation.id;
+    setDraft(savedDraft);
     setReplyTo(null);
     setEditingMsg(null);
+    setSendAsViewOnce(false);
+    setViewOnceViewerMsg(null);
     setShowEmojiPicker(false);
     setReactingMessageId(null);
     setSearchTerm('');
@@ -459,7 +478,13 @@ export function ChatWindow({
     prevLastMsgIdRef.current = null;
     programmaticScrollUntilRef.current = 0;
     setShowScrollBottom(false);
-  }, [conversation.id]);
+  }, [conversation.id, currentUser.uid]);
+
+  useEffect(() => {
+    if (draftConvIdRef.current !== conversation.id) return;
+    if (editingMsg) return;
+    setChatDraft(currentUser.uid, conversation.id, draft);
+  }, [draft, conversation.id, currentUser.uid, editingMsg]);
 
   useEffect(() => {
     const el = composerTextareaRef.current;
@@ -741,6 +766,19 @@ export function ChatWindow({
     setPendingUploads((prev) => prev.filter((item) => item.id !== upload.id));
   };
 
+  useEffect(() => {
+    if (!initialDroppedFiles || initialDroppedFiles.length === 0) return;
+    handleFilesSelected(initialDroppedFiles);
+    onConsumedDroppedFiles?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialDroppedFiles]);
+
+  const allPendingVisual =
+    pendingUploads.length > 0 &&
+    pendingUploads.every(
+      (u) => u.file.type.startsWith('image/') || u.file.type.startsWith('video/')
+    );
+
   const handleSendVoiceNote = async (file: File, durationSec: number) => {
     const handle = uploadChatAttachment({
       conversationId: conversation.id,
@@ -820,10 +858,13 @@ export function ChatWindow({
     }
 
     const textToSend = draft;
+    const isSendingViewOnce = sendAsViewOnce && allPendingVisual;
     const mentionedUids = isGroup
       ? extractMentionedUids(textToSend, mentionLookup, currentUser.uid)
       : [];
     setDraft('');
+    clearChatDraft(currentUser.uid, conversation.id);
+    setSendAsViewOnce(false);
     setMentionQuery(null);
     const currentReply = replyTo;
     setReplyTo(null);
@@ -844,6 +885,7 @@ export function ChatWindow({
         conversationTitle: isGroup ? conversation.groupName : undefined,
         mentions: mentionedUids,
         disappearingDurationSec: conversation.disappearingDurationSec,
+        viewOnce: isSendingViewOnce,
       });
     } catch (err: unknown) {
       setDraft(textToSend);
@@ -1502,73 +1544,127 @@ export function ChatWindow({
                         )}
 
                         {!msg.unsent && msg.attachments && msg.attachments.length > 0 && (
-                          <div className={hasOnlyVisualMedia ? 'space-y-1.5' : 'space-y-2 mb-1'}>
-                            {msg.attachments.map((att, aIdx) => {
-                              if (att.kind === 'image') {
+                          msg.viewOnce ? (
+                            (() => {
+                              const hasVideo = msg.attachments.some((a) => a.kind === 'video');
+                              const mediaLabel = hasVideo ? t('viewOnce.video') : t('viewOnce.photo');
+                              const openedByMe = Boolean(msg.viewOnceOpenedBy?.includes(currentUser.uid));
+
+                              if (isMine) {
                                 return (
-                                  <button
-                                    key={`${att.storagePath}-${aIdx}`}
-                                    type="button"
-                                    onClick={() => onOpenLightbox(att.url, att.name, 'image')}
-                                    className={`block overflow-hidden max-w-xs cursor-pointer ${
-                                      isStandaloneVisualMedia ? 'rounded-2xl' : hasOnlyVisualMedia ? 'w-full' : 'rounded-xl'
-                                    }`}
-                                  >
-                                    <StoredImage
+                                  <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/15 border border-white/20 text-xs mb-1">
+                                    <span className="w-6 h-6 rounded-full border border-dashed border-current flex items-center justify-center font-mono text-[10px] font-bold shrink-0">
+                                      1
+                                    </span>
+                                    <div className="min-w-0">
+                                      <p className="font-semibold truncate">{mediaLabel}</p>
+                                      <p className="text-[10px] opacity-80">{t('viewOnce.sentHint')}</p>
+                                    </div>
+                                  </div>
+                                );
+                              }
+
+                              if (openedByMe) {
+                                return (
+                                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[#DFDFDA] dark:border-[#2C2C28] bg-[#F7F7F5]/60 dark:bg-[#0C0C0B]/60 text-xs text-[#85847E] dark:text-[#9A9A92] italic mb-1">
+                                    <span className="w-5 h-5 rounded-full border border-dashed border-current flex items-center justify-center font-mono text-[10px] shrink-0">
+                                      1
+                                    </span>
+                                    <span>{t('viewOnce.opened')}</span>
+                                  </div>
+                                );
+                              }
+
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setViewOnceViewerMsg(msg);
+                                    markViewOnceOpened(conversation.id, msg.id, currentUser.uid).catch(
+                                      () => {}
+                                    );
+                                  }}
+                                  className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-[#2563EB]/10 hover:bg-[#2563EB]/16 border border-[#2563EB]/25 text-xs text-[#2563EB] dark:text-[#60A5FA] transition-colors cursor-pointer mb-1 text-left"
+                                >
+                                  <span className="w-6 h-6 rounded-full border-2 border-[#2563EB] dark:border-[#60A5FA] flex items-center justify-center font-mono text-[10px] font-bold shrink-0">
+                                    1
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="font-semibold truncate">{mediaLabel}</p>
+                                    <p className="text-[10px] opacity-80">{t('viewOnce.tapToView')}</p>
+                                  </div>
+                                </button>
+                              );
+                            })()
+                          ) : (
+                            <div className={hasOnlyVisualMedia ? 'space-y-1.5' : 'space-y-2 mb-1'}>
+                              {msg.attachments.map((att, aIdx) => {
+                                if (att.kind === 'image') {
+                                  return (
+                                    <button
+                                      key={`${att.storagePath}-${aIdx}`}
+                                      type="button"
+                                      onClick={() => onOpenLightbox(att.url, att.name, 'image')}
+                                      className={`block overflow-hidden max-w-xs cursor-pointer ${
+                                        isStandaloneVisualMedia ? 'rounded-2xl' : hasOnlyVisualMedia ? 'w-full' : 'rounded-xl'
+                                      }`}
+                                    >
+                                      <StoredImage
+                                        url={att.url}
+                                        alt={att.name}
+                                        className={`block max-h-72 object-cover ${
+                                          isStandaloneVisualMedia
+                                            ? 'w-auto rounded-2xl'
+                                            : hasOnlyVisualMedia
+                                              ? 'w-full'
+                                              : 'w-auto rounded-xl'
+                                        }`}
+                                      />
+                                    </button>
+                                  );
+                                }
+                                if (att.kind === 'video') {
+                                  return (
+                                    <StoredVideo
+                                      key={`${att.storagePath}-${aIdx}`}
                                       url={att.url}
-                                      alt={att.name}
-                                      className={`block max-h-72 object-cover ${
-                                        isStandaloneVisualMedia
-                                          ? 'w-auto rounded-2xl'
-                                          : hasOnlyVisualMedia
-                                            ? 'w-full'
-                                            : 'w-auto rounded-xl'
+                                      controls
+                                      className={`block max-h-72 max-w-xs bg-black ${
+                                        isStandaloneVisualMedia ? 'rounded-2xl' : hasOnlyVisualMedia ? 'w-full' : 'rounded-xl'
                                       }`}
                                     />
-                                  </button>
-                                );
-                              }
-                              if (att.kind === 'video') {
+                                  );
+                                }
+                                if (att.kind === 'audio') {
+                                  return (
+                                    <VoiceMessageBubble
+                                      key={`${att.storagePath}-${aIdx}`}
+                                      url={att.url}
+                                      durationSec={att.durationSec}
+                                      isMine={isMine}
+                                    />
+                                  );
+                                }
                                 return (
-                                  <StoredVideo
+                                  <StoredFileButton
                                     key={`${att.storagePath}-${aIdx}`}
                                     url={att.url}
-                                    controls
-                                    className={`block max-h-72 max-w-xs bg-black ${
-                                      isStandaloneVisualMedia ? 'rounded-2xl' : hasOnlyVisualMedia ? 'w-full' : 'rounded-xl'
-                                    }`}
+                                    name={att.name}
+                                    size={att.size}
+                                    mimeType={att.mimeType}
+                                    variant={isMine ? 'mine' : 'other'}
+                                    onMissing={() =>
+                                      showToast(
+                                        t('chat.mediaUnavailable'),
+                                        'error',
+                                        t('cw.oldFileMissing')
+                                      )
+                                    }
                                   />
                                 );
-                              }
-                              if (att.kind === 'audio') {
-                                return (
-                                  <VoiceMessageBubble
-                                    key={`${att.storagePath}-${aIdx}`}
-                                    url={att.url}
-                                    durationSec={att.durationSec}
-                                    isMine={isMine}
-                                  />
-                                );
-                              }
-                              return (
-                                <StoredFileButton
-                                  key={`${att.storagePath}-${aIdx}`}
-                                  url={att.url}
-                                  name={att.name}
-                                  size={att.size}
-                                  mimeType={att.mimeType}
-                                  variant={isMine ? 'mine' : 'other'}
-                                  onMissing={() =>
-                                    showToast(
-                                      t('chat.mediaUnavailable'),
-                                      'error',
-                                      t('cw.oldFileMissing')
-                                    )
-                                  }
-                                />
-                              );
-                            })}
-                          </div>
+                              })}
+                            </div>
+                          )
                         )}
 
                         {msg.content && msg.type !== 'poll' && (
@@ -2071,6 +2167,28 @@ export function ChatWindow({
                     </div>
                   );
                 })}
+                {allPendingVisual && (
+                  <button
+                    type="button"
+                    onClick={() => setSendAsViewOnce((v) => !v)}
+                    title={t('viewOnce.toggleHint')}
+                    className={`self-center inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
+                      sendAsViewOnce
+                        ? 'border-[#2563EB] bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA]'
+                        : 'border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                    }`}
+                  >
+                    <span
+                      className={`w-4 h-4 rounded-full border flex items-center justify-center font-mono text-[9px] font-bold ${
+                        sendAsViewOnce ? 'border-[#2563EB] dark:border-[#60A5FA]' : 'border-current'
+                      }`}
+                    >
+                      1
+                    </span>
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>{t('viewOnce.toggle')}</span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -2472,6 +2590,65 @@ export function ChatWindow({
         onRetake={handleCaptureScreen}
         onClose={() => setCapturedScreen(null)}
       />
+
+      {viewOnceViewerMsg &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setViewOnceViewerMsg(null)}
+            onContextMenu={(e) => e.preventDefault()}
+            className="fixed inset-0 z-[150] flex flex-col items-center justify-center bg-black/92 p-4 select-none"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="w-full max-w-4xl flex items-center justify-between gap-3 mb-3 px-2">
+              <div className="flex items-center gap-2 text-white/90 text-xs">
+                <span className="w-5 h-5 rounded-full border border-white/60 flex items-center justify-center font-mono text-[10px] font-bold">
+                  1
+                </span>
+                <span>{t('viewOnce.modalNotice')}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewOnceViewerMsg(null)}
+                aria-label={t('common.cancel')}
+                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex flex-col items-center gap-3 max-h-[82vh] max-w-full overflow-auto"
+            >
+              {(viewOnceViewerMsg.attachments || []).map((att, idx) =>
+                att.kind === 'video' ? (
+                  <StoredVideo
+                    key={`${att.storagePath}-${idx}`}
+                    url={att.url}
+                    controls
+                    controlsList="nodownload"
+                    className="max-h-[78vh] max-w-full rounded-xl bg-black"
+                  />
+                ) : (
+                  <StoredImage
+                    key={`${att.storagePath}-${idx}`}
+                    url={att.url}
+                    alt={att.name}
+                    draggable={false}
+                    className="max-h-[78vh] max-w-full object-contain rounded-xl"
+                  />
+                )
+              )}
+              {viewOnceViewerMsg.content && (
+                <p className="text-sm text-white/90 text-center max-w-lg px-4">
+                  {viewOnceViewerMsg.content}
+                </p>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </section>
   );
 }

@@ -38,11 +38,13 @@ import { CreatePollModal } from '../../components/chat/CreatePollModal';
 import { StatusNoteModal } from '../../components/chat/StatusNoteModal';
 import { ForwardModal } from '../../components/chat/ForwardModal';
 import { ReportUserModal } from '../../components/chat/ReportUserModal';
+import { HiddenChatPinModal } from '../../components/common/HiddenChatPinModal';
 import {
   getOrCreateDirectConversation,
   subscribeConversationMembers,
   subscribeUserConversations,
   toggleArchiveConversation,
+  toggleHideConversation,
   togglePinConversation,
   updateConversationLabel,
 } from '../../services/conversations/conversationService';
@@ -81,6 +83,15 @@ import {
   setAppLocked,
   subscribeAppLockChange,
 } from '../../utils/appLock';
+import {
+  getAllChatDrafts,
+  subscribeChatDrafts,
+} from '../../utils/chatDrafts';
+import {
+  createHiddenChatPinFields,
+  hasHiddenChatPin,
+  verifyHiddenChatPin,
+} from '../../utils/hiddenChat';
 import type {
   ChatMessage,
   Conversation,
@@ -116,9 +127,18 @@ export default function MainChatPage() {
   const [pinnedMap, setPinnedMap] = useState<Record<string, boolean>>({});
   const [pinnedAtMap, setPinnedAtMap] = useState<Record<string, number>>({});
   const [archivedMap, setArchivedMap] = useState<Record<string, boolean>>({});
+  const [hiddenMap, setHiddenMap] = useState<Record<string, boolean>>({});
+  const [draftsMap, setDraftsMap] = useState<Record<string, string>>({});
   const [labelMap, setLabelMap] = useState<Record<string, ConversationLabel>>({});
   const [scheduledMessages, setScheduledMessages] = useState<ScheduledMessageRecord[]>([]);
   const [pinConfigured, setPinConfigured] = useState(() => hasAppLockPin());
+  const [pendingDrop, setPendingDrop] = useState<{ convId: string; files: File[] } | null>(null);
+  const [authorizedHiddenConvId, setAuthorizedHiddenConvId] = useState<string | null>(null);
+  const [hiddenPinModal, setHiddenPinModal] = useState<{
+    open: boolean;
+    mode: 'unlock' | 'setup';
+    targetConvId: string | null;
+  }>({ open: false, mode: 'unlock', targetConvId: null });
   const [activeMembers, setActiveMembers] = useState<ConversationMember[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [oldestSnap, setOldestSnap] = useState<QueryDocumentSnapshot | null>(null);
@@ -177,7 +197,10 @@ export default function MainChatPage() {
   const sendingScheduledIdsRef = useRef<Set<string>>(new Set());
   const conversationsRef = useRef<Conversation[]>(conversations);
   conversationsRef.current = conversations;
+  const hiddenMapRef = useRef<Record<string, boolean>>(hiddenMap);
+  hiddenMapRef.current = hiddenMap;
   const soundEnabled = privateInfo?.settings?.soundEnabled !== false;
+  const hiddenPinConfigured = hasHiddenChatPin(privateInfo?.settings);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === routeConvId) || null,
@@ -213,6 +236,11 @@ export default function MainChatPage() {
           c.lastMessageSenderId !== profile.uid
         ) {
           const isMuted = Boolean(mutedMap[c.id]);
+          const isHidden = Boolean(hiddenMapRef.current[c.id]);
+          if (isHidden) {
+            prevLastMsgIdsRef.current[c.id] = key;
+            continue;
+          }
           if (soundEnabled && !isMuted) {
             playChimeSound('message');
           }
@@ -316,6 +344,7 @@ export default function MainChatPage() {
               [c.id]: data.pinnedAt?.toMillis?.() ?? 0,
             }));
             setArchivedMap((prev) => ({ ...prev, [c.id]: Boolean(data.archived) }));
+            setHiddenMap((prev) => ({ ...prev, [c.id]: Boolean(data.hidden) }));
             setLabelMap((prev) => ({
               ...prev,
               [c.id]: (data.label as ConversationLabel) || '',
@@ -334,6 +363,23 @@ export default function MainChatPage() {
       setPinConfigured(hasAppLockPin());
     });
   }, []);
+
+  // Track per-conversation auto-saved drafts
+  useEffect(() => {
+    if (!profile?.uid) {
+      setDraftsMap({});
+      return;
+    }
+    setDraftsMap(getAllChatDrafts(profile.uid));
+    return subscribeChatDrafts(profile.uid, setDraftsMap);
+  }, [profile?.uid]);
+
+  // Re-lock hidden chat authorization when navigating away
+  useEffect(() => {
+    if (authorizedHiddenConvId && routeConvId !== authorizedHiddenConvId) {
+      setAuthorizedHiddenConvId(null);
+    }
+  }, [routeConvId, authorizedHiddenConvId]);
 
   // Subscribe to pending scheduled messages owned by the current user
   useEffect(() => {
@@ -382,10 +428,14 @@ export default function MainChatPage() {
     return () => window.clearInterval(timer);
   }, [profile, scheduledMessages]);
 
-  // Sync unread count to browser tab title & Electron desktop tray/taskbar
+  // Sync unread count to browser tab title & Electron desktop tray/taskbar (exclude hidden chats)
   const totalUnreadMessages = useMemo(
-    () => Object.values(unreadMap).reduce((sum, n) => sum + (n > 0 ? n : 0), 0),
-    [unreadMap]
+    () =>
+      Object.entries(unreadMap).reduce(
+        (sum, [cid, n]) => sum + (!hiddenMap[cid] && n > 0 ? n : 0),
+        0
+      ),
+    [unreadMap, hiddenMap]
   );
 
   useEffect(() => {
@@ -482,8 +532,13 @@ export default function MainChatPage() {
   const activeContactsCount = Object.values(profilesMap).filter(
     (u) => u.uid !== profile.uid && canSeePresence(u, friendIds.has(u.uid))
   ).length;
-  const groupCount = conversations.filter((c) => c.type === 'group').length;
-  const recentConversations = conversations.slice(0, 3);
+  const groupCount = conversations.filter((c) => c.type === 'group' && !hiddenMap[c.id]).length;
+  const recentConversations = conversations.filter((c) => !hiddenMap[c.id]).slice(0, 3);
+  const isActiveConversationLocked = Boolean(
+    activeConversation &&
+      hiddenMap[activeConversation.id] &&
+      authorizedHiddenConvId !== activeConversation.id
+  );
 
   const handleLoadOlder = async () => {
     if (!routeConvId || !oldestSnap || loadingOlder) return;
@@ -771,11 +826,25 @@ export default function MainChatPage() {
               pinnedMap={pinnedMap}
               pinnedAtMap={pinnedAtMap}
               archivedMap={archivedMap}
+              hiddenMap={hiddenMap}
+              draftsMap={draftsMap}
+              hiddenPinConfigured={hiddenPinConfigured}
               labelMap={labelMap}
               activeConversationId={routeConvId || null}
               collapsed={sidebarCollapsed}
               onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-              onSelectConversation={(id) => navigate(`/chat/${id}`)}
+              onSelectConversation={(id, skipHiddenPin) => {
+                if (hiddenMap[id] && !skipHiddenPin && authorizedHiddenConvId !== id) {
+                  if (hiddenPinConfigured) {
+                    setHiddenPinModal({ open: true, mode: 'unlock', targetConvId: id });
+                    return;
+                  }
+                }
+                if (hiddenMap[id]) {
+                  setAuthorizedHiddenConvId(id);
+                }
+                navigate(`/chat/${id}`);
+              }}
               onTogglePin={(convId, nextPinned) => {
                 togglePinConversation(convId, profile.uid, nextPinned).catch((err: unknown) =>
                   showToast(t('common.error'), 'error', (err as Error).message)
@@ -792,6 +861,33 @@ export default function MainChatPage() {
                   .catch((err: unknown) =>
                     showToast(t('common.error'), 'error', (err as Error).message)
                   );
+              }}
+              onToggleHide={(convId, nextHidden) => {
+                if (nextHidden && !hiddenPinConfigured) {
+                  setHiddenPinModal({ open: true, mode: 'setup', targetConvId: convId });
+                  return;
+                }
+                toggleHideConversation(convId, profile.uid, nextHidden)
+                  .then(() => {
+                    if (nextHidden) {
+                      if (routeConvId === convId) navigate('/chat');
+                      if (authorizedHiddenConvId === convId) setAuthorizedHiddenConvId(null);
+                      showToast(t('hidden.hiddenToast'), 'info');
+                    } else {
+                      showToast(t('hidden.unhiddenToast'), 'info');
+                    }
+                  })
+                  .catch((err: unknown) =>
+                    showToast(t('common.error'), 'error', (err as Error).message)
+                  );
+              }}
+              onVerifyHiddenPin={(pin) => verifyHiddenChatPin(pin, privateInfo?.settings)}
+              onDropFilesOnConversation={(convId, files) => {
+                if (files.length === 0) return;
+                setPendingDrop({ convId, files });
+                if (routeConvId !== convId) {
+                  navigate(`/chat/${convId}`);
+                }
               }}
               onChangeLabel={(convId, nextLabel) => {
                 updateConversationLabel(convId, profile.uid, nextLabel).catch((err: unknown) =>
@@ -869,7 +965,34 @@ export default function MainChatPage() {
             routeConvId ? 'flex' : 'hidden lg:flex'
           } flex-1 min-w-0 h-full overflow-hidden lg:rounded-2xl lg:border lg:border-[#DFDFDA] dark:lg:border-[#242421] bg-[#F7F7F5] dark:bg-[#111110] lg:shadow-[0_1px_2px_rgba(20,20,19,0.03)]`}
         >
-          {activeConversation ? (
+          {activeConversation && isActiveConversationLocked ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center">
+                <Lock className="w-7 h-7" />
+              </div>
+              <div className="space-y-1 max-w-xs">
+                <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                  {t('hidden.unlockTitle')}
+                </h2>
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                  {t('hidden.unlockDesc')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setHiddenPinModal({
+                    open: true,
+                    mode: 'unlock',
+                    targetConvId: activeConversation.id,
+                  })
+                }
+                className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold cursor-pointer"
+              >
+                {t('hidden.unlockBtn')}
+              </button>
+            </div>
+          ) : activeConversation ? (
             <ChatWindow
               conversation={activeConversation}
               currentUser={profile}
@@ -970,6 +1093,10 @@ export default function MainChatPage() {
                 await deleteScheduledMessage(scheduledId);
                 showToast(t('schedule.cancelledToast'), 'info');
               }}
+              initialDroppedFiles={
+                pendingDrop?.convId === activeConversation.id ? pendingDrop.files : undefined
+              }
+              onConsumedDroppedFiles={() => setPendingDrop(null)}
             />
           ) : (
             <div className="flex-1 overflow-y-auto chat-canvas-bg p-8 xl:p-12 flex items-center justify-center">
@@ -1253,6 +1380,37 @@ export default function MainChatPage() {
         target={sidebarReportTarget?.user || null}
         conversationId={sidebarReportTarget?.conversationId}
         onClose={() => setSidebarReportTarget(null)}
+      />
+
+      <HiddenChatPinModal
+        open={hiddenPinModal.open}
+        mode={hiddenPinModal.mode}
+        onVerifyPin={async (pin) => {
+          const ok = await verifyHiddenChatPin(pin, privateInfo?.settings);
+          if (ok && hiddenPinModal.targetConvId) {
+            const targetId = hiddenPinModal.targetConvId;
+            setAuthorizedHiddenConvId(targetId);
+            setHiddenPinModal({ open: false, mode: 'unlock', targetConvId: null });
+            navigate(`/chat/${targetId}`);
+          }
+          return ok;
+        }}
+        onSetupPin={async (pin) => {
+          const fields = await createHiddenChatPinFields(pin);
+          await updateUserSettings(profile.uid, {
+            ...(privateInfo?.settings || DEFAULT_USER_SETTINGS),
+            ...fields,
+          });
+          await refreshPrivateInfo();
+          showToast(t('hidden.pinSavedToast'), 'success');
+          if (hiddenPinModal.targetConvId) {
+            const convToHide = hiddenPinModal.targetConvId;
+            await toggleHideConversation(convToHide, profile.uid, true);
+            if (routeConvId === convToHide) navigate('/chat');
+            showToast(t('hidden.hiddenToast'), 'info');
+          }
+        }}
+        onClose={() => setHiddenPinModal({ open: false, mode: 'unlock', targetConvId: null })}
       />
 
       {/* Lightbox Image & Video Preview */}

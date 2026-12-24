@@ -122,6 +122,37 @@ export interface ChatlyDesktopBridge {
       state: 'progressing' | 'completed' | 'cancelled' | 'interrupted';
     }) => void
   ) => () => void;
+  getStartMinimized?: () => Promise<boolean>;
+  setStartMinimized?: (enabled: boolean) => Promise<boolean>;
+  getGlobalShortcuts?: () => Promise<{
+    ok: boolean;
+    toggleRegistered: boolean;
+    captureRegistered: boolean;
+    config: {
+      toggleEnabled: boolean;
+      toggleAccel: string;
+      captureEnabled: boolean;
+      captureAccel: string;
+    };
+  }>;
+  setGlobalShortcuts?: (config: {
+    toggleEnabled: boolean;
+    toggleAccel: string;
+    captureEnabled: boolean;
+    captureAccel: string;
+  }) => Promise<{
+    ok: boolean;
+    toggleRegistered: boolean;
+    captureRegistered: boolean;
+    config: {
+      toggleEnabled: boolean;
+      toggleAccel: string;
+      captureEnabled: boolean;
+      captureAccel: string;
+    };
+  }>;
+  getCacheSize?: () => Promise<number>;
+  clearCache?: () => Promise<number>;
 }
 
 declare global {

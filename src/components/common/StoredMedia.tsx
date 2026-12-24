@@ -30,6 +30,7 @@ interface StoredImageProps {
   className?: string;
   fallbackClassName?: string;
   compact?: boolean;
+  draggable?: boolean;
 }
 
 export function StoredImage({
@@ -38,6 +39,7 @@ export function StoredImage({
   className = '',
   fallbackClassName = '',
   compact = false,
+  draggable,
 }: StoredImageProps) {
   const { language } = useLanguage();
   const { resolvedUrl, loading, missing } = useStoredMediaUrl(url);
@@ -77,6 +79,7 @@ export function StoredImage({
       src={resolvedUrl}
       alt={alt}
       referrerPolicy="no-referrer"
+      draggable={draggable}
       onError={() => setImgError(true)}
       className={className}
     />
@@ -89,6 +92,7 @@ interface StoredVideoProps {
   autoPlay?: boolean;
   className?: string;
   compact?: boolean;
+  controlsList?: string;
 }
 
 export function StoredVideo({
@@ -97,6 +101,7 @@ export function StoredVideo({
   autoPlay = false,
   className = '',
   compact = false,
+  controlsList,
 }: StoredVideoProps) {
   const { language } = useLanguage();
   const { resolvedUrl, loading, missing } = useStoredMediaUrl(url);
@@ -136,6 +141,7 @@ export function StoredVideo({
       src={resolvedUrl}
       controls={controls}
       autoPlay={autoPlay}
+      controlsList={controlsList}
       onError={() => setVidError(true)}
       className={className}
     />

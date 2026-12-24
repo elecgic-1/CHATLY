@@ -1484,6 +1484,71 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'settings.downloadDirReset': 'Reset',
     'settings.downloadDirDefault': 'Default',
     'settings.desktopUpgradeNotice': 'Update Chatly Desktop to enable Do Not Disturb, spellcheck language, and custom download folder.',
+
+    // Drafts
+    'sidebar.draftPrefix': 'Draft: ',
+
+    // QR Code Sharing
+    'qr.copyLink': 'Copy link',
+    'qr.download': 'Save QR',
+    'qr.showQr': 'QR code',
+    'qr.profileTitle': 'My QR Code',
+    'qr.profileSubtitle': 'Scan to find @{username} on Chatly',
+    'qr.groupTitle': 'Group Invite QR',
+    'qr.groupSubtitle': 'Scan to join {name}',
+
+    // View Once Media
+    'viewOnce.toggle': 'View once',
+    'viewOnce.toggleHint': 'Recipients can only open this photo or video once',
+    'viewOnce.photo': 'View-once photo',
+    'viewOnce.video': 'View-once video',
+    'viewOnce.tapToView': 'Tap to view once',
+    'viewOnce.opened': 'Opened',
+    'viewOnce.sentHint': 'Sent as view once',
+    'viewOnce.modalNotice': 'This media disappears after you close it.',
+
+    // Hidden Chats (PIN-protected)
+    'hidden.hideChat': 'Hide chat',
+    'hidden.unhideChat': 'Unhide chat',
+    'hidden.hiddenToast': 'Chat hidden. Find it by searching its name or your Hidden Chat PIN.',
+    'hidden.unhiddenToast': 'Chat moved back to your inbox.',
+    'hidden.listHeader': 'Hidden chats',
+    'hidden.hideListBtn': 'Lock',
+    'hidden.lockedPreview': 'Hidden chat · PIN required',
+    'hidden.unlockTitle': 'Unlock hidden chat',
+    'hidden.unlockDesc': 'Enter your Hidden Chat PIN to continue.',
+    'hidden.unlockBtn': 'Unlock',
+    'hidden.wrongPin': 'Incorrect Hidden Chat PIN.',
+    'hidden.setupTitle': 'Set Hidden Chat PIN',
+    'hidden.setupDesc': 'Create a separate 4–6 digit PIN (different from App Lock).',
+    'hidden.savePinBtn': 'Save PIN',
+    'hidden.mustDifferFromAppLock': 'Hidden Chat PIN must be different from your App Lock PIN.',
+    'hidden.settingsTitle': 'Hidden Chat PIN',
+    'hidden.settingsDesc': 'Hide specific chats behind a separate PIN. Search the chat name or type this PIN in chat search to reveal them.',
+    'hidden.pinSavedToast': 'Hidden Chat PIN saved.',
+    'hidden.pinRemovedToast': 'Hidden Chat PIN removed.',
+    'hidden.enableBtn': 'Set PIN',
+    'hidden.changeBtn': 'Change PIN',
+    'hidden.disableBtn': 'Remove PIN',
+
+    // Sidebar Drag & Drop
+    'sidebar.dropToSend': 'Drop to send files here',
+
+    // Desktop Settings: Start Minimized, Global Shortcuts, Cache
+    'settings.startMinimizedTitle': 'Start minimized to tray',
+    'settings.startMinimizedDesc': 'When launched at Windows sign-in, stay quietly in the system tray.',
+    'settings.shortcutsTitle': 'Global shortcuts',
+    'settings.shortcutsDesc': 'Control Chatly even when working in another app.',
+    'settings.shortcutToggleWin': 'Show / hide Chatly window',
+    'settings.shortcutCapture': 'Quick screen capture',
+    'settings.shortcutConflict': 'Shortcut is already in use by another app.',
+    'settings.cacheTitle': 'Cache & temporary data',
+    'settings.cacheDesc': 'Clear cached images and files to free disk space. Your account stays signed in.',
+    'settings.cacheSizeLabel': 'Cache size: {size}',
+    'settings.clearCacheBtn': 'Clear cache',
+    'settings.clearingCache': 'Clearing...',
+    'settings.cacheClearedToast': 'Desktop cache cleared.',
+    'settings.desktopUpgradeMoreNotice': 'Update Chatly Desktop to use Start minimized, Global shortcuts, and Clear cache.',
   },
   vi: {
     // Common
@@ -2967,5 +3032,70 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'settings.downloadDirReset': 'Mặc định',
     'settings.downloadDirDefault': 'Mặc định',
     'settings.desktopUpgradeNotice': 'Hãy cập nhật Chatly Desktop lên bản mới nhất để dùng Không làm phiền, Kiểm tra chính tả và chọn Thư mục tải xuống.',
+
+    // Drafts
+    'sidebar.draftPrefix': 'Nháp: ',
+
+    // QR Code Sharing
+    'qr.copyLink': 'Sao chép link',
+    'qr.download': 'Lưu mã QR',
+    'qr.showQr': 'Mã QR',
+    'qr.profileTitle': 'Mã QR của tôi',
+    'qr.profileSubtitle': 'Quét để tìm @{username} trên Chatly',
+    'qr.groupTitle': 'Mã QR mời nhóm',
+    'qr.groupSubtitle': 'Quét để tham gia {name}',
+
+    // View Once Media
+    'viewOnce.toggle': 'Xem 1 lần',
+    'viewOnce.toggleHint': 'Người nhận chỉ mở xem ảnh/video này được 1 lần',
+    'viewOnce.photo': 'Ảnh xem 1 lần',
+    'viewOnce.video': 'Video xem 1 lần',
+    'viewOnce.tapToView': 'Nhấn để xem 1 lần',
+    'viewOnce.opened': 'Đã mở xem',
+    'viewOnce.sentHint': 'Đã gửi dạng xem 1 lần',
+    'viewOnce.modalNotice': 'Nội dung sẽ không thể mở lại sau khi bạn đóng.',
+
+    // Hidden Chats (PIN-protected)
+    'hidden.hideChat': 'Ẩn đoạn chat',
+    'hidden.unhideChat': 'Bỏ ẩn đoạn chat',
+    'hidden.hiddenToast': 'Đã ẩn chat. Tìm tên trong ô tìm kiếm hoặc nhập mã PIN chat ẩn để mở.',
+    'hidden.unhiddenToast': 'Đã đưa đoạn chat trở lại danh sách.',
+    'hidden.listHeader': 'Đoạn chat đã ẩn',
+    'hidden.hideListBtn': 'Ẩn lại',
+    'hidden.lockedPreview': 'Chat ẩn · Cần mã PIN',
+    'hidden.unlockTitle': 'Mở khóa chat ẩn',
+    'hidden.unlockDesc': 'Nhập mã PIN chat ẩn để tiếp tục.',
+    'hidden.unlockBtn': 'Mở khóa',
+    'hidden.wrongPin': 'Mã PIN chat ẩn không đúng.',
+    'hidden.setupTitle': 'Đặt mã PIN chat ẩn',
+    'hidden.setupDesc': 'Tạo mã PIN riêng 4–6 số (khác mã PIN khóa app).',
+    'hidden.savePinBtn': 'Lưu mã PIN',
+    'hidden.mustDifferFromAppLock': 'Mã PIN chat ẩn phải khác mã PIN khóa app.',
+    'hidden.settingsTitle': 'Mã PIN chat ẩn',
+    'hidden.settingsDesc': 'Ẩn các cuộc trò chuyện riêng tư bằng một mã PIN khác với khóa app. Tìm tên chat hoặc nhập mã PIN này vào ô tìm kiếm để mở.',
+    'hidden.pinSavedToast': 'Đã lưu mã PIN chat ẩn.',
+    'hidden.pinRemovedToast': 'Đã gỡ mã PIN chat ẩn.',
+    'hidden.enableBtn': 'Đặt mã PIN',
+    'hidden.changeBtn': 'Đổi mã PIN',
+    'hidden.disableBtn': 'Gỡ mã PIN',
+
+    // Sidebar Drag & Drop
+    'sidebar.dropToSend': 'Thả tệp vào đây để gửi',
+
+    // Desktop Settings: Start Minimized, Global Shortcuts, Cache
+    'settings.startMinimizedTitle': 'Khởi động thu nhỏ xuống khay',
+    'settings.startMinimizedDesc': 'Khi tự mở cùng Windows, app sẽ chạy gọn dưới khay hệ thống.',
+    'settings.shortcutsTitle': 'Phím tắt toàn cục',
+    'settings.shortcutsDesc': 'Dùng nhanh Chatly ngay cả khi đang mở ứng dụng khác.',
+    'settings.shortcutToggleWin': 'Hiện / ẩn cửa sổ Chatly',
+    'settings.shortcutCapture': 'Chụp màn hình nhanh',
+    'settings.shortcutConflict': 'Tổ hợp phím đang bị ứng dụng khác chiếm dụng.',
+    'settings.cacheTitle': 'Bộ nhớ đệm (Cache)',
+    'settings.cacheDesc': 'Xóa dữ liệu tạm để giải phóng dung lượng. Tài khoản vẫn giữ đăng nhập.',
+    'settings.cacheSizeLabel': 'Dung lượng tạm: {size}',
+    'settings.clearCacheBtn': 'Xóa cache',
+    'settings.clearingCache': 'Đang xóa...',
+    'settings.cacheClearedToast': 'Đã xóa bộ nhớ đệm.',
+    'settings.desktopUpgradeMoreNotice': 'Hãy cập nhật Chatly Desktop để dùng Khởi động thu nhỏ, Phím tắt toàn cục và Xóa cache.',
   },
 };

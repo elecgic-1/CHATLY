@@ -14,6 +14,9 @@ import {
   MoreHorizontal,
   Flag,
   Tag,
+  EyeOff,
+  Eye,
+  Lock,
 } from 'lucide-react';
 import { ChatlyLogo } from '../common/ChatlyLogo';
 import { Avatar } from '../common/Avatar';
@@ -72,13 +75,19 @@ interface ChatSidebarProps {
   pinnedMap: Record<string, boolean>;
   pinnedAtMap: Record<string, number>;
   archivedMap: Record<string, boolean>;
+  hiddenMap: Record<string, boolean>;
+  draftsMap: Record<string, string>;
+  hiddenPinConfigured: boolean;
   labelMap: Record<string, ConversationLabel>;
   activeConversationId: string | null;
   collapsed: boolean;
   onToggleCollapse: () => void;
-  onSelectConversation: (conversationId: string) => void;
+  onSelectConversation: (conversationId: string, skipHiddenPin?: boolean) => void;
   onTogglePin: (conversationId: string, pinned: boolean) => void;
   onToggleArchive: (conversationId: string, archived: boolean) => void;
+  onToggleHide: (conversationId: string, hidden: boolean) => void;
+  onVerifyHiddenPin: (pin: string) => Promise<boolean>;
+  onDropFilesOnConversation: (conversationId: string, files: File[]) => void;
   onChangeLabel: (conversationId: string, label: ConversationLabel) => void;
   onOpenNewMessage: (initialQuery?: string) => void;
   onOpenCreateGroup: () => void;
@@ -95,6 +104,9 @@ export function ChatSidebar({
   pinnedMap,
   pinnedAtMap,
   archivedMap,
+  hiddenMap,
+  draftsMap,
+  hiddenPinConfigured,
   labelMap,
   activeConversationId,
   collapsed,
@@ -102,6 +114,9 @@ export function ChatSidebar({
   onSelectConversation,
   onTogglePin,
   onToggleArchive,
+  onToggleHide,
+  onVerifyHiddenPin,
+  onDropFilesOnConversation,
   onChangeLabel,
   onOpenNewMessage,
   onOpenCreateGroup,
@@ -115,6 +130,8 @@ export function ChatSidebar({
   const [tab, setTab] = useState<SidebarTab>('all');
   const [activeLabelFilter, setActiveLabelFilter] = useState<ConversationLabel>('');
   const [menuConvId, setMenuConvId] = useState<string | null>(null);
+  const [showHiddenList, setShowHiddenList] = useState(false);
+  const [dragTargetConvId, setDragTargetConvId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!menuConvId) return;
@@ -122,6 +139,23 @@ export function ChatSidebar({
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
   }, [menuConvId]);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!hiddenPinConfigured || !/^\d{4,6}$/.test(q)) return;
+    let cancelled = false;
+    onVerifyHiddenPin(q)
+      .then((ok) => {
+        if (!cancelled && ok) {
+          setShowHiddenList(true);
+          setSearchQuery('');
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [searchQuery, hiddenPinConfigured, onVerifyHiddenPin]);
 
   const getConversationMeta = (conv: Conversation) => {
     if (conv.type === 'group') {
@@ -162,24 +196,45 @@ export function ChatSidebar({
   }, [profilesMap, currentUser.uid, friendIds]);
 
   const archivedCount = useMemo(
-    () => conversations.filter((c) => Boolean(archivedMap[c.id])).length,
-    [conversations, archivedMap]
+    () => conversations.filter((c) => Boolean(archivedMap[c.id]) && !hiddenMap[c.id]).length,
+    [conversations, archivedMap, hiddenMap]
+  );
+
+  const visibleInboxCount = useMemo(
+    () => conversations.filter((c) => !archivedMap[c.id] && !hiddenMap[c.id]).length,
+    [conversations, archivedMap, hiddenMap]
   );
 
   const totalUnreadThreads = useMemo(
     () =>
       conversations.reduce(
-        (sum, c) => sum + (!archivedMap[c.id] && (unreadMap[c.id] || 0) > 0 ? 1 : 0),
+        (sum, c) =>
+          sum + (!archivedMap[c.id] && !hiddenMap[c.id] && (unreadMap[c.id] || 0) > 0 ? 1 : 0),
         0
       ),
-    [conversations, unreadMap, archivedMap]
+    [conversations, unreadMap, archivedMap, hiddenMap]
   );
 
   const filteredConversations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = conversations.filter((conv) => {
       const isArchived = Boolean(archivedMap[conv.id]);
+      const isHidden = Boolean(hiddenMap[conv.id]);
       const unread = unreadMap[conv.id] || 0;
+
+      if (showHiddenList) {
+        if (!isHidden) return false;
+        if (!q) return true;
+        const meta = getConversationMeta(conv);
+        const preview = (conv.lastMessageText || '').toLowerCase();
+        return meta.title.toLowerCase().includes(q) || preview.includes(q);
+      }
+
+      if (isHidden) {
+        if (!q) return false;
+        const meta = getConversationMeta(conv);
+        return meta.title.toLowerCase().includes(q);
+      }
 
       if (tab === 'archived') {
         if (!isArchived) return false;
@@ -221,6 +276,8 @@ export function ChatSidebar({
     pinnedMap,
     pinnedAtMap,
     archivedMap,
+    hiddenMap,
+    showHiddenList,
     labelMap,
     profilesMap,
     currentUser.uid,
@@ -230,7 +287,7 @@ export function ChatSidebar({
 
   if (collapsed) {
     const visibleCollapsed = conversations
-      .filter((c) => !archivedMap[c.id])
+      .filter((c) => !archivedMap[c.id] && !hiddenMap[c.id])
       .sort((a, b) => (pinnedMap[b.id] ? 1 : 0) - (pinnedMap[a.id] ? 1 : 0))
       .slice(0, 14);
 
@@ -307,7 +364,7 @@ export function ChatSidebar({
             <h1 className="hidden lg:flex items-baseline gap-2 font-display text-lg font-semibold tracking-tight text-[#141413] dark:text-[#F5F4F0]">
               {t('nav.inbox')}
               <span className="font-mono text-[11px] font-normal text-[#9A9A92] tabular-nums">
-                {conversations.length - archivedCount}
+                {visibleInboxCount}
               </span>
             </h1>
           </div>
@@ -465,6 +522,21 @@ export function ChatSidebar({
 
       {/* Conversation List */}
       <div className="flex-1 overflow-y-auto px-2 py-2 space-y-1">
+        {showHiddenList && (
+          <div className="flex items-center justify-between gap-2 px-2.5 py-2 mb-1 rounded-xl bg-[#2563EB]/10 border border-[#2563EB]/25 text-xs text-[#2563EB] dark:text-[#60A5FA]">
+            <span className="inline-flex items-center gap-1.5 font-semibold truncate">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('hidden.listHeader')}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowHiddenList(false)}
+              className="px-2 py-0.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[10.5px] font-semibold cursor-pointer shrink-0"
+            >
+              {t('hidden.hideListBtn')}
+            </button>
+          </div>
+        )}
         {filteredConversations.length === 0 ? (
           <div className="py-12 px-4 text-center">
             <p className="text-sm font-semibold font-display text-[#141413] dark:text-[#F5F4F0] mb-1">
@@ -490,29 +562,57 @@ export function ChatSidebar({
         ) : (
           filteredConversations.map((conv) => {
             const meta = getConversationMeta(conv);
-            const unread = unreadMap[conv.id] || 0;
+            const isHidden = Boolean(hiddenMap[conv.id]);
+            const isLockedHidden = isHidden && !showHiddenList;
+            const unread = isLockedHidden ? 0 : unreadMap[conv.id] || 0;
             const isPinned = Boolean(pinnedMap[conv.id]);
             const isArchived = Boolean(archivedMap[conv.id]);
             const isActive = activeConversationId === conv.id;
             const menuOpen = menuConvId === conv.id;
-            const timeLabel = formatConversationTime(conv.lastMessageAt || conv.updatedAt);
+            const isDropTarget = dragTargetConvId === conv.id;
+            const draftText = !isLockedHidden ? draftsMap[conv.id] || '' : '';
+            const timeLabel = isLockedHidden
+              ? ''
+              : formatConversationTime(conv.lastMessageAt || conv.updatedAt);
 
             return (
               <div
                 key={conv.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => onSelectConversation(conv.id)}
+                onClick={() => onSelectConversation(conv.id, showHiddenList && isHidden)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    onSelectConversation(conv.id);
+                    onSelectConversation(conv.id, showHiddenList && isHidden);
+                  }
+                }}
+                onDragOver={(e) => {
+                  if (isLockedHidden) return;
+                  if (!e.dataTransfer.types.includes('Files')) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'copy';
+                  if (dragTargetConvId !== conv.id) setDragTargetConvId(conv.id);
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                  if (dragTargetConvId === conv.id) setDragTargetConvId(null);
+                }}
+                onDrop={(e) => {
+                  if (isLockedHidden) return;
+                  e.preventDefault();
+                  setDragTargetConvId(null);
+                  const files = Array.from(e.dataTransfer.files || []);
+                  if (files.length > 0) {
+                    onDropFilesOnConversation(conv.id, files);
                   }
                 }}
                 className={`group relative w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-left transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-[#F4F4F1] dark:bg-[#232320] ring-1 ring-[#E4E4E0] dark:ring-[#32322D]'
-                    : 'hover:bg-[#F7F7F5] dark:hover:bg-[#1B1B19]'
+                  isDropTarget
+                    ? 'bg-[#2563EB]/12 ring-2 ring-[#2563EB] dark:ring-[#60A5FA]'
+                    : isActive
+                      ? 'bg-[#F4F4F1] dark:bg-[#232320] ring-1 ring-[#E4E4E0] dark:ring-[#32322D]'
+                      : 'hover:bg-[#F7F7F5] dark:hover:bg-[#1B1B19]'
                 }`}
               >
                 {isActive && (
@@ -526,15 +626,15 @@ export function ChatSidebar({
                     src={meta.avatar}
                     name={meta.title}
                     size="sm"
-                    isOnline={meta.isOnline}
-                    showPresence={meta.showPresence}
+                    isOnline={isLockedHidden ? false : meta.isOnline}
+                    showPresence={isLockedHidden ? false : meta.showPresence}
                     isGroup={conv.type === 'group'}
                   />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2 mb-0.5">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      {labelMap[conv.id] && (() => {
+                      {!isLockedHidden && labelMap[conv.id] && (() => {
                         const lbl = CONVERSATION_LABELS.find((l) => l.id === labelMap[conv.id]);
                         return lbl ? (
                           <span
@@ -543,6 +643,9 @@ export function ChatSidebar({
                           />
                         ) : null;
                       })()}
+                      {isHidden && (
+                        <Lock className="w-3 h-3 text-[#2563EB] dark:text-[#60A5FA] shrink-0" />
+                      )}
                       <span
                         className={`text-[13.5px] truncate ${
                           unread > 0 || isActive
@@ -554,7 +657,7 @@ export function ChatSidebar({
                       </span>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      {isPinned && (
+                      {!isLockedHidden && isPinned && (
                         <Pin
                           className="w-3 h-3 text-[#2563EB] dark:text-[#60A5FA]"
                           aria-label={t('sidebar.pinned')}
@@ -572,35 +675,54 @@ export function ChatSidebar({
                     </div>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <p
-                      className={`text-xs truncate ${
-                        unread > 0
-                          ? 'font-medium text-[#141413] dark:text-[#E5E4DE]'
-                          : 'text-[#6E6E68] dark:text-[#9A9A92]'
-                      }`}
-                    >
-                      {conv.lastMessageSenderId === currentUser.uid ? t('sidebar.youPrefix') : ''}
-                      {conv.lastMessageText || t('sidebar.startConversation')}
-                    </p>
+                    {isDropTarget ? (
+                      <p className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] truncate">
+                        {t('sidebar.dropToSend')}
+                      </p>
+                    ) : isLockedHidden ? (
+                      <p className="text-xs italic text-[#6E6E68] dark:text-[#9A9A92] truncate">
+                        {t('hidden.lockedPreview')}
+                      </p>
+                    ) : draftText ? (
+                      <p className="text-xs truncate text-[#6E6E68] dark:text-[#9A9A92]">
+                        <span className="font-semibold text-rose-600 dark:text-rose-400">
+                          {t('sidebar.draftPrefix')}
+                        </span>
+                        {draftText}
+                      </p>
+                    ) : (
+                      <p
+                        className={`text-xs truncate ${
+                          unread > 0
+                            ? 'font-medium text-[#141413] dark:text-[#E5E4DE]'
+                            : 'text-[#6E6E68] dark:text-[#9A9A92]'
+                        }`}
+                      >
+                        {conv.lastMessageSenderId === currentUser.uid ? t('sidebar.youPrefix') : ''}
+                        {conv.lastMessageText || t('sidebar.startConversation')}
+                      </p>
+                    )}
                     <div className="flex items-center gap-1 shrink-0">
                       {unread > 0 && (
                         <span className="min-w-4.5 h-4.5 px-1.5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6] text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums">
                           {unread > 99 ? '99+' : unread}
                         </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setMenuConvId(menuOpen ? null : conv.id);
-                        }}
-                        aria-label={t('sidebar.convActions')}
-                        className={`p-1 rounded-lg text-[#85847E] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#E4E4E0]/70 dark:hover:bg-[#2C2C28] transition-opacity cursor-pointer ${
-                          menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
-                        }`}
-                      >
-                        <MoreHorizontal className="w-3.5 h-3.5" />
-                      </button>
+                      {!isLockedHidden && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMenuConvId(menuOpen ? null : conv.id);
+                          }}
+                          aria-label={t('sidebar.convActions')}
+                          className={`p-1 rounded-lg text-[#85847E] hover:text-[#141413] dark:hover:text-[#F5F4F0] hover:bg-[#E4E4E0]/70 dark:hover:bg-[#2C2C28] transition-opacity cursor-pointer ${
+                            menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                          }`}
+                        >
+                          <MoreHorizontal className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -647,6 +769,26 @@ export function ChatSidebar({
                         <>
                           <Archive className="w-3.5 h-3.5 text-[#6E6E68]" />
                           <span>{t('sidebar.archiveChat')}</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuConvId(null);
+                        onToggleHide(conv.id, !hiddenMap[conv.id]);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[#141413] dark:text-[#F5F4F0] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] cursor-pointer"
+                    >
+                      {hiddenMap[conv.id] ? (
+                        <>
+                          <Eye className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                          <span>{t('hidden.unhideChat')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="w-3.5 h-3.5 text-[#6E6E68]" />
+                          <span>{t('hidden.hideChat')}</span>
                         </>
                       )}
                     </button>

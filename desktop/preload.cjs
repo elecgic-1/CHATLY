@@ -133,4 +133,10 @@ contextBridge.exposeInMainWorld('chatlyDesktop', {
     ipcRenderer.on('chatly:download-event', handler);
     return () => ipcRenderer.removeListener('chatly:download-event', handler);
   },
+  getStartMinimized: () => ipcRenderer.invoke('chatly:get-start-minimized'),
+  setStartMinimized: (enabled) => ipcRenderer.invoke('chatly:set-start-minimized', Boolean(enabled)),
+  getGlobalShortcuts: () => ipcRenderer.invoke('chatly:get-global-shortcuts'),
+  setGlobalShortcuts: (config) => ipcRenderer.invoke('chatly:set-global-shortcuts', config),
+  getCacheSize: () => ipcRenderer.invoke('chatly:get-cache-size'),
+  clearCache: () => ipcRenderer.invoke('chatly:clear-cache'),
 });

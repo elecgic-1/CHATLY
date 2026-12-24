@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { UserSearchPanel } from '../../components/chat/UserSearchModal';
@@ -9,9 +9,11 @@ import { getOrCreateDirectConversation } from '../../services/conversations/conv
 
 export default function UserSearchPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { profile } = useAuth();
   const { t } = useLanguage();
   const { showToast } = useToast();
+  const initialQuery = searchParams.get('add') || '';
 
   if (!profile) return null;
 
@@ -33,6 +35,7 @@ export default function UserSearchPage() {
       <main className="max-w-3xl mx-auto px-6 py-8">
         <UserSearchPanel
           currentUid={profile.uid}
+          initialQuery={initialQuery}
           embedded
           onStartChat={async (user) => {
             try {

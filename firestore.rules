@@ -284,7 +284,7 @@ service cloud.firestore {
     function isValidConversationMember(data, uid) {
       return data.keys().hasAll(['uid', 'role', 'muted', 'unreadCount', 'joinedAt'])
         && data.keys().hasOnly([
-          'uid', 'role', 'muted', 'pinned', 'pinnedAt', 'archived', 'label',
+          'uid', 'role', 'muted', 'pinned', 'pinnedAt', 'archived', 'hidden', 'label',
           'unreadCount', 'lastReadAt', 'joinedAt'
         ])
         && isValidId(data.uid)
@@ -294,6 +294,7 @@ service cloud.firestore {
         && (!('pinned' in data) || data.pinned is bool)
         && (!('pinnedAt' in data) || data.pinnedAt == null || data.pinnedAt is timestamp)
         && (!('archived' in data) || data.archived is bool)
+        && (!('hidden' in data) || data.hidden is bool)
         && (!('label' in data) || data.label in ['', 'work', 'family', 'friends', 'study', 'important'])
         && data.unreadCount is int && data.unreadCount >= 0 && data.unreadCount <= 100000
         && data.joinedAt is timestamp
@@ -308,7 +309,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'conversationId', 'senderId', 'senderName', 'content', 'type',
           'attachments', 'poll', 'replyTo', 'reactions', 'mentions', 'readBy', 'deliveredTo',
-          'deletedFor', 'unsent', 'forwarded', 'editedAt', 'editHistory', 'expiresAt', 'createdAt', 'updatedAt'
+          'deletedFor', 'unsent', 'forwarded', 'editedAt', 'editHistory', 'expiresAt',
+          'viewOnce', 'viewOnceOpenedBy', 'createdAt', 'updatedAt'
         ])
         && data.conversationId == conversationId
         && isValidId(data.senderId)
@@ -329,7 +331,9 @@ service cloud.firestore {
         && (!('forwarded' in data) || data.forwarded is bool)
         && (!('editedAt' in data) || data.editedAt is timestamp)
         && (!('editHistory' in data) || (data.editHistory is list && data.editHistory.size() <= 20 && (data.editHistory.size() == 0 || data.editHistory[0] is map)))
-        && (!('expiresAt' in data) || data.expiresAt is timestamp);
+        && (!('expiresAt' in data) || data.expiresAt is timestamp)
+        && (!('viewOnce' in data) || data.viewOnce is bool)
+        && (!('viewOnceOpenedBy' in data) || (data.viewOnceOpenedBy is list && data.viewOnceOpenedBy.size() <= 50 && (data.viewOnceOpenedBy.size() == 0 || data.viewOnceOpenedBy[0] is string)));
     }
 
     function isValidScheduledMessage(data, scheduledId) {
@@ -1013,7 +1017,7 @@ service cloud.firestore {
           && incoming().joinedAt == existing().joinedAt
           && isConversationParticipant(conversationId)
           && (
-            (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['muted', 'pinned', 'pinnedAt', 'archived', 'label', 'unreadCount', 'lastReadAt']))
+            (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['muted', 'pinned', 'pinnedAt', 'archived', 'hidden', 'label', 'unreadCount', 'lastReadAt']))
             || incoming().diff(existing()).affectedKeys().hasOnly(['unreadCount'])
             || (
               request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy
@@ -1067,7 +1071,7 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'unsent', 'editedAt', 'editHistory', 'updatedAt'])
             )
             ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['poll', 'reactions', 'readBy', 'deliveredTo', 'deletedFor', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['poll', 'reactions', 'readBy', 'deliveredTo', 'deletedFor', 'viewOnceOpenedBy', 'updatedAt'])
           );
         allow delete: if isSignedIn()
           && isValidId(conversationId) && isValidId(messageId)

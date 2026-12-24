@@ -810,6 +810,160 @@ function applySpellcheckMode(mode, persist = true) {
 }
 
 // ---------------------------------------------------------------------------
+// Start Minimized to Tray
+// ---------------------------------------------------------------------------
+function getSavedStartMinimized() {
+  const settings = readJsonFile(getUserSettingsPath(), {});
+  return Boolean(settings.startMinimized);
+}
+
+function setSavedStartMinimized(enabled) {
+  const next = Boolean(enabled);
+  const current = readJsonFile(getUserSettingsPath(), {});
+  writeJsonFile(getUserSettingsPath(), { ...current, startMinimized: next });
+  // Keep login item args in sync if auto-start is already enabled
+  if (getAutoStartEnabled()) {
+    setAutoStartEnabled(true);
+  }
+  return next;
+}
+
+function shouldLaunchHidden() {
+  if (process.argv.includes('--hidden')) return true;
+  if (!getSavedStartMinimized()) return false;
+  try {
+    const login = app.getLoginItemSettings();
+    return Boolean(login && login.wasOpenedAtLogin);
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Configurable Global Shortcuts
+// ---------------------------------------------------------------------------
+const DEFAULT_GLOBAL_SHORTCUTS = {
+  toggleEnabled: false,
+  toggleAccel: 'CommandOrControl+Shift+C',
+  captureEnabled: true,
+  captureAccel: 'CommandOrControl+Alt+A',
+};
+
+const ALLOWED_TOGGLE_ACCELS = [
+  'CommandOrControl+Shift+C',
+  'CommandOrControl+Shift+Space',
+  'CommandOrControl+Alt+C',
+  'Alt+Shift+C',
+];
+
+const ALLOWED_CAPTURE_ACCELS = [
+  'CommandOrControl+Alt+A',
+  'CommandOrControl+Shift+X',
+  'CommandOrControl+Shift+S',
+  'Alt+Shift+A',
+];
+
+function normalizeGlobalShortcuts(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const toggleAccel = ALLOWED_TOGGLE_ACCELS.includes(src.toggleAccel)
+    ? src.toggleAccel
+    : DEFAULT_GLOBAL_SHORTCUTS.toggleAccel;
+  const captureAccel = ALLOWED_CAPTURE_ACCELS.includes(src.captureAccel)
+    ? src.captureAccel
+    : DEFAULT_GLOBAL_SHORTCUTS.captureAccel;
+  return {
+    toggleEnabled: Boolean(src.toggleEnabled),
+    toggleAccel,
+    captureEnabled: src.captureEnabled !== undefined ? Boolean(src.captureEnabled) : true,
+    captureAccel,
+  };
+}
+
+function getSavedGlobalShortcuts() {
+  const settings = readJsonFile(getUserSettingsPath(), {});
+  return normalizeGlobalShortcuts(settings.globalShortcuts);
+}
+
+function toggleMainWindowVisibility() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    showAndFocusWindow();
+    return;
+  }
+  if (mainWindow.isVisible() && mainWindow.isFocused() && !mainWindow.isMinimized()) {
+    mainWindow.hide();
+  } else {
+    showAndFocusWindow();
+  }
+}
+
+function applyGlobalShortcuts(nextConfig, persist = true) {
+  const config = normalizeGlobalShortcuts(nextConfig);
+  if (persist) {
+    const current = readJsonFile(getUserSettingsPath(), {});
+    writeJsonFile(getUserSettingsPath(), { ...current, globalShortcuts: config });
+  }
+  try {
+    globalShortcut.unregisterAll();
+  } catch {
+    // ignore
+  }
+  let toggleRegistered = true;
+  let captureRegistered = true;
+  if (config.toggleEnabled && config.toggleAccel) {
+    try {
+      toggleRegistered = Boolean(
+        globalShortcut.register(config.toggleAccel, () => {
+          toggleMainWindowVisibility();
+        })
+      );
+    } catch {
+      toggleRegistered = false;
+    }
+  }
+  if (config.captureEnabled && config.captureAccel) {
+    try {
+      captureRegistered = Boolean(
+        globalShortcut.register(config.captureAccel, () => {
+          void triggerGlobalScreenshot();
+        })
+      );
+    } catch {
+      captureRegistered = false;
+    }
+  }
+  return {
+    ok: toggleRegistered && captureRegistered,
+    toggleRegistered,
+    captureRegistered,
+    config,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Desktop Cache Inspection & Cleanup (preserves login/cookies/localStorage)
+// ---------------------------------------------------------------------------
+async function getDesktopCacheSizeBytes() {
+  try {
+    const size = await session.defaultSession.getCacheSize();
+    return Number.isFinite(size) && size >= 0 ? size : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function clearDesktopCache() {
+  try {
+    await session.defaultSession.clearCache();
+    await session.defaultSession.clearStorageData({
+      storages: ['cachestorage', 'shadercache'],
+    });
+  } catch {
+    // ignore partial cache clear errors
+  }
+  return getDesktopCacheSizeBytes();
+}
+
+// ---------------------------------------------------------------------------
 // Native Desktop Download Manager
 // ---------------------------------------------------------------------------
 function getDefaultDownloadDir() {
@@ -965,7 +1119,11 @@ function getAutoStartEnabled() {
 
 function setAutoStartEnabled(enabled) {
   try {
-    app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
+    const startHidden = getSavedStartMinimized();
+    app.setLoginItemSettings({
+      openAtLogin: Boolean(enabled),
+      args: Boolean(enabled) && startHidden ? ['--hidden'] : [],
+    });
   } catch {
     // unsupported on some Linux desktop environments
   }
@@ -2473,6 +2631,57 @@ function setupIpc() {
     return applySpellcheckMode(mode, true);
   });
 
+  // Start Minimized to Tray IPC
+  ipcMain.handle('chatly:get-start-minimized', (event) => {
+    if (!isTrustedIpcSender(event)) return false;
+    return getSavedStartMinimized();
+  });
+  ipcMain.handle('chatly:set-start-minimized', (event, enabled) => {
+    if (!isTrustedIpcSender(event)) return getSavedStartMinimized();
+    return setSavedStartMinimized(enabled);
+  });
+
+  // Configurable Global Shortcuts IPC
+  ipcMain.handle('chatly:get-global-shortcuts', (event) => {
+    if (!isTrustedIpcSender(event)) {
+      return {
+        ok: true,
+        toggleRegistered: true,
+        captureRegistered: true,
+        config: DEFAULT_GLOBAL_SHORTCUTS,
+      };
+    }
+    const config = getSavedGlobalShortcuts();
+    return {
+      ok: true,
+      toggleRegistered: !config.toggleEnabled || globalShortcut.isRegistered(config.toggleAccel),
+      captureRegistered:
+        !config.captureEnabled || globalShortcut.isRegistered(config.captureAccel),
+      config,
+    };
+  });
+  ipcMain.handle('chatly:set-global-shortcuts', (event, nextConfig) => {
+    if (!isTrustedIpcSender(event)) {
+      return {
+        ok: false,
+        toggleRegistered: false,
+        captureRegistered: false,
+        config: getSavedGlobalShortcuts(),
+      };
+    }
+    return applyGlobalShortcuts(nextConfig, true);
+  });
+
+  // Cache Size & Clear Cache IPC
+  ipcMain.handle('chatly:get-cache-size', async (event) => {
+    if (!isTrustedIpcSender(event)) return 0;
+    return getDesktopCacheSizeBytes();
+  });
+  ipcMain.handle('chatly:clear-cache', async (event) => {
+    if (!isTrustedIpcSender(event)) return 0;
+    return clearDesktopCache();
+  });
+
   // Native Download Manager IPC
   ipcMain.handle('chatly:get-download-dir', (event) => {
     if (!isTrustedIpcSender(event)) return { dir: '', defaultDir: '', isCustom: false };
@@ -2700,7 +2909,9 @@ function createMainWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.webContents.setZoomFactor(getSavedZoomFactor());
-    mainWindow.show();
+    if (!shouldLaunchHidden()) {
+      mainWindow.show();
+    }
     setupThumbarButtons();
     updateUnreadIndicator(unreadCount);
   });
@@ -2893,13 +3104,7 @@ if (!gotSingleInstanceLock) {
     createMainWindow();
     setupPowerMonitor();
 
-    try {
-      globalShortcut.register('CommandOrControl+Alt+A', () => {
-        void triggerGlobalScreenshot();
-      });
-    } catch {
-      // ignore if another app already holds the shortcut
-    }
+    applyGlobalShortcuts(getSavedGlobalShortcuts(), false);
 
     app.on('activate', () => showAndFocusWindow());
   });

@@ -104,6 +104,7 @@ export async function sendMessage(params: {
   conversationTitle?: string;
   mentions?: string[];
   disappearingDurationSec?: number;
+  viewOnce?: boolean;
 }): Promise<string> {
   const trimmed = params.content.trim().slice(0, LIMITS.MESSAGE_MAX);
   const type: MessageType =
@@ -157,9 +158,21 @@ export async function sendMessage(params: {
       Date.now() + params.disappearingDurationSec * 1000
     );
   }
+  const hasVisualMedia = Boolean(
+    params.attachments?.length &&
+      params.attachments.every((att) => att.kind === 'image' || att.kind === 'video')
+  );
+  const isViewOnce = Boolean(params.viewOnce && hasVisualMedia);
+  if (isViewOnce) {
+    messagePayload.viewOnce = true;
+    messagePayload.viewOnceOpenedBy = [];
+  }
 
-  const previewText =
-    type === 'poll'
+  const previewText = isViewOnce
+    ? type === 'video'
+      ? 'Sent a view-once video'
+      : 'Sent a view-once photo'
+    : type === 'poll'
       ? `Poll: ${params.poll?.question || trimmed}`
       : trimmed ||
         (type === 'image'
@@ -513,4 +526,23 @@ export function subscribeTypingStates(
       onData([]);
     }
   );
+}
+
+export async function markViewOnceOpened(
+  conversationId: string,
+  messageId: string,
+  uid: string
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId, 'messages', messageId), {
+      viewOnceOpenedBy: arrayUnion(uid),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.UPDATE,
+      `conversations/${conversationId}/messages/${messageId}`
+    );
+  }
 }

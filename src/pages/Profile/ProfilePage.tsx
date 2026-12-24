@@ -9,10 +9,12 @@ import {
   Calendar,
   Mail,
   Sparkles,
+  QrCode,
 } from 'lucide-react';
 import { Avatar } from '../../components/common/Avatar';
 import { AvatarCropModal, type AvatarOutputSize } from '../../components/common/AvatarCropModal';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
+import { QrShareModal } from '../../components/common/QrShareModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -57,6 +59,7 @@ export default function ProfilePage() {
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
   const [error, setError] = useState('');
+  const [qrOpen, setQrOpen] = useState(false);
 
   useEffect(() => {
     if (!profile) return;
@@ -307,6 +310,17 @@ export default function ProfilePage() {
               )}
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setQrOpen(true)}
+            title={t('qr.profileTitle')}
+            aria-label={t('qr.profileTitle')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <QrCode className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
+            <span>{t('qr.showQr')}</span>
+          </button>
         </section>
 
         {error && (
@@ -528,6 +542,15 @@ export default function ProfilePage() {
         onCancel={() => setPendingAvatarFile(null)}
         onPickAnother={() => avatarInputRef.current?.click()}
         onConfirm={handleConfirmCroppedAvatar}
+      />
+
+      <QrShareModal
+        open={qrOpen}
+        title={t('qr.profileTitle')}
+        subtitle={t('qr.profileSubtitle', { username: profile.username })}
+        value={`${window.location.origin}/search?add=${encodeURIComponent(profile.username)}`}
+        downloadName={`chatly-${profile.username}-qr.png`}
+        onClose={() => setQrOpen(false)}
       />
     </div>
   );

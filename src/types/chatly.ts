@@ -14,6 +14,8 @@ export interface UserSettings {
   groupNotifications: boolean;
   soundEnabled: boolean;
   pushNotifications: boolean;
+  hiddenChatPinSalt?: string;
+  hiddenChatPinHash?: string;
 }
 
 export type ChatThemeId = 'signal' | 'ocean' | 'coral' | 'violet' | 'mint' | 'obsidian';
@@ -131,6 +133,7 @@ export interface ConversationMember {
   pinned?: boolean;
   pinnedAt?: Timestamp | null;
   archived?: boolean;
+  hidden?: boolean;
   label?: ConversationLabel;
   unreadCount: number;
   lastReadAt?: Timestamp | null;
@@ -194,6 +197,8 @@ export interface ChatMessage {
   editedAt?: Timestamp | null;
   editHistory?: MessageEditEntry[];
   expiresAt?: Timestamp | null;
+  viewOnce?: boolean;
+  viewOnceOpenedBy?: string[];
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
   // Client-only optimistic flag

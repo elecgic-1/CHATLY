@@ -1,16 +1,10 @@
 name = "chatly"
-main = "dist/_worker.js"
+pages_build_output_dir = "dist"
 compatibility_date = "2025-11-01"
 
-[assets]
-directory = "dist"
-binding = "ASSETS"
-not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
-
-# Bind your Cloudflare KV namespace ID in the Cloudflare Worker Dashboard
-# (Settings -> Bindings -> Add -> KV Namespace -> Variable name: CHATLY_KV)
-# or uncomment below when deploying via Wrangler CLI:
+# Bind your Cloudflare KV namespace in the Cloudflare Pages Dashboard
+# (Settings -> Bindings -> Add -> KV namespace -> Variable name: CHATLY_KV)
+# Note: keep this commented out if you manage bindings in the Dashboard.
 # [[kv_namespaces]]
 # binding = "CHATLY_KV"
 # id = "YOUR_KV_NAMESPACE_ID"

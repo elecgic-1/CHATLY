@@ -6,6 +6,7 @@ import {
   ArrowUpCircle,
   Ban,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Database,
   Download,
@@ -50,6 +51,7 @@ import {
   cleanupExpiredBansAdmin,
   clearDesktopUpdateNotice,
   clearUserNoteAndBioAdmin,
+  compareSemverVersions,
   createNextNoticeParam,
   deleteConversationAdmin,
   deleteUploadedFileAdmin,
@@ -72,6 +74,7 @@ import {
   saveAdminConfig,
   sendBroadcastNotificationAdmin,
   setBuildLockAdmin,
+  setBuildLocksBatchAdmin,
   setUserUnlimitedNameChangeAdmin,
   unbanUserAdmin,
 } from '../../services/admin/adminService';
@@ -146,6 +149,10 @@ export function AdminPage() {
   const [reports, setReports] = useState<UserReportRecord[]>([]);
   const [desktopBuilds, setDesktopBuilds] = useState<DesktopBuildRecord[]>([]);
   const [togglingBuildCode, setTogglingBuildCode] = useState<string | null>(null);
+  const [bulkLockBusyVersion, setBulkLockBusyVersion] = useState<string | null>(null);
+  const [buildFilter, setBuildFilter] = useState<'all' | 'locked' | 'unlocked'>('all');
+  const [buildSearch, setBuildSearch] = useState('');
+  const [expandedVersions, setExpandedVersions] = useState<Record<string, boolean>>({});
   const [callsCount, setCallsCount] = useState(0);
   const [config, setConfig] = useState<AdminAppConfig>({
     maintenanceMode: false,
@@ -429,12 +436,13 @@ export function AdminPage() {
       isLegacy: boolean;
       isActive: boolean;
       isLocked: boolean;
+      createdMs: number;
       sortMs: number;
     };
     const byCode = new Map<string, KnownBuildRow>();
     const activeCodeLower = activePublishedNotice.noticeId.trim().toLowerCase();
 
-    const register = (formatCode: string, version: string, sortMs: number) => {
+    const register = (formatCode: string, version: string, createdMs: number, sortMs: number) => {
       const cleanCode = formatCode.trim();
       if (!cleanCode) return;
       const key = cleanCode.toLowerCase();
@@ -442,6 +450,9 @@ export function AdminPage() {
       const existing = byCode.get(key);
       if (existing) {
         if (!existing.version && cleanVer) existing.version = cleanVer;
+        if (createdMs > 0 && (existing.createdMs === 0 || createdMs < existing.createdMs)) {
+          existing.createdMs = createdMs;
+        }
         if (sortMs > existing.sortMs) existing.sortMs = sortMs;
         if (key === activeCodeLower) existing.isActive = true;
         return;
@@ -452,12 +463,15 @@ export function AdminPage() {
         isLegacy: key === LEGACY_NO_CODE_LOCK_KEY.toLowerCase(),
         isActive: key === activeCodeLower && Boolean(activeCodeLower),
         isLocked: lockedCodesSet.has(key),
+        createdMs,
         sortMs,
       });
     };
 
     for (const b of desktopBuilds) {
-      register(b.formatCode, b.version, b.updatedAt?.toMillis?.() || b.createdAt?.toMillis?.() || 0);
+      const created = b.createdAt?.toMillis?.() || 0;
+      const updated = b.updatedAt?.toMillis?.() || created;
+      register(b.formatCode, b.version, created, updated);
     }
 
     for (const entry of logs) {
@@ -466,24 +480,48 @@ export function AdminPage() {
       const code = codeMatch?.[1]?.trim() || '';
       const ver = (entry.targetLabel || '').replace(/^v/i, '').trim();
       if (code) {
-        register(code, ver, entry.createdAt?.toMillis?.() || 0);
+        const ts = entry.createdAt?.toMillis?.() || 0;
+        register(code, ver, ts, ts);
       }
     }
 
     if (activePublishedNotice.noticeId) {
-      register(activePublishedNotice.noticeId, activePublishedNotice.version, Date.now());
+      register(activePublishedNotice.noticeId, activePublishedNotice.version, 0, Date.now());
     }
 
     for (const code of config.lockedFormatCodes ?? []) {
       const clean = String(code || '').trim();
       if (clean && clean.toLowerCase() !== LEGACY_NO_CODE_LOCK_KEY.toLowerCase()) {
-        register(clean, '', 0);
+        register(clean, '', 0, 0);
       }
     }
 
-    const rows = Array.from(byCode.values()).sort((a, b) => {
+    const isNumericBuild = (code: string) => /^\d+\.\d+$/.test(code);
+    const compareBuildCodes = (a: KnownBuildRow, b: KnownBuildRow): number => {
       if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
-      return b.sortMs - a.sortMs;
+      const aNum = isNumericBuild(a.formatCode);
+      const bNum = isNumericBuild(b.formatCode);
+      if (aNum !== bNum) return aNum ? -1 : 1;
+      if (a.createdMs > 0 && b.createdMs > 0 && a.createdMs !== b.createdMs) {
+        return b.createdMs - a.createdMs;
+      }
+      if (aNum && bNum) {
+        const [aMaj, aMin] = a.formatCode.split('.').map(Number);
+        const [bMaj, bMin] = b.formatCode.split('.').map(Number);
+        if (aMaj !== bMaj) return bMaj - aMaj;
+        if (aMin !== bMin) return bMin - aMin;
+      }
+      return b.formatCode.localeCompare(a.formatCode);
+    };
+
+    const rows = Array.from(byCode.values()).sort((a, b) => {
+      if (a.version && b.version) {
+        const cmp = compareSemverVersions(b.version, a.version);
+        if (cmp !== 0) return cmp;
+      } else if (a.version !== b.version) {
+        return a.version ? -1 : 1;
+      }
+      return compareBuildCodes(a, b);
     });
 
     rows.push({
@@ -492,11 +530,91 @@ export function AdminPage() {
       isLegacy: true,
       isActive: false,
       isLocked: lockedCodesSet.has(LEGACY_NO_CODE_LOCK_KEY.toLowerCase()),
+      createdMs: -1,
       sortMs: -1,
     });
 
     return rows;
   }, [desktopBuilds, logs, activePublishedNotice, config.lockedFormatCodes, lockedCodesSet]);
+
+  const buildFilterCounts = useMemo(() => {
+    const locked = allKnownBuilds.filter((r) => r.isLocked).length;
+    return {
+      all: allKnownBuilds.length,
+      locked,
+      unlocked: allKnownBuilds.length - locked,
+    };
+  }, [allKnownBuilds]);
+
+  const versionLockGroups = useMemo(() => {
+    const search = buildSearch.trim().toLowerCase();
+    const groupsMap = new Map<
+      string,
+      {
+        key: string;
+        version: string;
+        label: string;
+        isLegacy: boolean;
+        isUnknown: boolean;
+        hasActive: boolean;
+        totalCount: number;
+        lockedCount: number;
+        builds: typeof allKnownBuilds;
+      }
+    >();
+
+    for (const row of allKnownBuilds) {
+      const groupKey = row.isLegacy ? '__legacy__' : row.version || '__unknown__';
+      let group = groupsMap.get(groupKey);
+      if (!group) {
+        group = {
+          key: groupKey,
+          version: row.version,
+          label: row.isLegacy
+            ? t('admin.versionLockLegacyGroup')
+            : row.version
+              ? `v${row.version}`
+              : t('admin.versionLockUnknownGroup'),
+          isLegacy: row.isLegacy,
+          isUnknown: !row.isLegacy && !row.version,
+          hasActive: false,
+          totalCount: 0,
+          lockedCount: 0,
+          builds: [],
+        };
+        groupsMap.set(groupKey, group);
+      }
+      group.totalCount += 1;
+      if (row.isLocked) group.lockedCount += 1;
+      if (row.isActive) group.hasActive = true;
+
+      const matchesFilter =
+        buildFilter === 'all' ||
+        (buildFilter === 'locked' && row.isLocked) ||
+        (buildFilter === 'unlocked' && !row.isLocked);
+      const matchesSearch =
+        !search ||
+        row.formatCode.toLowerCase().includes(search) ||
+        row.version.toLowerCase().includes(search) ||
+        `v${row.version}`.toLowerCase().includes(search) ||
+        group.label.toLowerCase().includes(search);
+
+      if (matchesFilter && matchesSearch) {
+        group.builds.push(row);
+      }
+    }
+
+    return Array.from(groupsMap.values())
+      .filter((g) => g.builds.length > 0)
+      .sort((a, b) => {
+        if (a.isLegacy !== b.isLegacy) return a.isLegacy ? 1 : -1;
+        if (a.isUnknown !== b.isUnknown) return a.isUnknown ? 1 : -1;
+        if (a.version && b.version) {
+          return compareSemverVersions(b.version, a.version);
+        }
+        return a.label.localeCompare(b.label);
+      });
+  }, [allKnownBuilds, buildFilter, buildSearch, t]);
 
   const pendingReportsCount = useMemo(
     () => reports.filter((r) => r.status === 'pending').length,
@@ -678,6 +796,46 @@ export function AdminPage() {
       showToast(t('admin.configSaveFailed'), 'error', err instanceof Error ? err.message : undefined);
     } finally {
       setTogglingBuildCode(null);
+    }
+  };
+
+  const handleToggleVersionGroupLock = async (
+    groupKey: string,
+    groupLabel: string,
+    builds: Array<{ formatCode: string; version: string }>,
+    locked: boolean
+  ) => {
+    if (!actorUid || builds.length === 0) return;
+    setBulkLockBusyVersion(groupKey);
+    try {
+      const nextLocked = await setBuildLocksBatchAdmin(
+        actorUid,
+        {
+          maintenanceMode: config.maintenanceMode,
+          maintenanceMessage: config.maintenanceMessage,
+          minDesktopVersion: config.minDesktopVersion,
+          desktopDownloadUrl: config.desktopDownloadUrl,
+          latestDesktopVersion: config.latestDesktopVersion ?? '',
+          updateTitle: config.updateTitle ?? '',
+          updateNotes: config.updateNotes ?? '',
+          updateNoticeId: config.updateNoticeId ?? '',
+          lockedFormatCodes: config.lockedFormatCodes ?? [],
+        },
+        builds,
+        locked
+      );
+      setConfig((prev) => ({ ...prev, lockedFormatCodes: nextLocked }));
+      showToast(
+        locked
+          ? t('admin.versionLockGroupLockedToast', { count: builds.length, label: groupLabel })
+          : t('admin.versionLockGroupUnlockedToast', { count: builds.length, label: groupLabel }),
+        locked ? 'info' : 'success'
+      );
+      await loadAll(true);
+    } catch (err) {
+      showToast(t('admin.configSaveFailed'), 'error', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkLockBusyVersion(null);
     }
   };
 
@@ -2157,25 +2315,23 @@ export function AdminPage() {
                       )}
                     </form>
 
-                    {/* Version Lock by Format Code */}
+                    {/* Version Lock by Version Group */}
                     <section className="rounded-2xl border border-[#DFDFDA] dark:border-[#242421] bg-[#FFFFFF] dark:bg-[#141413] p-5 sm:p-6 space-y-4">
                       <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-start gap-2.5">
-                          <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                          <div>
-                            <h2 className="font-display text-base font-semibold">
-                              {t('admin.versionLockTitle')}
-                            </h2>
-                            <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                              {t('admin.versionLockDesc')}
-                            </p>
-                          </div>
+                        <div className="min-w-0">
+                          <h2 className="font-display text-base font-semibold text-[#141413] dark:text-[#F5F4F0]">
+                            {t('admin.versionLockTitle')}
+                          </h2>
+                          <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5">
+                            {t('admin.versionLockDesc')}
+                          </p>
                         </div>
-                        {lockedCodesSet.size > 0 && (
-                          <span className="px-2 py-0.5 rounded-md bg-rose-500/12 text-rose-600 dark:text-rose-400 font-mono text-[10.5px] font-semibold shrink-0">
-                            {t('admin.versionLockedCount', { count: lockedCodesSet.size })}
-                          </span>
-                        )}
+                        <span className="font-mono tabular-nums text-[11px] font-medium text-[#6E6E68] dark:text-[#9A9A92] whitespace-nowrap shrink-0 mt-0.5">
+                          {t('admin.versionLockSummary', {
+                            locked: buildFilterCounts.locked,
+                            total: buildFilterCounts.all,
+                          })}
+                        </span>
                       </div>
 
                       {activePublishedNotice.noticeId &&
@@ -2185,69 +2341,207 @@ export function AdminPage() {
                           </div>
                         )}
 
-                      <div className="divide-y divide-[#EFEFEC] dark:divide-[#242421] rounded-xl border border-[#E4E4E0] dark:border-[#242421] bg-[#F7F7F5] dark:bg-[#0C0C0B] overflow-hidden">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                        <div className="flex items-center gap-1 p-1 rounded-lg bg-[#F4F4F1] dark:bg-[#0C0C0B] border border-[#E4E4E0] dark:border-[#242421] shrink-0">
+                          {(
+                            [
+                              { id: 'all', label: t('admin.versionLockFilterAll'), count: buildFilterCounts.all },
+                              { id: 'locked', label: t('admin.versionLockFilterLocked'), count: buildFilterCounts.locked },
+                              { id: 'unlocked', label: t('admin.versionLockFilterUnlocked'), count: buildFilterCounts.unlocked },
+                            ] as const
+                          ).map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setBuildFilter(tab.id)}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                                buildFilter === tab.id
+                                  ? 'bg-[#FFFFFF] dark:bg-[#1C1C1A] text-[#141413] dark:text-[#F5F4F0] shadow-xs'
+                                  : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                              }`}
+                            >
+                              {tab.label}
+                              <span className="ml-1 opacity-70 font-mono">{tab.count}</span>
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="relative flex-1 min-w-0">
+                          <Search className="w-3.5 h-3.5 text-[#85847E] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={buildSearch}
+                            onChange={(e) => setBuildSearch(e.target.value)}
+                            placeholder={t('admin.versionLockSearchPlaceholder')}
+                            className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-[#E4E4E0] dark:border-[#242421] bg-[#F7F7F5] dark:bg-[#0C0C0B] text-xs text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#85847E] focus:outline-none focus:border-[#2563EB]/60"
+                          />
+                          {buildSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setBuildSearch('')}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#85847E] hover:text-[#141413] dark:hover:text-[#F5F4F0] cursor-pointer"
+                              aria-label="Clear search"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="divide-y divide-[#E4E4E0] dark:divide-[#242421] rounded-xl border border-[#E4E4E0] dark:border-[#242421] bg-[#F7F7F5] dark:bg-[#0C0C0B] overflow-hidden">
                         {allKnownBuilds.length === 0 ? (
-                          <p className="px-3.5 py-4 text-xs text-[#85847E] text-center">
+                          <p className="px-4 py-5 text-xs text-[#85847E] text-center">
                             {t('admin.versionLockEmpty')}
                           </p>
+                        ) : versionLockGroups.length === 0 ? (
+                          <p className="px-4 py-5 text-xs text-[#85847E] text-center">
+                            {t('admin.versionLockNoMatch')}
+                          </p>
                         ) : (
-                          allKnownBuilds.map((row) => {
-                            const busy = togglingBuildCode === row.formatCode;
+                          versionLockGroups.map((group, groupIndex) => {
+                            const autoExpand =
+                              Boolean(buildSearch.trim()) ||
+                              buildFilter !== 'all' ||
+                              group.hasActive ||
+                              groupIndex === 0;
+                            const isExpanded = expandedVersions[group.key] ?? autoExpand;
+                            const allLockedInGroup = group.lockedCount === group.totalCount;
+                            const groupBusy = bulkLockBusyVersion === group.key;
+
                             return (
-                              <div
-                                key={row.formatCode}
-                                className="flex items-center justify-between gap-3 px-3.5 py-2.5"
-                              >
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-2 flex-wrap">
+                              <div key={group.key}>
+                                <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 hover:bg-[#EFEFEC]/70 dark:hover:bg-[#141413]/80 transition-colors">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedVersions((prev) => ({
+                                        ...prev,
+                                        [group.key]: !isExpanded,
+                                      }))
+                                    }
+                                    className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                                  >
+                                    {isExpanded ? (
+                                      <ChevronDown className="w-3.5 h-3.5 text-[#85847E] shrink-0" />
+                                    ) : (
+                                      <ChevronRight className="w-3.5 h-3.5 text-[#85847E] shrink-0" />
+                                    )}
                                     <span className="font-mono text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
-                                      {row.isLegacy
-                                        ? t('admin.versionLockLegacyLabel')
-                                        : row.version
-                                          ? `v${row.version}`
-                                          : row.formatCode}
+                                      {group.label}
                                     </span>
-                                    {row.isActive && (
-                                      <span className="px-1.5 py-0.5 rounded bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA] font-mono text-[10px] font-semibold">
-                                        {t('admin.versionCurrentBadge')}
+                                    <span className="text-[11px] text-[#6E6E68] dark:text-[#9A9A92] font-mono tabular-nums whitespace-nowrap shrink-0">
+                                      {group.hasActive && (
+                                        <>
+                                          <span className="text-[#2563EB] dark:text-[#60A5FA] font-medium">
+                                            {t('admin.versionCurrentBadge')}
+                                          </span>
+                                          <span className="mx-1.5 opacity-45">·</span>
+                                        </>
+                                      )}
+                                      <span
+                                        className={
+                                          allLockedInGroup
+                                            ? 'text-rose-600 dark:text-rose-400'
+                                            : group.lockedCount > 0
+                                              ? 'text-amber-700 dark:text-amber-400'
+                                              : ''
+                                        }
+                                      >
+                                        {t('admin.versionLockGroupCount', {
+                                          locked: group.lockedCount,
+                                          total: group.totalCount,
+                                        })}
                                       </span>
-                                    )}
-                                    {row.isLocked && (
-                                      <span className="px-1.5 py-0.5 rounded bg-rose-500/12 text-rose-600 dark:text-rose-400 font-mono text-[10px] font-semibold">
-                                        {t('admin.versionLockedBadge')}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {!row.isLegacy && (
-                                    <p className="font-mono text-[10.5px] text-[#6E6E68] dark:text-[#9A9A92] truncate mt-0.5">
-                                      {row.formatCode}
-                                    </p>
+                                    </span>
+                                  </button>
+
+                                  {!group.isLegacy && group.totalCount > 1 && (
+                                    <button
+                                      type="button"
+                                      disabled={groupBusy || Boolean(togglingBuildCode)}
+                                      onClick={() =>
+                                        handleToggleVersionGroupLock(
+                                          group.key,
+                                          group.label,
+                                          group.builds,
+                                          !allLockedInGroup
+                                        )
+                                      }
+                                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                                        allLockedInGroup
+                                          ? 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/12'
+                                          : 'text-rose-700 dark:text-rose-300 hover:bg-rose-500/12'
+                                      }`}
+                                    >
+                                      {groupBusy && <Loader2 className="w-3 h-3 animate-spin" />}
+                                      {allLockedInGroup
+                                        ? t('admin.versionLockGroupUnlockAllBtn')
+                                        : t('admin.versionLockGroupAllBtn')}
+                                    </button>
                                   )}
                                 </div>
 
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    handleToggleBuildLock(row.formatCode, !row.isLocked, row.version)
-                                  }
-                                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 shrink-0 ${
-                                    row.isLocked
-                                      ? 'border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/18 text-emerald-700 dark:text-emerald-300'
-                                      : 'border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/18 text-rose-700 dark:text-rose-300'
-                                  }`}
-                                >
-                                  {busy ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : row.isLocked ? (
-                                    <Unlock className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <Lock className="w-3.5 h-3.5" />
-                                  )}
-                                  {row.isLocked
-                                    ? t('admin.versionUnlockBtn')
-                                    : t('admin.versionLockBtn')}
-                                </button>
+                                {isExpanded && (
+                                  <div className="divide-y divide-[#EFEFEC] dark:divide-[#1F1F1D] border-t border-[#EFEFEC] dark:border-[#1F1F1D] bg-[#FFFFFF]/55 dark:bg-[#090908]/60">
+                                    {group.builds.map((row) => {
+                                      const busy = togglingBuildCode === row.formatCode;
+                                      return (
+                                        <div
+                                          key={row.formatCode}
+                                          className="flex items-center justify-between gap-3 pl-9 pr-3.5 py-2 hover:bg-[#F4F4F1]/70 dark:hover:bg-[#141413]/70 transition-colors"
+                                        >
+                                          <div className="min-w-0 flex items-center gap-2">
+                                            <span className="font-mono tabular-nums text-[11.5px] text-[#141413] dark:text-[#F5F4F0] truncate">
+                                              {row.isLegacy
+                                                ? t('admin.versionLockLegacyLabel')
+                                                : row.formatCode}
+                                            </span>
+                                            <span className="text-[#85847E]/50 text-[10px]">·</span>
+                                            <span
+                                              className={`text-[10.5px] font-medium whitespace-nowrap shrink-0 ${
+                                                row.isLocked
+                                                  ? 'text-rose-600 dark:text-rose-400'
+                                                  : row.isActive
+                                                    ? 'text-[#2563EB] dark:text-[#60A5FA]'
+                                                    : 'text-[#85847E]'
+                                              }`}
+                                            >
+                                              {row.isLocked
+                                                ? t('admin.versionLockedBadge')
+                                                : row.isActive
+                                                  ? t('admin.versionCurrentBadge')
+                                                  : t('admin.versionLockUnlockedLabel')}
+                                            </span>
+                                          </div>
+
+                                          <button
+                                            type="button"
+                                            disabled={busy || groupBusy}
+                                            onClick={() =>
+                                              handleToggleBuildLock(row.formatCode, !row.isLocked, row.version)
+                                            }
+                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                                              row.isLocked
+                                                ? 'border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/18 text-emerald-700 dark:text-emerald-300'
+                                                : 'border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/18 text-rose-700 dark:text-rose-300'
+                                            }`}
+                                          >
+                                            {busy ? (
+                                              <Loader2 className="w-3 h-3 animate-spin" />
+                                            ) : row.isLocked ? (
+                                              <Unlock className="w-3 h-3" />
+                                            ) : (
+                                              <Lock className="w-3 h-3" />
+                                            )}
+                                            {row.isLocked
+                                              ? t('admin.versionUnlockBtn')
+                                              : t('admin.versionLockBtn')}
+                                          </button>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
                               </div>
                             );
                           })

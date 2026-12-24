@@ -1,0 +1,1616 @@
+import firebaseConfig from '../firebase-applet-config.json';
+import { version as desktopPkgVersion } from '../desktop/package.json';
+import desktopBuildInfo from '../desktop/build-info.json';
+
+export interface KVNamespaceLike {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+export interface FetcherLike {
+  fetch(input: Request | string | URL, init?: RequestInit): Promise<Response>;
+}
+
+export interface Env {
+  ASSETS: FetcherLike;
+  CHATLY_KV?: KVNamespaceLike;
+  OTP_SIGNING_SECRET?: string;
+  GMAIL_RELAY_URL?: string;
+  GMAIL_RELAY_SECRET?: string;
+  RESEND_API_KEY?: string;
+  SENDGRID_API_KEY?: string;
+  EMAIL_FROM?: string;
+  TURN_URL?: string;
+  TURN_USERNAME?: string;
+  TURN_CREDENTIAL?: string;
+  GITHUB_RELEASE_REPO?: string;
+  GITHUB_TOKEN?: string;
+  FIREBASE_PROJECT_ID?: string;
+  FIREBASE_WEB_API_KEY?: string;
+  FIREBASE_DATABASE_ID?: string;
+}
+
+interface DirectoryEntry {
+  uid: string;
+  usernameLowercase: string;
+  email: string;
+  emailVerified: boolean;
+  provider: string;
+  updatedAt: number;
+}
+
+interface OtpRecord {
+  emailLower: string;
+  otpHash: string;
+  salt: string;
+  purpose: 'register' | 'verify';
+  expiresAt: number;
+  used: boolean;
+  attempts: number;
+  lastSentAt: number;
+  sendTimestamps: number[];
+}
+
+interface RateLimitBucket {
+  count: number;
+  resetAt: number;
+}
+
+interface VerifiedUser {
+  uid: string;
+  email?: string;
+  email_verified?: boolean;
+}
+
+interface JwkKey extends JsonWebKey {
+  kid?: string;
+  alg?: string;
+  use?: string;
+}
+
+interface LinkPreviewPayload {
+  url: string;
+  domain: string;
+  title: string;
+  description: string;
+  image: string;
+  siteName: string;
+  isVideo: boolean;
+  videoId?: string;
+  isShort?: boolean;
+}
+
+const OTP_TTL_MS = 15 * 60 * 1000;
+const RESEND_COOLDOWN_MS = 120 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
+const MAX_OTP_SENDS_PER_HOUR = 6;
+const LINK_PREVIEW_TTL_SEC = 30 * 60;
+const LINK_PREVIEW_NEG_TTL_SEC = 2 * 60;
+const LINK_PREVIEW_MAX_BYTES = 512 * 1024;
+const LINK_PREVIEW_TIMEOUT_MS = 5000;
+const LINK_PREVIEW_MAX_REDIRECTS = 3;
+const GOOGLE_JWKS_URL =
+  'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+// Short-lived per-isolate caches (primary persistent state lives in CHATLY_KV)
+let cachedJwks: { keys: JwkKey[]; expiresAt: number } | null = null;
+const memoryRateLimits = new Map<string, RateLimitBucket>();
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+function getFirebaseMeta(env: Env) {
+  return {
+    projectId: (env.FIREBASE_PROJECT_ID || firebaseConfig.projectId || '').trim(),
+    apiKey: (env.FIREBASE_WEB_API_KEY || firebaseConfig.apiKey || '').trim(),
+    databaseId: (env.FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId || '(default)').trim(),
+  };
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+function base64UrlEncodeBytes(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlDecodeToBytes(input: string): Uint8Array {
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(input.length / 4) * 4, '=');
+  const binary = atob(padded);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const ab = encoder.encode(a);
+  const bb = encoder.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i += 1) {
+    diff |= ab[i] ^ bb[i];
+  }
+  return diff === 0;
+}
+
+function randomHex(byteCount: number): string {
+  const bytes = new Uint8Array(byteCount);
+  crypto.getRandomValues(bytes);
+  return bytesToHex(bytes);
+}
+
+function randomOtp6(): string {
+  // Rejection sampling to avoid modulo bias
+  const max = 900000;
+  const limit = Math.floor(0x100000000 / max) * max;
+  const buf = new Uint32Array(1);
+  let val = 0;
+  do {
+    crypto.getRandomValues(buf);
+    val = buf[0];
+  } while (val >= limit);
+  return String(100000 + (val % max));
+}
+
+async function hmacSha256(secret: string, message: string): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(message));
+  return new Uint8Array(sig);
+}
+
+async function hashOtp(secret: string, otp: string, salt: string): Promise<string> {
+  return bytesToHex(await hmacSha256(secret, `${salt}:${otp}`));
+}
+
+async function signProofToken(
+  secret: string,
+  payload: { email: string; purpose: string; verifiedAt: number }
+): Promise<string> {
+  const body = base64UrlEncodeBytes(encoder.encode(JSON.stringify(payload)));
+  const sig = base64UrlEncodeBytes(await hmacSha256(secret, body));
+  return `${body}.${sig}`;
+}
+
+async function verifyProofToken(
+  secret: string,
+  token: string,
+  expectedEmail: string
+): Promise<boolean> {
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [body, sig] = parts;
+  const expectedSig = base64UrlEncodeBytes(await hmacSha256(secret, body));
+  if (!timingSafeEqualStr(sig, expectedSig)) return false;
+  try {
+    const parsed = JSON.parse(decoder.decode(base64UrlDecodeToBytes(body))) as {
+      email?: string;
+      verifiedAt?: number;
+    };
+    const ageMs = Date.now() - Number(parsed.verifiedAt || 0);
+    return (
+      typeof parsed.email === 'string' &&
+      parsed.email.toLowerCase() === expectedEmail.toLowerCase() &&
+      ageMs >= 0 &&
+      ageMs <= OTP_TTL_MS
+    );
+  } catch {
+    return false;
+  }
+}
+
+function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return '***';
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}${'*'.repeat(Math.max(2, local.length - visible.length))}@${domain}`;
+}
+
+async function checkRateLimit(
+  env: Env,
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<boolean> {
+  const now = Date.now();
+  if (env.CHATLY_KV) {
+    const kvKey = `rl:${key}`;
+    try {
+      const raw = await env.CHATLY_KV.get(kvKey);
+      let bucket: RateLimitBucket | null = raw ? (JSON.parse(raw) as RateLimitBucket) : null;
+      if (!bucket || now > bucket.resetAt) {
+        bucket = { count: 1, resetAt: now + windowMs };
+      } else {
+        if (bucket.count >= maxRequests) return false;
+        bucket.count += 1;
+      }
+      const ttlSec = Math.max(60, Math.ceil((bucket.resetAt - now) / 1000));
+      await env.CHATLY_KV.put(kvKey, JSON.stringify(bucket), { expirationTtl: ttlSec });
+      return true;
+    } catch {
+      // Fall through to per-isolate memory limiter if KV is temporarily unavailable
+    }
+  }
+
+  const bucket = memoryRateLimits.get(key);
+  if (!bucket || now > bucket.resetAt) {
+    memoryRateLimits.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (bucket.count >= maxRequests) return false;
+  bucket.count += 1;
+  return true;
+}
+
+async function getGoogleJwks(): Promise<JwkKey[]> {
+  const now = Date.now();
+  if (cachedJwks && cachedJwks.expiresAt > now) {
+    return cachedJwks.keys;
+  }
+  const resp = await fetch(GOOGLE_JWKS_URL);
+  if (!resp.ok) {
+    throw new Error(`Failed to fetch Firebase JWKS (${resp.status})`);
+  }
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeMs = maxAgeMatch ? Math.max(60, Math.min(86400, Number(maxAgeMatch[1]))) * 1000 : 3600 * 1000;
+  const data = (await resp.json()) as { keys?: JwkKey[] };
+  const keys = Array.isArray(data.keys) ? data.keys : [];
+  cachedJwks = { keys, expiresAt: now + maxAgeMs };
+  return keys;
+}
+
+async function verifyBearerToken(request: Request, env: Env): Promise<VerifiedUser | null> {
+  const authHeader = request.headers.get('Authorization') || '';
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice('Bearer '.length).trim();
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+
+  const { projectId } = getFirebaseMeta(env);
+  if (!projectId || projectId === 'remixed-project-id') return null;
+
+  try {
+    const header = JSON.parse(decoder.decode(base64UrlDecodeToBytes(parts[0]))) as {
+      alg?: string;
+      kid?: string;
+    };
+    const payload = JSON.parse(decoder.decode(base64UrlDecodeToBytes(parts[1]))) as {
+      iss?: string;
+      aud?: string;
+      sub?: string;
+      exp?: number;
+      iat?: number;
+      email?: string;
+      email_verified?: boolean;
+    };
+
+    if (header.alg !== 'RS256' || !header.kid) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (payload.aud !== projectId) return null;
+    if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
+    if (!payload.sub || typeof payload.sub !== 'string' || payload.sub.length > 128) return null;
+    if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return null;
+    if (typeof payload.iat !== 'number' || payload.iat > nowSec + 60) return null;
+
+    let keys = await getGoogleJwks();
+    let jwk = keys.find((k) => k.kid === header.kid);
+    if (!jwk) {
+      cachedJwks = null;
+      keys = await getGoogleJwks();
+      jwk = keys.find((k) => k.kid === header.kid);
+    }
+    if (!jwk) return null;
+
+    const cryptoKey = await crypto.subtle.importKey(
+      'jwk',
+      jwk,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify']
+    );
+    const sigBytes = base64UrlDecodeToBytes(parts[2]);
+    const signedData = encoder.encode(`${parts[0]}.${parts[1]}`);
+    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', cryptoKey, sigBytes, signedData);
+    if (!ok) return null;
+
+    return {
+      uid: payload.sub,
+      email: typeof payload.email === 'string' ? payload.email : undefined,
+      email_verified: Boolean(payload.email_verified),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function readJsonBody(request: Request, maxBytes = 64 * 1024): Promise<Record<string, unknown> | null> {
+  const contentLength = Number(request.headers.get('content-length') || '0');
+  if (contentLength > maxBytes) return null;
+  try {
+    const text = await request.text();
+    if (text.length > maxBytes) return null;
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function getClientIp(request: Request): string {
+  return request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+}
+
+function requireKv(env: Env): KVNamespaceLike | null {
+  return env.CHATLY_KV || null;
+}
+
+async function getDirEntry(kv: KVNamespaceLike, usernameLower: string): Promise<DirectoryEntry | null> {
+  const raw = await kv.get(`dir:${usernameLower}`);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as DirectoryEntry;
+  } catch {
+    return null;
+  }
+}
+
+async function getEmailOwner(kv: KVNamespaceLike, emailLower: string): Promise<string | null> {
+  return kv.get(`email:${emailLower}`);
+}
+
+async function getUidUsernames(kv: KVNamespaceLike, uid: string): Promise<string[]> {
+  const raw = await kv.get(`uid_dirs:${uid}`);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+async function sendOtpEmail(
+  env: Env,
+  toEmail: string,
+  otpCode: string,
+  displayName: string
+): Promise<{ ok: boolean; error?: string }> {
+  const gmailRelayUrl = env.GMAIL_RELAY_URL?.trim();
+  const gmailRelaySecret = env.GMAIL_RELAY_SECRET?.trim();
+  const resendKey = env.RESEND_API_KEY?.trim();
+  const sendgridKey = env.SENDGRID_API_KEY?.trim();
+  const fromAddress = env.EMAIL_FROM?.trim() || 'Chatly <onboarding@resend.dev>';
+
+  const safeDisplayName = displayName.replace(/[<>&"']/g, '').slice(0, 60) || 'there';
+  const subject = `${otpCode} is your Chatly verification code`;
+  const plainText = `Hi ${safeDisplayName}, your Chatly verification code is ${otpCode}. This code expires in 15 minutes.`;
+  const htmlContent = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px 24px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
+      <div style="font-size: 22px; font-weight: 700; color: #2563EB; letter-spacing: -0.02em; margin-bottom: 16px;">Chatly</div>
+      <h1 style="font-size: 20px; font-weight: 600; color: #0f172a; margin: 0 0 8px;">Verify your email address</h1>
+      <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 24px;">
+        Hi ${safeDisplayName}, use the 6-digit verification code below to finish setting up your Chatly account. This code expires in 15 minutes.
+      </p>
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; text-align: center; margin-bottom: 24px;">
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 32px; font-weight: 700; letter-spacing: 0.28em; color: #0f172a;">${otpCode}</span>
+      </div>
+      <p style="font-size: 12px; color: #64748b; line-height: 1.5; margin: 0;">
+        If you did not request this code, you can safely ignore this email. Never share this code with anyone.
+      </p>
+    </div>
+  `;
+
+  if (gmailRelayUrl) {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(gmailRelayUrl);
+    } catch {
+      return { ok: false, error: 'GMAIL_RELAY_URL is not a valid URL.' };
+    }
+    if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+      return { ok: false, error: 'GMAIL_RELAY_URL must use http or https.' };
+    }
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (gmailRelaySecret) {
+      headers.Authorization = `Bearer ${gmailRelaySecret}`;
+      headers['x-relay-secret'] = gmailRelaySecret;
+    }
+    const resp = await fetch(parsedUrl.toString(), {
+      method: 'POST',
+      redirect: 'follow',
+      headers,
+      body: JSON.stringify({
+        to: toEmail,
+        subject,
+        html: htmlContent,
+        htmlBody: htmlContent,
+        text: plainText,
+        body: plainText,
+        from: fromAddress,
+      }),
+    });
+    const rawText = await resp.text();
+    if (!resp.ok) {
+      return { ok: false, error: `Gmail Relay error (${resp.status})` };
+    }
+    try {
+      const json = JSON.parse(rawText) as { ok?: boolean; success?: boolean; error?: string };
+      if (json && (json.ok === false || json.success === false || json.error)) {
+        return { ok: false, error: `Gmail Relay error: ${json.error || 'Relay rejected request'}` };
+      }
+    } catch {
+      // Non-JSON 2xx from Apps Script/relay is acceptable
+    }
+    return { ok: true };
+  }
+
+  if (resendKey) {
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ from: fromAddress, to: [toEmail], subject, html: htmlContent }),
+    });
+    if (!resp.ok) {
+      return { ok: false, error: `Resend API error (${resp.status})` };
+    }
+    return { ok: true };
+  }
+
+  if (sendgridKey) {
+    const emailOnly = fromAddress.includes('<') ? fromAddress.match(/<(.+)>/)?.[1] || fromAddress : fromAddress;
+    const resp = await fetch('https://api.sendgrid.com/v3/mail/send', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${sendgridKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        personalizations: [{ to: [{ email: toEmail }] }],
+        from: { email: emailOnly, name: 'Chatly' },
+        subject,
+        content: [{ type: 'text/html', value: htmlContent }],
+      }),
+    });
+    if (!resp.ok) {
+      return { ok: false, error: `SendGrid API error (${resp.status})` };
+    }
+    return { ok: true };
+  }
+
+  return { ok: false, error: 'EMAIL_PROVIDER_NOT_CONFIGURED' };
+}
+
+function isPrivateOrReservedIpv4(ip: string): boolean {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b, c] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return true;
+  if (a === 203 && b === 0 && c === 113) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isIpv4Literal(host: string): boolean {
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+}
+
+function isIpv6Literal(host: string): boolean {
+  return host.includes(':');
+}
+
+function isPrivateOrReservedIpv6(host: string): boolean {
+  const lower = host.toLowerCase();
+  if (lower === '::' || lower === '::1') return true;
+  if (lower.startsWith('::ffff:')) {
+    const mapped = lower.slice('::ffff:'.length);
+    return isIpv4Literal(mapped) ? isPrivateOrReservedIpv4(mapped) : true;
+  }
+  if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
+  if (lower.startsWith('fe8') || lower.startsWith('fe9') || lower.startsWith('fea') || lower.startsWith('feb')) {
+    return true;
+  }
+  if (lower.startsWith('ff')) return true;
+  return false;
+}
+
+function validatePublicHttpUrl(raw: string): URL | null {
+  if (!raw || raw.length > 2048) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password) return null;
+  if (parsed.port && parsed.port !== '80' && parsed.port !== '443') return null;
+
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.home.arpa')
+  ) {
+    return null;
+  }
+  if (isIpv4Literal(host)) {
+    return isPrivateOrReservedIpv4(host) ? null : parsed;
+  }
+  if (isIpv6Literal(host)) {
+    return isPrivateOrReservedIpv6(host) ? null : parsed;
+  }
+  if (!host.includes('.')) return null;
+  return parsed;
+}
+
+function sanitizeExternalUrl(raw: string, baseUrl?: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const resolved = baseUrl ? new URL(trimmed, baseUrl) : new URL(trimmed);
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return '';
+    if (resolved.username || resolved.password) return '';
+    return resolved.toString();
+  } catch {
+    return '';
+  }
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+      const code = parseInt(hex, 16);
+      return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const code = parseInt(dec, 10);
+      return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .trim();
+}
+
+function parseHtmlMeta(html: string) {
+  const metaValues = new Map<string, string>();
+  const metaTagRegex = /<meta\b[^>]*>/gi;
+  let tagMatch: RegExpExecArray | null;
+  while ((tagMatch = metaTagRegex.exec(html)) !== null) {
+    const tag = tagMatch[0];
+    const attrRegex = /([a-zA-Z_:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+    let key = '';
+    let content = '';
+    let attrMatch: RegExpExecArray | null;
+    while ((attrMatch = attrRegex.exec(tag)) !== null) {
+      const name = attrMatch[1].toLowerCase();
+      const val = attrMatch[2] ?? attrMatch[3] ?? attrMatch[4] ?? '';
+      if (name === 'property' || name === 'name') key = val.toLowerCase().trim();
+      if (name === 'content') content = val;
+    }
+    if (key && content && !metaValues.has(key)) {
+      metaValues.set(key, decodeHtmlEntities(content));
+    }
+  }
+
+  let docTitle = '';
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+  if (titleMatch?.[1]) {
+    docTitle = decodeHtmlEntities(titleMatch[1].replace(/\s+/g, ' '));
+  }
+
+  return {
+    title: (metaValues.get('og:title') || metaValues.get('twitter:title') || docTitle || '').slice(0, 200),
+    description: (
+      metaValues.get('og:description') ||
+      metaValues.get('twitter:description') ||
+      metaValues.get('description') ||
+      ''
+    ).slice(0, 320),
+    image:
+      metaValues.get('og:image:secure_url') ||
+      metaValues.get('og:image') ||
+      metaValues.get('twitter:image:src') ||
+      metaValues.get('twitter:image') ||
+      '',
+    siteName: (metaValues.get('og:site_name') || '').slice(0, 80),
+    type: (metaValues.get('og:type') || '').toLowerCase(),
+  };
+}
+
+function extractYouTubeInfo(parsed: URL): { videoId: string; isShort: boolean } | null {
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+  if (host === 'youtu.be') {
+    const id = parsed.pathname.split('/').filter(Boolean)[0] || '';
+    return /^[a-zA-Z0-9_-]{11}$/.test(id) ? { videoId: id, isShort: false } : null;
+  }
+  if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    if (parts[0] === 'shorts' && parts[1] && /^[a-zA-Z0-9_-]{11}$/.test(parts[1])) {
+      return { videoId: parts[1], isShort: true };
+    }
+    if ((parts[0] === 'embed' || parts[0] === 'live') && parts[1] && /^[a-zA-Z0-9_-]{11}$/.test(parts[1])) {
+      return { videoId: parts[1], isShort: false };
+    }
+    if (parts[0] === 'watch') {
+      const v = parsed.searchParams.get('v') || '';
+      return /^[a-zA-Z0-9_-]{11}$/.test(v) ? { videoId: v, isShort: false } : null;
+    }
+  }
+  return null;
+}
+
+async function fetchSafeHtml(initialUrl: URL): Promise<{ html: string; finalUrl: URL } | null> {
+  let currentUrl = initialUrl;
+  for (let hop = 0; hop <= LINK_PREVIEW_MAX_REDIRECTS; hop += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), LINK_PREVIEW_TIMEOUT_MS);
+    let resp: Response;
+    try {
+      resp = await fetch(currentUrl.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; ChatlyLinkPreview/1.0; +https://chatly.devs.li)',
+          Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+          'Accept-Language': 'vi,en;q=0.9',
+        },
+      });
+    } catch {
+      clearTimeout(timer);
+      return null;
+    }
+
+    if (resp.status >= 300 && resp.status < 400) {
+      clearTimeout(timer);
+      const location = resp.headers.get('location');
+      if (!location || hop === LINK_PREVIEW_MAX_REDIRECTS) return null;
+      let nextRaw: string;
+      try {
+        nextRaw = new URL(location, currentUrl).toString();
+      } catch {
+        return null;
+      }
+      const validatedNext = validatePublicHttpUrl(nextRaw);
+      if (!validatedNext) return null;
+      currentUrl = validatedNext;
+      continue;
+    }
+
+    if (!resp.ok) {
+      clearTimeout(timer);
+      return null;
+    }
+
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
+      clearTimeout(timer);
+      return null;
+    }
+
+    const reader = resp.body?.getReader();
+    if (!reader) {
+      clearTimeout(timer);
+      return null;
+    }
+
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (totalBytes < LINK_PREVIEW_MAX_BYTES) {
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        const remaining = LINK_PREVIEW_MAX_BYTES - totalBytes;
+        if (value.byteLength > remaining) {
+          chunks.push(value.subarray(0, remaining));
+          totalBytes += remaining;
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        chunks.push(value);
+        totalBytes += value.byteLength;
+      }
+    } catch {
+      // Keep partial HTML head tags if stream closed early
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { html: decoder.decode(merged), finalUrl: currentUrl };
+  }
+  return null;
+}
+
+function parseReleaseMetadataFromText(body: string) {
+  const lines = body.replace(/\r\n/g, '\n').split('\n');
+  let version = '';
+  let buildCode = '';
+  const noteLines: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const vMatch = trimmed.match(/^Version\s*:\s*v?([0-9]+(?:\.[0-9]+)+)/i);
+    if (vMatch?.[1] && !version) {
+      version = vMatch[1];
+      continue;
+    }
+    const bMatch = trimmed.match(/^(?:Build|Format Code)\s*:\s*([a-zA-Z0-9._-]{1,64})/i);
+    if (bMatch?.[1] && !buildCode) {
+      buildCode = bMatch[1];
+      continue;
+    }
+    noteLines.push(line);
+  }
+  return { version, buildCode, notes: noteLines.join('\n').trim().slice(0, 2000) };
+}
+
+function extractBuildCodeFromFilename(text: string): string {
+  const m = text.match(/build(\d{5}\.\d{5})_chatly_setup\.exe/i);
+  return m?.[1] || '';
+}
+
+function getBundledDesktopFallback() {
+  const version = String(desktopPkgVersion || desktopBuildInfo.version || '').trim().replace(/^v/i, '');
+  const buildCode = String(desktopBuildInfo.buildCode || '').trim().slice(0, 64);
+  const headline =
+    version && buildCode
+      ? `Chatly v${version} (Build ${buildCode})`
+      : version
+        ? `Chatly v${version}`
+        : 'New Update Available';
+  return {
+    version,
+    buildCode,
+    headline,
+    notes: 'Bug fixes, performance improvements, and stability updates.',
+  };
+}
+
+async function handleApi(request: Request, url: URL, env: Env): Promise<Response> {
+  const path = url.pathname;
+  const method = request.method.toUpperCase();
+
+  // GET /api/system/capabilities
+  if (method === 'GET' && path === '/api/system/capabilities') {
+    const hasGmailRelay = Boolean(env.GMAIL_RELAY_URL?.trim());
+    const hasResend = Boolean(env.RESEND_API_KEY?.trim());
+    const hasSendgrid = Boolean(env.SENDGRID_API_KEY?.trim());
+    const hasTurn = Boolean(env.TURN_URL?.trim());
+    const { projectId } = getFirebaseMeta(env);
+    return jsonResponse({
+      emailOtpConfigured: hasGmailRelay || hasResend || hasSendgrid,
+      emailProvider: hasGmailRelay ? 'gmail_relay' : hasResend ? 'resend' : hasSendgrid ? 'sendgrid' : null,
+      turnConfigured: hasTurn,
+      firebaseProjectId: projectId || null,
+      runtime: 'cloudflare-pages',
+    });
+  }
+
+  // POST /api/auth/check-availability
+  if (method === 'POST' && path === '/api/auth/check-availability') {
+    const kv = requireKv(env);
+    if (!kv) {
+      return jsonResponse({ usernameTaken: false, emailTaken: false });
+    }
+    const body = await readJsonBody(request);
+    if (!body) return jsonResponse({ message: 'Invalid JSON body.' }, 400);
+
+    const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+
+    let usernameTaken = false;
+    let emailTaken = false;
+    if (username) {
+      usernameTaken = Boolean(await getDirEntry(kv, username));
+    }
+    if (email) {
+      emailTaken = Boolean(await getEmailOwner(kv, email));
+    }
+    return jsonResponse({ usernameTaken, emailTaken });
+  }
+
+  // POST /api/otp/send
+  if (method === 'POST' && path === '/api/otp/send') {
+    const kv = requireKv(env);
+    if (!kv) {
+      return jsonResponse({ message: 'CHATLY_KV binding is not configured on Cloudflare Pages.' }, 503);
+    }
+    const otpSecret = env.OTP_SIGNING_SECRET?.trim();
+    if (!otpSecret) {
+      return jsonResponse(
+        {
+          errorCode: 'OTP_SECRET_NOT_CONFIGURED',
+          message: 'OTP_SIGNING_SECRET is not configured in Cloudflare Pages environment secrets.',
+        },
+        503
+      );
+    }
+
+    const body = await readJsonBody(request);
+    if (!body) return jsonResponse({ message: 'Invalid JSON body.' }, 400);
+
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : 'there';
+    const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+    const purpose = body.purpose === 'verify' ? 'verify' : 'register';
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return jsonResponse({ message: 'Please enter a valid email address.' }, 400);
+    }
+
+    if (purpose === 'register') {
+      if (await getEmailOwner(kv, email)) {
+        return jsonResponse({ message: 'An account with this email already exists.' }, 409);
+      }
+      if (username && (await getDirEntry(kv, username))) {
+        return jsonResponse({ message: 'This username is already taken.' }, 409);
+      }
+    }
+
+    const now = Date.now();
+    const rawExisting = await kv.get(`otp:${email}`);
+    const existing = rawExisting ? (JSON.parse(rawExisting) as OtpRecord) : null;
+    const oneHourAgo = now - 60 * 60 * 1000;
+    const recentSends = (existing?.sendTimestamps || []).filter((ts) => ts > oneHourAgo);
+
+    if (existing && now - existing.lastSentAt < RESEND_COOLDOWN_MS) {
+      const waitSeconds = Math.ceil((RESEND_COOLDOWN_MS - (now - existing.lastSentAt)) / 1000);
+      return jsonResponse(
+        {
+          errorCode: 'RESEND_COOLDOWN',
+          retryAfterSeconds: waitSeconds,
+          message: `Please wait ${waitSeconds}s before requesting a new code.`,
+        },
+        429
+      );
+    }
+
+    if (recentSends.length >= MAX_OTP_SENDS_PER_HOUR) {
+      return jsonResponse(
+        {
+          errorCode: 'RATE_LIMITED',
+          message: 'Too many verification code requests. Please try again later.',
+        },
+        429
+      );
+    }
+
+    const otpCode = randomOtp6();
+    const salt = randomHex(16);
+    const otpHash = await hashOtp(otpSecret, otpCode, salt);
+
+    const dispatch = await sendOtpEmail(env, email, otpCode, displayName);
+    if (!dispatch.ok) {
+      if (dispatch.error === 'EMAIL_PROVIDER_NOT_CONFIGURED') {
+        return jsonResponse(
+          {
+            errorCode: 'EMAIL_PROVIDER_NOT_CONFIGURED',
+            message:
+              'Email OTP provider is not configured. Add GMAIL_RELAY_URL (or RESEND_API_KEY / SENDGRID_API_KEY) in Cloudflare Pages environment secrets.',
+          },
+          503
+        );
+      }
+      return jsonResponse(
+        {
+          errorCode: 'EMAIL_DISPATCH_FAILED',
+          message: 'Unable to deliver verification email right now. Please check email provider settings.',
+        },
+        502
+      );
+    }
+
+    const record: OtpRecord = {
+      emailLower: email,
+      otpHash,
+      salt,
+      purpose,
+      expiresAt: now + OTP_TTL_MS,
+      used: false,
+      attempts: 0,
+      lastSentAt: now,
+      sendTimestamps: [...recentSends, now],
+    };
+    await kv.put(`otp:${email}`, JSON.stringify(record), { expirationTtl: 3600 });
+
+    return jsonResponse({
+      sent: true,
+      maskedEmail: maskEmail(email),
+      expiresInSeconds: OTP_TTL_MS / 1000,
+      cooldownSeconds: RESEND_COOLDOWN_MS / 1000,
+    });
+  }
+
+  // POST /api/otp/verify
+  if (method === 'POST' && path === '/api/otp/verify') {
+    const kv = requireKv(env);
+    const otpSecret = env.OTP_SIGNING_SECRET?.trim();
+    if (!kv || !otpSecret) {
+      return jsonResponse({ message: 'OTP service is not configured.' }, 503);
+    }
+
+    const body = await readJsonBody(request);
+    if (!body) return jsonResponse({ message: 'Invalid JSON body.' }, 400);
+
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const otp = typeof body.otp === 'string' ? body.otp.trim() : '';
+    if (!email || !/^\d{6}$/.test(otp)) {
+      return jsonResponse({ message: 'Please enter a valid 6-digit verification code.' }, 400);
+    }
+
+    const raw = await kv.get(`otp:${email}`);
+    if (!raw) {
+      return jsonResponse({ message: 'No active verification code found. Please request a new code.' }, 400);
+    }
+
+    const record = JSON.parse(raw) as OtpRecord;
+    if (record.used) {
+      return jsonResponse(
+        { message: 'This verification code has already been used. Please request a new one.' },
+        400
+      );
+    }
+    if (Date.now() > record.expiresAt) {
+      await kv.delete(`otp:${email}`);
+      return jsonResponse({ message: 'This verification code has expired. Please request a new code.' }, 400);
+    }
+    if (record.attempts >= MAX_OTP_ATTEMPTS) {
+      record.used = true;
+      await kv.put(`otp:${email}`, JSON.stringify(record), { expirationTtl: 3600 });
+      return jsonResponse({ message: 'Too many invalid attempts. Please request a new verification code.' }, 429);
+    }
+
+    const candidateHash = await hashOtp(otpSecret, otp, record.salt);
+    if (!timingSafeEqualStr(candidateHash, record.otpHash)) {
+      record.attempts += 1;
+      await kv.put(`otp:${email}`, JSON.stringify(record), { expirationTtl: 3600 });
+      const remaining = MAX_OTP_ATTEMPTS - record.attempts;
+      return jsonResponse(
+        {
+          message:
+            remaining > 0
+              ? `Incorrect verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+              : 'Too many invalid attempts. Please request a new verification code.',
+        },
+        400
+      );
+    }
+
+    record.used = true;
+    await kv.put(`otp:${email}`, JSON.stringify(record), { expirationTtl: 3600 });
+    const verificationProof = await signProofToken(otpSecret, {
+      email,
+      purpose: record.purpose,
+      verifiedAt: Date.now(),
+    });
+    return jsonResponse({ verified: true, verificationProof });
+  }
+
+  // POST /api/auth/sync-directory
+  if (method === 'POST' && path === '/api/auth/sync-directory') {
+    const decoded = await verifyBearerToken(request, env);
+    if (!decoded) return jsonResponse({ message: 'Authentication required.' }, 401);
+
+    const kv = requireKv(env);
+    if (!kv) return jsonResponse({ message: 'CHATLY_KV binding is not configured.' }, 503);
+
+    const body = await readJsonBody(request);
+    if (!body) return jsonResponse({ message: 'Invalid JSON body.' }, 400);
+
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const previousUsername = typeof body.previousUsername === 'string' ? body.previousUsername.trim() : '';
+    const verificationProof = typeof body.verificationProof === 'string' ? body.verificationProof : '';
+    const provider = typeof body.provider === 'string' ? body.provider : 'password';
+
+    if (!/^[a-zA-Z0-9_]{3,24}$/.test(username)) {
+      return jsonResponse({ message: 'Invalid username format.' }, 400);
+    }
+    const email = decoded.email;
+    if (!email) {
+      return jsonResponse({ message: 'Authenticated account must have an email.' }, 400);
+    }
+
+    const emailLower = email.toLowerCase();
+    const key = username.toLowerCase();
+    const otpSecret = env.OTP_SIGNING_SECRET?.trim() || '';
+    const isVerified =
+      Boolean(decoded.email_verified) ||
+      (verificationProof && otpSecret ? await verifyProofToken(otpSecret, verificationProof, email) : false);
+
+    const existing = await getDirEntry(kv, key);
+    if (existing && existing.uid !== decoded.uid) {
+      return jsonResponse({ message: 'Username is already claimed by another user.' }, 409);
+    }
+
+    const uidDirs = new Set(await getUidUsernames(kv, decoded.uid));
+    if (previousUsername && previousUsername.toLowerCase() !== key) {
+      const prevKey = previousUsername.toLowerCase();
+      const prevEntry = await getDirEntry(kv, prevKey);
+      if (prevEntry?.uid === decoded.uid) {
+        await kv.delete(`dir:${prevKey}`);
+        uidDirs.delete(prevKey);
+      }
+    }
+
+    const nextEntry: DirectoryEntry = {
+      uid: decoded.uid,
+      usernameLowercase: key,
+      email,
+      emailVerified: isVerified || Boolean(existing?.emailVerified),
+      provider,
+      updatedAt: Date.now(),
+    };
+    uidDirs.add(key);
+
+    await Promise.all([
+      kv.put(`dir:${key}`, JSON.stringify(nextEntry)),
+      kv.put(`email:${emailLower}`, decoded.uid),
+      kv.put(`uid_dirs:${decoded.uid}`, JSON.stringify(Array.from(uidDirs))),
+    ]);
+
+    return jsonResponse({ synced: true, emailVerified: nextEntry.emailVerified });
+  }
+
+  // POST /api/auth/login-username
+  if (method === 'POST' && path === '/api/auth/login-username') {
+    const kv = requireKv(env);
+    if (!kv) return jsonResponse({ message: 'CHATLY_KV binding is not configured.' }, 503);
+
+    const body = await readJsonBody(request);
+    if (!body) return jsonResponse({ message: 'Invalid JSON body.' }, 400);
+
+    const ip = getClientIp(request);
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!username || !password) {
+      return jsonResponse({ message: 'Username and password are required.' }, 400);
+    }
+
+    if (!(await checkRateLimit(env, `login:${ip}:${username.toLowerCase()}`, 10, 15 * 60 * 1000))) {
+      return jsonResponse({ message: 'Too many login attempts. Please try again in 15 minutes.' }, 429);
+    }
+
+    const entry = await getDirEntry(kv, username.toLowerCase());
+    if (!entry) {
+      return jsonResponse({ message: 'Invalid username or password.' }, 401);
+    }
+
+    const { apiKey } = getFirebaseMeta(env);
+    if (!apiKey) {
+      return jsonResponse({ message: 'Firebase Web API key is not configured.' }, 500);
+    }
+
+    const authResp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: entry.email,
+          password,
+          returnSecureToken: true,
+        }),
+      }
+    );
+    if (!authResp.ok) {
+      return jsonResponse({ message: 'Invalid username or password.' }, 401);
+    }
+
+    if (!entry.emailVerified) {
+      return jsonResponse(
+        {
+          errorCode: 'EMAIL_NOT_VERIFIED',
+          email: entry.email,
+          maskedEmail: maskEmail(entry.email),
+          message: 'Please verify your email address before signing in.',
+        },
+        403
+      );
+    }
+
+    return jsonResponse({ ok: true, email: entry.email });
+  }
+
+  // POST /api/auth/purge-directory
+  if (method === 'POST' && path === '/api/auth/purge-directory') {
+    const decoded = await verifyBearerToken(request, env);
+    if (!decoded) return jsonResponse({ message: 'Authentication required.' }, 401);
+
+    const kv = requireKv(env);
+    if (!kv) return jsonResponse({ purged: true, removedCount: 0 });
+
+    const body = await readJsonBody(request);
+    const rawTarget = typeof body?.targetUid === 'string' ? body.targetUid.trim() : '';
+    const targetUid = rawTarget || decoded.uid;
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
+      return jsonResponse({ message: 'Invalid user ID.' }, 400);
+    }
+
+    if (targetUid !== decoded.uid) {
+      const adminDir = await getDirEntry(kv, 'elecgic');
+      let isCallerAdmin = adminDir?.uid === decoded.uid;
+      if (!isCallerAdmin) {
+        const { projectId, databaseId } = getFirebaseMeta(env);
+        if (projectId) {
+          try {
+            const adminDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/usernames/elecgic`;
+            const resp = await fetch(adminDocUrl);
+            if (resp.ok) {
+              const json = (await resp.json()) as { fields?: { uid?: { stringValue?: string } } };
+              isCallerAdmin = json?.fields?.uid?.stringValue === decoded.uid;
+            }
+          } catch {
+            // ignore lookup error
+          }
+        }
+      }
+      if (!isCallerAdmin) {
+        return jsonResponse(
+          { message: 'Only the account owner or administrator can purge this directory entry.' },
+          403
+        );
+      }
+    }
+
+    const usernames = await getUidUsernames(kv, targetUid);
+    let removedCount = 0;
+    for (const uname of usernames) {
+      const entry = await getDirEntry(kv, uname);
+      if (entry?.uid === targetUid) {
+        await Promise.all([
+          kv.delete(`dir:${uname}`),
+          kv.delete(`email:${entry.email.toLowerCase()}`),
+        ]);
+        removedCount += 1;
+      }
+    }
+    await kv.delete(`uid_dirs:${targetUid}`);
+    return jsonResponse({ purged: true, removedCount });
+  }
+
+  // GET /api/rtc/ice-servers
+  if (method === 'GET' && path === '/api/rtc/ice-servers') {
+    const decoded = await verifyBearerToken(request, env);
+    if (!decoded) return jsonResponse({ message: 'Authentication required.' }, 401);
+
+    const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
+      {
+        urls: [
+          'stun:stun.l.google.com:19302',
+          'stun:stun1.l.google.com:19302',
+          'stun:stun2.l.google.com:19302',
+          'stun:stun.cloudflare.com:3478',
+        ],
+      },
+    ];
+    if (env.TURN_URL?.trim()) {
+      iceServers.push({
+        urls: env.TURN_URL.trim(),
+        username: env.TURN_USERNAME?.trim() || undefined,
+        credential: env.TURN_CREDENTIAL?.trim() || undefined,
+      });
+    }
+    return jsonResponse({ iceServers });
+  }
+
+  // GET /api/link-preview
+  if (method === 'GET' && path === '/api/link-preview') {
+    const decoded = await verifyBearerToken(request, env);
+    if (!decoded) return jsonResponse({ message: 'Authentication required.' }, 401);
+
+    if (!(await checkRateLimit(env, `link-preview:${decoded.uid}`, 40, 60 * 1000))) {
+      return jsonResponse({ message: 'Too many link preview requests. Please wait a moment.' }, 429);
+    }
+
+    const rawUrl = (url.searchParams.get('url') || '').trim();
+    const validatedUrl = validatePublicHttpUrl(rawUrl);
+    if (!validatedUrl) {
+      return jsonResponse({ message: 'Invalid or unsupported URL.' }, 400);
+    }
+
+    const cacheKey = `lp:${validatedUrl.toString()}`;
+    if (env.CHATLY_KV) {
+      try {
+        const cachedRaw = await env.CHATLY_KV.get(cacheKey);
+        if (cachedRaw) {
+          if (cachedRaw === 'null') {
+            return jsonResponse({ message: 'No preview available for this link.' }, 404);
+          }
+          return jsonResponse(JSON.parse(cachedRaw));
+        }
+      } catch {
+        // ignore cache read error
+      }
+    }
+
+    const yt = extractYouTubeInfo(validatedUrl);
+    if (yt) {
+      const canonicalYt = yt.isShort
+        ? `https://www.youtube.com/shorts/${yt.videoId}`
+        : `https://www.youtube.com/watch?v=${yt.videoId}`;
+      const fallbackThumb = `https://i.ytimg.com/vi/${yt.videoId}/hqdefault.jpg`;
+
+      const oembedPromise = (async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), LINK_PREVIEW_TIMEOUT_MS);
+        try {
+          const resp = await fetch(
+            `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalYt)}&format=json`,
+            { signal: controller.signal }
+          );
+          if (!resp.ok) return null;
+          return (await resp.json()) as {
+            title?: string;
+            author_name?: string;
+            thumbnail_url?: string;
+          };
+        } catch {
+          return null;
+        } finally {
+          clearTimeout(timer);
+        }
+      })();
+
+      const [oembed, htmlResult] = await Promise.all([oembedPromise, fetchSafeHtml(validatedUrl)]);
+      const parsedMeta = htmlResult ? parseHtmlMeta(htmlResult.html) : null;
+      const payload: LinkPreviewPayload = {
+        url: validatedUrl.toString(),
+        domain: validatedUrl.hostname.toLowerCase(),
+        title: (oembed?.title || parsedMeta?.title || 'YouTube Video').slice(0, 200),
+        description: (parsedMeta?.description || oembed?.author_name || '').slice(0, 280),
+        image:
+          sanitizeExternalUrl(oembed?.thumbnail_url || '') ||
+          sanitizeExternalUrl(parsedMeta?.image || '', htmlResult?.finalUrl.toString()) ||
+          fallbackThumb,
+        siteName: 'YouTube',
+        isVideo: true,
+        videoId: yt.videoId,
+        isShort: yt.isShort,
+      };
+      if (env.CHATLY_KV) {
+        await env.CHATLY_KV.put(cacheKey, JSON.stringify(payload), { expirationTtl: LINK_PREVIEW_TTL_SEC }).catch(() => {});
+      }
+      return jsonResponse(payload);
+    }
+
+    const htmlResult = await fetchSafeHtml(validatedUrl);
+    if (!htmlResult) {
+      if (env.CHATLY_KV) {
+        await env.CHATLY_KV.put(cacheKey, 'null', { expirationTtl: LINK_PREVIEW_NEG_TTL_SEC }).catch(() => {});
+      }
+      return jsonResponse({ message: 'No preview available for this link.' }, 404);
+    }
+
+    const meta = parseHtmlMeta(htmlResult.html);
+    const safeImage = sanitizeExternalUrl(meta.image, htmlResult.finalUrl.toString());
+    if (!meta.title && !meta.description && !safeImage) {
+      if (env.CHATLY_KV) {
+        await env.CHATLY_KV.put(cacheKey, 'null', { expirationTtl: LINK_PREVIEW_NEG_TTL_SEC }).catch(() => {});
+      }
+      return jsonResponse({ message: 'No preview available for this link.' }, 404);
+    }
+
+    const payload: LinkPreviewPayload = {
+      url: htmlResult.finalUrl.toString(),
+      domain: htmlResult.finalUrl.hostname.toLowerCase(),
+      title: meta.title || htmlResult.finalUrl.hostname.toLowerCase(),
+      description: meta.description.slice(0, 280),
+      image: safeImage,
+      siteName: meta.siteName || htmlResult.finalUrl.hostname.toLowerCase(),
+      isVideo: meta.type.startsWith('video'),
+    };
+    if (env.CHATLY_KV) {
+      await env.CHATLY_KV.put(cacheKey, JSON.stringify(payload), { expirationTtl: LINK_PREVIEW_TTL_SEC }).catch(() => {});
+    }
+    return jsonResponse(payload);
+  }
+
+  // GET /api/desktop/latest-release
+  if (method === 'GET' && path === '/api/desktop/latest-release') {
+    const decoded = await verifyBearerToken(request, env);
+    if (!decoded) return jsonResponse({ message: 'Authentication required.' }, 401);
+
+    if (!(await checkRateLimit(env, `latest-release:${decoded.uid}`, 20, 60 * 1000))) {
+      return jsonResponse({ message: 'Too many requests. Please wait a moment.' }, 429);
+    }
+
+    const defaultRepo = env.GITHUB_RELEASE_REPO?.trim() || 'elecgic-1/CHATLY';
+    let targetRepo = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(defaultRepo)
+      ? defaultRepo
+      : 'elecgic-1/CHATLY';
+    let targetTag = '';
+    const rawUrl = (url.searchParams.get('url') || '').trim();
+    const latestOnly = url.searchParams.get('latest') === '1';
+
+    if (rawUrl) {
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'github.com') {
+          const parts = parsed.pathname.split('/').filter(Boolean);
+          if (
+            parts.length >= 4 &&
+            parts[2] === 'releases' &&
+            /^[a-zA-Z0-9._-]+$/.test(parts[0]) &&
+            /^[a-zA-Z0-9._-]+$/.test(parts[1])
+          ) {
+            targetRepo = `${parts[0]}/${parts[1]}`;
+            if (!latestOnly && (parts[3] === 'tag' || parts[3] === 'download') && parts[4]) {
+              const candidateTag = decodeURIComponent(parts[4]);
+              if (/^[a-zA-Z0-9._-]{1,120}$/.test(candidateTag)) {
+                targetTag = candidateTag;
+              }
+            }
+          }
+        }
+      } catch {
+        // ignore invalid optional URL
+      }
+    }
+
+    const fallback = getBundledDesktopFallback();
+    const urlBuildCode = latestOnly ? '' : extractBuildCodeFromFilename(rawUrl);
+    const ghHeaders: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'ChatlyReleaseSync/1.0',
+    };
+    if (env.GITHUB_TOKEN?.trim()) {
+      ghHeaders.Authorization = `Bearer ${env.GITHUB_TOKEN.trim()}`;
+    }
+
+    interface GhAsset {
+      name?: string;
+      browser_download_url?: string;
+    }
+    interface GhRelease {
+      tag_name?: string;
+      name?: string;
+      body?: string;
+      html_url?: string;
+      draft?: boolean;
+      assets?: GhAsset[];
+    }
+
+    const fetchGhJson = async (apiUrl: string): Promise<unknown | null> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const resp = await fetch(apiUrl, { headers: ghHeaders, signal: controller.signal });
+        if (!resp.ok) return null;
+        return await resp.json();
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    let release: GhRelease | null = null;
+    if (targetTag) {
+      release = (await fetchGhJson(
+        `https://api.github.com/repos/${targetRepo}/releases/tags/${encodeURIComponent(targetTag)}`
+      )) as GhRelease | null;
+    }
+    if (!release) {
+      const latest = (await fetchGhJson(
+        `https://api.github.com/repos/${targetRepo}/releases/latest`
+      )) as GhRelease | null;
+      if (latest && !latest.draft) release = latest;
+    }
+    if (!release) {
+      const list = (await fetchGhJson(
+        `https://api.github.com/repos/${targetRepo}/releases?per_page=10`
+      )) as GhRelease[] | null;
+      if (Array.isArray(list)) {
+        release =
+          list.find(
+            (r) =>
+              !r.draft &&
+              ((r.tag_name || '').startsWith('desktop-v') ||
+                (r.assets || []).some((a) => /\.exe$/i.test(a.name || '')))
+          ) || null;
+      }
+    }
+
+    if (release) {
+      const assets = Array.isArray(release.assets) ? release.assets : [];
+      const exeAsset =
+        assets.find((a) => /build.*_chatly_setup\.exe$/i.test(a.name || '')) ||
+        assets.find((a) => /\.exe$/i.test(a.name || ''));
+      const rawDownload =
+        exeAsset?.browser_download_url ||
+        (!latestOnly && rawUrl.startsWith('https://') ? rawUrl : '') ||
+        release.html_url ||
+        '';
+      let downloadUrl = '';
+      try {
+        const parsedDl = new URL(rawDownload);
+        if (parsedDl.protocol === 'https:' || parsedDl.protocol === 'http:') {
+          downloadUrl = parsedDl.toString();
+        }
+      } catch {
+        downloadUrl = '';
+      }
+
+      const parsedBody = parseReleaseMetadataFromText(String(release.body || ''));
+      const tag = String(release.tag_name || '');
+      const tagVersion = tag.match(/^desktop-v(\d+(?:\.\d+)+)/i)?.[1] || '';
+      const tagBuild = tag.match(/-build([a-zA-Z0-9._-]+)$/i)?.[1] || '';
+      const assetBuild = extractBuildCodeFromFilename(String(exeAsset?.name || ''));
+      const version = parsedBody.version || tagVersion || fallback.version;
+      const buildCode =
+        assetBuild || parsedBody.buildCode || tagBuild || urlBuildCode || fallback.buildCode;
+      const headline =
+        String(release.name || '').trim().slice(0, 120) ||
+        (version && buildCode
+          ? `Chatly v${version} (Build ${buildCode})`
+          : version
+            ? `Chatly v${version}`
+            : fallback.headline);
+
+      return jsonResponse({
+        source: 'github',
+        repo: targetRepo,
+        tag,
+        downloadUrl,
+        version,
+        buildCode,
+        headline,
+        notes: parsedBody.notes || fallback.notes,
+      });
+    }
+
+    if (!targetTag) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const webResp = await fetch(`https://github.com/${targetRepo}/releases/latest`, {
+          headers: { 'User-Agent': 'ChatlyReleaseSync/1.0' },
+          redirect: 'follow',
+          signal: controller.signal,
+        });
+        if (webResp.ok && webResp.url.includes('/releases/tag/')) {
+          const tag = decodeURIComponent(webResp.url.split('/releases/tag/')[1]?.split(/[?#]/)[0] || '');
+          if (tag) {
+            let downloadUrl = `https://github.com/${targetRepo}/releases/tag/${encodeURIComponent(tag)}`;
+            let assetBuild = '';
+            try {
+              const assetsResp = await fetch(
+                `https://github.com/${targetRepo}/releases/expanded_assets/${encodeURIComponent(tag)}`,
+                { headers: { 'User-Agent': 'ChatlyReleaseSync/1.0' }, signal: controller.signal }
+              );
+              if (assetsResp.ok) {
+                const html = await assetsResp.text();
+                const exeMatch =
+                  html.match(/href="(\/[^"]+\/releases\/download\/[^"]*build[^"]*_chatly_setup\.exe)"/i) ||
+                  html.match(/href="(\/[^"]+\/releases\/download\/[^"]+\.exe)"/i);
+                if (exeMatch?.[1]) {
+                  downloadUrl = `https://github.com${exeMatch[1]}`;
+                  assetBuild = extractBuildCodeFromFilename(exeMatch[1]);
+                }
+              }
+            } catch {
+              // ignore expanded_assets failure
+            }
+
+            const tagVersion = tag.match(/^desktop-v(\d+(?:\.\d+)+)/i)?.[1] || '';
+            const tagBuild = tag.match(/-build([a-zA-Z0-9._-]+)$/i)?.[1] || '';
+            const version = tagVersion || fallback.version;
+            const buildCode = assetBuild || tagBuild || fallback.buildCode;
+            const headline =
+              version && buildCode
+                ? `Chatly v${version} (Build ${buildCode})`
+                : version
+                  ? `Chatly v${version}`
+                  : fallback.headline;
+
+            return jsonResponse({
+              source: 'github',
+              repo: targetRepo,
+              tag,
+              downloadUrl,
+              version,
+              buildCode,
+              headline,
+              notes: fallback.notes,
+            });
+          }
+        }
+      } catch {
+        // fall through to bundled metadata fallback
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    return jsonResponse({
+      source: 'local',
+      repo: targetRepo,
+      tag: '',
+      downloadUrl: '',
+      version: fallback.version,
+      buildCode: urlBuildCode || fallback.buildCode,
+      headline:
+        fallback.version && (urlBuildCode || fallback.buildCode)
+          ? `Chatly v${fallback.version} (Build ${urlBuildCode || fallback.buildCode})`
+          : fallback.headline,
+      notes: fallback.notes,
+    });
+  }
+
+  return jsonResponse({ message: 'API endpoint not found.' }, 404);
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) {
+      return handleApi(request, url, env);
+    }
+
+    const assetResp = await env.ASSETS.fetch(request);
+    if (
+      assetResp.status === 404 &&
+      request.method === 'GET' &&
+      !url.pathname.includes('.') &&
+      (request.headers.get('Accept') || '').includes('text/html')
+    ) {
+      return env.ASSETS.fetch(new Request(new URL('/index.html', url.origin).toString(), request));
+    }
+    return assetResp;
+  },
+};

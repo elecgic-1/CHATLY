@@ -1,0 +1,10 @@
+name = "chatly"
+compatibility_date = "2025-11-01"
+pages_build_output_dir = "dist"
+
+# Bind your Cloudflare KV namespace ID in the Cloudflare Pages Dashboard
+# (Settings -> Functions -> KV namespace bindings -> Variable name: CHATLY_KV)
+# or uncomment below when deploying via Wrangler CLI:
+# [[kv_namespaces]]
+# binding = "CHATLY_KV"
+# id = "YOUR_KV_NAMESPACE_ID"

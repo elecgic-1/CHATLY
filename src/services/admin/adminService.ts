@@ -666,6 +666,69 @@ export async function setBuildLockAdmin(
   }
 }
 
+export async function setBuildLocksBatchAdmin(
+  actorUid: string,
+  config: SaveAdminConfigInput,
+  targets: Array<{ formatCode: string; version?: string }>,
+  locked: boolean
+): Promise<string[]> {
+  const current = sanitizeLockedCodes(config.lockedFormatCodes);
+  const validTargets = targets
+    .map((item) => ({
+      formatCode: item.formatCode.trim().slice(0, 64),
+      version: item.version?.trim().replace(/^v/i, '') || '',
+    }))
+    .filter((item) => Boolean(item.formatCode));
+
+  if (validTargets.length === 0) return current;
+
+  const targetLowers = new Set(validTargets.map((item) => item.formatCode.toLowerCase()));
+  let next: string[];
+  if (locked) {
+    const existingLowers = new Set(current.map((c) => c.toLowerCase()));
+    next = [...current];
+    for (const item of validTargets) {
+      const lower = item.formatCode.toLowerCase();
+      if (!existingLowers.has(lower)) {
+        next.push(item.formatCode);
+        existingLowers.add(lower);
+      }
+    }
+    next = next.slice(0, 100);
+  } else {
+    next = current.filter((c) => !targetLowers.has(c.toLowerCase()));
+  }
+
+  const cleanUrl = config.desktopDownloadUrl.trim();
+  try {
+    await setDoc(doc(db, 'adminConfig', 'app'), {
+      maintenanceMode: Boolean(config.maintenanceMode),
+      maintenanceMessage: config.maintenanceMessage.trim().slice(0, 300),
+      minDesktopVersion: (config.minDesktopVersion.trim() || '1.0.0').slice(0, 32),
+      desktopDownloadUrl: (/^https?:\/\//i.test(cleanUrl) ? cleanUrl : '').slice(0, 500),
+      latestDesktopVersion: (config.latestDesktopVersion ?? '').trim().replace(/^v/i, '').slice(0, 32),
+      updateTitle: (config.updateTitle ?? '').trim().slice(0, 120),
+      updateNotes: (config.updateNotes ?? '').trim().slice(0, 1000),
+      updateNoticeId: sanitizeNoticeParam(config.updateNoticeId),
+      lockedFormatCodes: next,
+      updatedBy: actorUid,
+      updatedAt: serverTimestamp(),
+    });
+    const firstVersion = validTargets.find((t) => t.version)?.version || '';
+    await logAdminAction({
+      actorUid,
+      action: locked ? 'lock_version' : 'unlock_version',
+      targetId: firstVersion ? `ver_${firstVersion.replace(/[^a-zA-Z0-9._-]/g, '_')}` : 'batch',
+      targetLabel: firstVersion ? `v${firstVersion}` : `${validTargets.length} builds`,
+      details: `batch=${validTargets.length}, locked=${locked}`,
+    });
+    return next;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'adminConfig/app');
+    return current;
+  }
+}
+
 export async function banUserAdmin(
   actorUid: string,
   target: UserPublicProfile,

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Lock, X } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { isValidPinFormat, verifyAppLockPin, hasAppLockPin } from '../../utils/appLock';
+import { isValidPinFormat } from '../../utils/appLock';
 
 interface HiddenChatPinModalProps {
   open: boolean;
@@ -56,13 +56,6 @@ export function HiddenChatPinModal({
       if (pin !== confirmPin) {
         setError(t('appLock.pinMismatch'));
         return;
-      }
-      if (hasAppLockPin()) {
-        const sameAsAppLock = await verifyAppLockPin(pin);
-        if (sameAsAppLock) {
-          setError(t('hidden.mustDifferFromAppLock'));
-          return;
-        }
       }
       if (!onSetupPin) return;
       setBusy(true);

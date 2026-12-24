@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -737,6 +738,31 @@ export async function toggleHideConversation(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/members/${uid}`);
+  }
+}
+
+export async function unhideAllHiddenConversations(uid: string): Promise<number> {
+  try {
+    const q = query(
+      collection(db, 'conversations'),
+      where('participants', 'array-contains', uid)
+    );
+    const snap = await getDocs(q);
+    let restored = 0;
+    await Promise.all(
+      snap.docs.map(async (convDoc) => {
+        const memberRef = doc(db, 'conversations', convDoc.id, 'members', uid);
+        const memberSnap = await getDoc(memberRef);
+        if (memberSnap.exists() && memberSnap.data()?.hidden === true) {
+          await updateDoc(memberRef, { hidden: false });
+          restored += 1;
+        }
+      })
+    );
+    return restored;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'conversations');
+    return 0;
   }
 }
 

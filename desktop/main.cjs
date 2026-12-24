@@ -2145,6 +2145,17 @@ async function launchDownloadedUpdateInstaller(options = {}) {
         }
       }
 
+      const sourceWindowIcon = findIconFile('icon.ico', APP_ICON_ICO_PATH);
+      let tempWindowIconPath = '';
+      if (sourceWindowIcon && fs.existsSync(sourceWindowIcon)) {
+        tempWindowIconPath = path.join(uiTempDir, 'app.ico');
+        try {
+          fs.copyFileSync(sourceWindowIcon, tempWindowIconPath);
+        } catch {
+          tempWindowIconPath = '';
+        }
+      }
+
       const rawLang =
         options?.language === 'vi' || options?.language === 'en'
           ? options.language
@@ -2173,6 +2184,7 @@ async function launchDownloadedUpdateInstaller(options = {}) {
         appExePath: process.execPath,
         oldPid: process.pid,
         iconPath: tempIconPath,
+        windowIconPath: tempWindowIconPath,
         title: isVi ? 'Đang cập nhật Chatly' : 'Updating Chatly',
         subtitle,
         statusClosing: isVi ? 'Đang đóng ứng dụng...' : 'Closing Chatly...',
@@ -2304,6 +2316,44 @@ async function launchDownloadedUpdateInstaller(options = {}) {
 
   quitForUpdate();
   return true;
+}
+
+function cleanupStaleUpdateTempFiles() {
+  try {
+    const tempRoot = app.getPath('temp');
+    const entries = fs.readdirSync(tempRoot);
+    for (const name of entries) {
+      if (/^Chatly-Setup-Update-.*\.exe$/i.test(name)) {
+        const full = path.join(tempRoot, name);
+        try {
+          fs.unlinkSync(full);
+        } catch {
+          // ignore if currently running/locked
+        }
+      }
+    }
+    const uiDir = path.join(tempRoot, 'chatly-update-ui');
+    if (fs.existsSync(uiDir)) {
+      try {
+        fs.rmSync(uiDir, { recursive: true, force: true });
+      } catch {
+        // ignore if updater is still finishing
+      }
+    }
+    const logPath = path.join(tempRoot, 'chatly-updater.log');
+    if (fs.existsSync(logPath)) {
+      try {
+        const stat = fs.statSync(logPath);
+        if (Date.now() - stat.mtimeMs > 10 * 60 * 1000) {
+          fs.unlinkSync(logPath);
+        }
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore temp scan errors
+  }
 }
 
 async function captureScreenForCrop(options = {}) {
@@ -3103,6 +3153,7 @@ if (!gotSingleInstanceLock) {
     createTray();
     createMainWindow();
     setupPowerMonitor();
+    cleanupStaleUpdateTempFiles();
 
     applyGlobalShortcuts(getSavedGlobalShortcuts(), false);
 

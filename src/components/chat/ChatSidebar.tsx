@@ -131,6 +131,7 @@ export function ChatSidebar({
   const [activeLabelFilter, setActiveLabelFilter] = useState<ConversationLabel>('');
   const [menuConvId, setMenuConvId] = useState<string | null>(null);
   const [showHiddenList, setShowHiddenList] = useState(false);
+  const [matchedPinQuery, setMatchedPinQuery] = useState<string | null>(null);
   const [dragTargetConvId, setDragTargetConvId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -142,20 +143,25 @@ export function ChatSidebar({
 
   useEffect(() => {
     const q = searchQuery.trim();
+    if (matchedPinQuery && q !== matchedPinQuery) {
+      setShowHiddenList(false);
+      setMatchedPinQuery(null);
+    }
     if (!hiddenPinConfigured || !/^\d{4,6}$/.test(q)) return;
+    if (matchedPinQuery === q) return;
     let cancelled = false;
     onVerifyHiddenPin(q)
       .then((ok) => {
         if (!cancelled && ok) {
           setShowHiddenList(true);
-          setSearchQuery('');
+          setMatchedPinQuery(q);
         }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [searchQuery, hiddenPinConfigured, onVerifyHiddenPin]);
+  }, [searchQuery, hiddenPinConfigured, matchedPinQuery, onVerifyHiddenPin]);
 
   const getConversationMeta = (conv: Conversation) => {
     if (conv.type === 'group') {
@@ -224,7 +230,7 @@ export function ChatSidebar({
 
       if (showHiddenList) {
         if (!isHidden) return false;
-        if (!q) return true;
+        if (!q || (matchedPinQuery && q === matchedPinQuery)) return true;
         const meta = getConversationMeta(conv);
         const preview = (conv.lastMessageText || '').toLowerCase();
         return meta.title.toLowerCase().includes(q) || preview.includes(q);
@@ -278,6 +284,7 @@ export function ChatSidebar({
     archivedMap,
     hiddenMap,
     showHiddenList,
+    matchedPinQuery,
     labelMap,
     profilesMap,
     currentUser.uid,
@@ -530,8 +537,14 @@ export function ChatSidebar({
             </span>
             <button
               type="button"
-              onClick={() => setShowHiddenList(false)}
-              className="px-2 py-0.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[10.5px] font-semibold cursor-pointer shrink-0"
+              onClick={() => {
+                setShowHiddenList(false);
+                if (matchedPinQuery && searchQuery.trim() === matchedPinQuery) {
+                  setSearchQuery('');
+                }
+                setMatchedPinQuery(null);
+              }}
+              className="px-2 py-0.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[10.5px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
             >
               {t('hidden.hideListBtn')}
             </button>
@@ -540,16 +553,22 @@ export function ChatSidebar({
         {filteredConversations.length === 0 ? (
           <div className="py-12 px-4 text-center">
             <p className="text-sm font-semibold font-display text-[#141413] dark:text-[#F5F4F0] mb-1">
-              {searchQuery
-                ? t('sidebar.noMatching')
-                : tab === 'archived'
-                  ? t('sidebar.noArchived')
-                  : t('sidebar.inboxQuiet')}
+              {showHiddenList && matchedPinQuery && searchQuery.trim() === matchedPinQuery
+                ? t('hidden.emptyList')
+                : searchQuery
+                  ? t('sidebar.noMatching')
+                  : tab === 'archived'
+                    ? t('sidebar.noArchived')
+                    : t('sidebar.inboxQuiet')}
             </p>
             <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mb-4 max-w-[210px] mx-auto leading-relaxed">
-              {tab === 'archived' ? t('sidebar.noArchivedDesc') : t('sidebar.quietDesc')}
+              {showHiddenList && matchedPinQuery && searchQuery.trim() === matchedPinQuery
+                ? t('hidden.emptyListDesc')
+                : tab === 'archived'
+                  ? t('sidebar.noArchivedDesc')
+                  : t('sidebar.quietDesc')}
             </p>
-            {searchQuery.trim() && (
+            {searchQuery.trim() && !(showHiddenList && matchedPinQuery && searchQuery.trim() === matchedPinQuery) && (
               <button
                 type="button"
                 onClick={() => onOpenNewMessage(searchQuery.trim())}
@@ -707,6 +726,20 @@ export function ChatSidebar({
                         <span className="min-w-4.5 h-4.5 px-1.5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6] text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums">
                           {unread > 99 ? '99+' : unread}
                         </span>
+                      )}
+                      {showHiddenList && isHidden && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleHide(conv.id, false);
+                          }}
+                          title={t('hidden.unhideChat')}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#2563EB]/12 hover:bg-[#2563EB]/20 text-[#2563EB] dark:text-[#60A5FA] text-[10.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>{t('hidden.unhideShort')}</span>
+                        </button>
                       )}
                       {!isLockedHidden && (
                         <button

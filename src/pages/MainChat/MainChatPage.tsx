@@ -1275,8 +1275,29 @@ export default function MainChatPage() {
               members={activeMembers}
               messages={messages}
               isBlocked={isBlocked}
+              isHidden={Boolean(hiddenMap[activeConversation.id])}
               isPlatformAdmin={isAdmin}
               onToggleSearchInChat={() => setShowSearchInChat(true)}
+              onToggleHide={(nextHidden) => {
+                const convId = activeConversation.id;
+                if (nextHidden && !hiddenPinConfigured) {
+                  setHiddenPinModal({ open: true, mode: 'setup', targetConvId: convId });
+                  return;
+                }
+                toggleHideConversation(convId, profile.uid, nextHidden)
+                  .then(() => {
+                    if (nextHidden) {
+                      navigate('/chat');
+                      if (authorizedHiddenConvId === convId) setAuthorizedHiddenConvId(null);
+                      showToast(t('hidden.hiddenToast'), 'info');
+                    } else {
+                      showToast(t('hidden.unhiddenToast'), 'info');
+                    }
+                  })
+                  .catch((err: unknown) =>
+                    showToast(t('common.error'), 'error', (err as Error).message)
+                  );
+              }}
               onOpenLightbox={(url, title, kind) => setLightboxMedia({ url, title, kind })}
               onDeleted={() => navigate('/chat')}
               onClose={() => setDetailsOpen(false)}
@@ -1300,10 +1321,32 @@ export default function MainChatPage() {
               members={activeMembers}
               messages={messages}
               isBlocked={isBlocked}
+              isHidden={Boolean(hiddenMap[activeConversation.id])}
               isPlatformAdmin={isAdmin}
               onToggleSearchInChat={() => {
                 setDetailsOpen(false);
                 setShowSearchInChat(true);
+              }}
+              onToggleHide={(nextHidden) => {
+                const convId = activeConversation.id;
+                if (nextHidden && !hiddenPinConfigured) {
+                  setHiddenPinModal({ open: true, mode: 'setup', targetConvId: convId });
+                  return;
+                }
+                toggleHideConversation(convId, profile.uid, nextHidden)
+                  .then(() => {
+                    if (nextHidden) {
+                      setDetailsOpen(false);
+                      navigate('/chat');
+                      if (authorizedHiddenConvId === convId) setAuthorizedHiddenConvId(null);
+                      showToast(t('hidden.hiddenToast'), 'info');
+                    } else {
+                      showToast(t('hidden.unhiddenToast'), 'info');
+                    }
+                  })
+                  .catch((err: unknown) =>
+                    showToast(t('common.error'), 'error', (err as Error).message)
+                  );
               }}
               onOpenLightbox={(url, title, kind) => setLightboxMedia({ url, title, kind })}
               onDeleted={() => navigate('/chat')}
@@ -1385,6 +1428,11 @@ export default function MainChatPage() {
       <HiddenChatPinModal
         open={hiddenPinModal.open}
         mode={hiddenPinModal.mode}
+        title={
+          hiddenPinModal.mode === 'setup' && hiddenPinConfigured
+            ? t('hidden.changeTitle')
+            : undefined
+        }
         onVerifyPin={async (pin) => {
           const ok = await verifyHiddenChatPin(pin, privateInfo?.settings);
           if (ok && hiddenPinModal.targetConvId) {

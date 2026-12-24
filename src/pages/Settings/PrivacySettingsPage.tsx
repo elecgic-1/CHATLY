@@ -22,6 +22,7 @@ import {
   updateUserProfile,
   updateUserSettings,
 } from '../../services/users/userService';
+import { unhideAllHiddenConversations } from '../../services/conversations/conversationService';
 import type { CallPrivacyScope, PrivacyScope } from '../../types/chatly';
 import {
   getAppLockAutoMinutes,
@@ -320,8 +321,14 @@ export default function PrivacySettingsPage() {
               delete nextSettings.hiddenChatPinSalt;
               delete nextSettings.hiddenChatPinHash;
               await updateUserSettings(profile.uid, nextSettings);
+              const restored = await unhideAllHiddenConversations(profile.uid);
               await refreshPrivateInfo();
-              showToast(t('hidden.pinRemovedToast'), 'info');
+              showToast(
+                restored > 0
+                  ? t('hidden.pinDisabledRestoredToast', { count: restored })
+                  : t('hidden.pinRemovedToast'),
+                'info'
+              );
             } catch (err: unknown) {
               showToast(t('common.error'), 'error', (err as Error).message);
             } finally {
@@ -367,6 +374,7 @@ export default function PrivacySettingsPage() {
               <HiddenChatPinModal
                 open={showHiddenPinModal}
                 mode="setup"
+                title={hiddenPinSet ? t('hidden.changeTitle') : undefined}
                 onSetupPin={handleSaveHiddenPin}
                 onClose={() => setShowHiddenPinModal(false)}
               />

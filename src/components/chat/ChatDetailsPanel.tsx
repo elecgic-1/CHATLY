@@ -25,6 +25,8 @@ import {
   Lock,
   Flag,
   QrCode,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { AvatarCropModal, type AvatarOutputSize } from '../common/AvatarCropModal';
@@ -89,8 +91,10 @@ interface ChatDetailsPanelProps {
   members: ConversationMember[];
   messages: ChatMessage[];
   isBlocked: boolean;
+  isHidden?: boolean;
   isPlatformAdmin?: boolean;
   onToggleSearchInChat: () => void;
+  onToggleHide?: (hidden: boolean) => void;
   onOpenLightbox: (url: string, title?: string, kind?: 'image' | 'video') => void;
   onDeleted: () => void;
   onClose: () => void;
@@ -106,8 +110,10 @@ export function ChatDetailsPanel({
   members,
   messages,
   isBlocked,
+  isHidden = false,
   isPlatformAdmin = false,
   onToggleSearchInChat,
+  onToggleHide,
   onOpenLightbox,
   onDeleted,
   onClose,
@@ -669,27 +675,51 @@ export function ChatDetailsPanel({
       </div>
 
       {/* Bento Quick Actions */}
-      <div className="p-3.5 grid grid-cols-2 gap-2 border-b border-[#EFEFEC] dark:border-[#232320]">
+      <div
+        className={`p-3.5 grid gap-2 border-b border-[#EFEFEC] dark:border-[#232320] ${
+          onToggleHide ? 'grid-cols-3' : 'grid-cols-2'
+        }`}
+      >
         <button
           type="button"
           onClick={handleToggleMute}
-          className="flex flex-col items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-[#F4F4F1] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-medium text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap"
+          className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl bg-[#F4F4F1] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[11px] font-medium text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap"
         >
           {isMuted ? (
             <BellOff className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
           ) : (
             <Bell className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92]" />
           )}
-          <span>{isMuted ? t('details.unmute') : t('details.mute')}</span>
+          <span className="truncate max-w-full">{isMuted ? t('details.unmute') : t('details.mute')}</span>
         </button>
         <button
           type="button"
           onClick={onToggleSearchInChat}
-          className="flex flex-col items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-[#F4F4F1] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-xs font-medium text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap"
+          className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl bg-[#F4F4F1] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[11px] font-medium text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer whitespace-nowrap"
         >
           <Search className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92]" />
-          <span>{t('det.searchChat')}</span>
+          <span className="truncate max-w-full">{t('det.searchChat')}</span>
         </button>
+        {onToggleHide && (
+          <button
+            type="button"
+            onClick={() => onToggleHide(!isHidden)}
+            className={`flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              isHidden
+                ? 'bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/18'
+                : 'bg-[#F4F4F1] dark:bg-[#0C0C0B] hover:bg-[#EFEFEC] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0]'
+            }`}
+          >
+            {isHidden ? (
+              <Eye className="w-4 h-4" />
+            ) : (
+              <EyeOff className="w-4 h-4 text-[#6E6E68] dark:text-[#9A9A92]" />
+            )}
+            <span className="truncate max-w-full">
+              {isHidden ? t('hidden.unhideShort') : t('hidden.hideShort')}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Customize */}

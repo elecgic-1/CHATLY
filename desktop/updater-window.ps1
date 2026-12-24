@@ -148,6 +148,7 @@ try {
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="14" />
             <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
 
           <Border Grid.Column="0"
@@ -188,6 +189,20 @@ try {
                        Foreground="$subtitleColor"
                        TextTrimming="CharacterEllipsis" />
           </StackPanel>
+
+          <Button x:Name="MinButton"
+                  Grid.Column="3"
+                  Width="28"
+                  Height="28"
+                  VerticalAlignment="Top"
+                  Margin="6,-6,-6,0"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  Cursor="Hand"
+                  Content="−"
+                  FontSize="16"
+                  FontWeight="SemiBold"
+                  Foreground="$subtitleColor" />
         </Grid>
 
         <Grid Grid.Row="2">
@@ -391,6 +406,18 @@ try {
     try {
       $window.WindowState = 'Normal'
       $window.Topmost = $true
+      $minBtn = $window.FindName('MinButton')
+      if ($minBtn) {
+        $minBtn.Add_Click({ $window.WindowState = 'Minimized' })
+      }
+      $winIcoPath = if ($cfg.windowIconPath) { [string]$cfg.windowIconPath } else { '' }
+      if ($winIcoPath -and (Test-Path -LiteralPath $winIcoPath)) {
+        $bmpFrame = [System.Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri($winIcoPath)))
+        $window.Icon = $bmpFrame
+      } elseif ($iconPath -and (Test-Path -LiteralPath $iconPath)) {
+        $bmpFrame = [System.Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri($iconPath)))
+        $window.Icon = $bmpFrame
+      }
       [void]$window.Activate()
     } catch {}
     Update-ProgressVisual $script:progress
@@ -400,8 +427,17 @@ try {
   $window.Add_Closed({
     try { $timer.Stop() } catch {}
     try {
+      if ($installerPath -and (Test-Path -LiteralPath $installerPath)) {
+        Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
+      }
+      Get-ChildItem -Path ([System.IO.Path]::GetTempPath()) -Filter 'Chatly-Setup-Update-*.exe' -ErrorAction SilentlyContinue | ForEach-Object {
+        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+      }
       if ($tempUiDir -and (Test-Path -LiteralPath $tempUiDir) -and $tempUiDir.EndsWith('chatly-update-ui')) {
         Remove-Item -LiteralPath $tempUiDir -Recurse -Force -ErrorAction SilentlyContinue
+      }
+      if ($logPath -and (Test-Path -LiteralPath $logPath)) {
+        Remove-Item -LiteralPath $logPath -Force -ErrorAction SilentlyContinue
       }
     } catch {}
   })

@@ -18,6 +18,7 @@ namespace ChatlyUpdater
         public string installerPath { get; set; }
         public string appExePath { get; set; }
         public string iconPath { get; set; }
+        public string windowIconPath { get; set; }
         public int oldPid { get; set; }
         public bool isDark { get; set; }
         public string title { get; set; }
@@ -61,18 +62,27 @@ namespace ChatlyUpdater
         [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
 
+        [DllImport("user32.dll")]
+        private static extern bool DestroyIcon(IntPtr handle);
+
         private const int WM_NCLBUTTONDOWN = 0xA1;
         private const int HT_CAPTION = 0x2;
+        private const int WS_MINIMIZEBOX = 0x00020000;
+        private const int CS_DROPSHADOW = 0x00020000;
 
         private readonly UpdaterConfig _cfg;
         private readonly string _uiDir;
         private readonly string _startedFlagPath;
         private readonly float _scale;
         private readonly Image _appIconImage;
+        private readonly Icon _windowIcon;
+        private readonly IntPtr _ownedHicon = IntPtr.Zero;
         private readonly System.Windows.Forms.Timer _uiTimer;
 
+        private readonly RectangleF _minBtnRect;
         private readonly RectangleF _closeBtnRect;
         private readonly RectangleF _retryBtnRect;
+        private bool _hoverMin;
         private bool _hoverClose;
         private bool _hoverRetry;
 
@@ -81,6 +91,7 @@ namespace ChatlyUpdater
         private volatile string _errorDetail = "";
         private volatile bool _workerRunning;
         private volatile bool _relaunchTriggered;
+        private volatile bool _cleanupOnClose;
 
         private float _progress = 6f;
         private float _shimmerOffset = -0.3f;
@@ -188,25 +199,81 @@ namespace ChatlyUpdater
 
             try
             {
-                string selfExe = Application.ExecutablePath;
-                if (!string.IsNullOrEmpty(selfExe) && File.Exists(selfExe))
+                if (!string.IsNullOrWhiteSpace(cfg.windowIconPath) && File.Exists(cfg.windowIconPath))
                 {
-                    Icon = Icon.ExtractAssociatedIcon(selfExe);
+                    byte[] icoBytes = File.ReadAllBytes(cfg.windowIconPath);
+                    using (MemoryStream msIco = new MemoryStream(icoBytes))
+                    {
+                        _windowIcon = new Icon(msIco);
+                    }
+                    Icon = _windowIcon;
+                }
+                else
+                {
+                    string selfExe = Application.ExecutablePath;
+                    if (!string.IsNullOrEmpty(selfExe) && File.Exists(selfExe))
+                    {
+                        _windowIcon = Icon.ExtractAssociatedIcon(selfExe);
+                        if (_windowIcon != null) Icon = _windowIcon;
+                    }
+                    if (_windowIcon == null && _appIconImage != null)
+                    {
+                        using (Bitmap bmp = new Bitmap(_appIconImage, new Size(64, 64)))
+                        {
+                            _ownedHicon = bmp.GetHicon();
+                            _windowIcon = Icon.FromHandle(_ownedHicon);
+                            Icon = _windowIcon;
+                        }
+                    }
                 }
             }
             catch
             {
-                // Ignore icon extraction errors
+                // Ignore icon loading errors
             }
 
+            _minBtnRect = new RectangleF(ClientSize.Width - S(12) - S(28), S(10), S(28), S(28));
             _closeBtnRect = new RectangleF(ClientSize.Width - S(24) - S(92), ClientSize.Height - S(20) - S(30), S(92), S(30));
             _retryBtnRect = new RectangleF(_closeBtnRect.Left - S(10) - S(98), _closeBtnRect.Top, S(98), S(30));
 
             ApplyRoundedRegion();
+            CenterOnPrimaryScreen();
 
             _uiTimer = new System.Windows.Forms.Timer();
             _uiTimer.Interval = 40;
             _uiTimer.Tick += OnUiTick;
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style |= WS_MINIMIZEBOX;
+                cp.ClassStyle |= CS_DROPSHADOW;
+                return cp;
+            }
+        }
+
+        private void CenterOnPrimaryScreen()
+        {
+            try
+            {
+                Rectangle area = Screen.PrimaryScreen.WorkingArea;
+                int x = area.Left + (area.Width - Width) / 2;
+                int y = area.Top + (area.Height - Height) / 2;
+                Location = new Point(Math.Max(area.Left, x), Math.Max(area.Top, y));
+            }
+            catch
+            {
+                CenterToScreen();
+            }
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            CenterOnPrimaryScreen();
         }
 
         private void ApplyRoundedRegion()
@@ -346,6 +413,8 @@ namespace ChatlyUpdater
                 }
 
                 UpdaterLogger.Write("Relaunch check finished: seenRunning=" + seenRunning);
+                CleanupInstallerAndLog(true);
+                _cleanupOnClose = true;
                 Thread.Sleep(seenRunning ? 600 : 800);
 
                 _phase = "done";
@@ -607,10 +676,18 @@ namespace ChatlyUpdater
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
 
+            if (_minBtnRect.Contains(e.Location))
+            {
+                WindowState = FormWindowState.Minimized;
+                return;
+            }
+
             if (_phase == "error")
             {
                 if (_closeBtnRect.Contains(e.Location))
                 {
+                    _cleanupOnClose = true;
+                    CleanupInstallerAndLog(true);
                     Close();
                     return;
                 }
@@ -630,23 +707,29 @@ namespace ChatlyUpdater
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (_phase == "error")
+            bool m = _minBtnRect.Contains(e.Location);
+            bool c = _phase == "error" && _closeBtnRect.Contains(e.Location);
+            bool r = _phase == "error" && CanRetry() && _retryBtnRect.Contains(e.Location);
+            if (m != _hoverMin || c != _hoverClose || r != _hoverRetry)
             {
-                bool c = _closeBtnRect.Contains(e.Location);
-                bool r = CanRetry() && _retryBtnRect.Contains(e.Location);
-                if (c != _hoverClose || r != _hoverRetry)
-                {
-                    _hoverClose = c;
-                    _hoverRetry = r;
-                    Cursor = (c || r) ? Cursors.Hand : Cursors.Default;
-                    Invalidate();
-                }
+                _hoverMin = m;
+                _hoverClose = c;
+                _hoverRetry = r;
+                Cursor = (m || c || r) ? Cursors.Hand : Cursors.Default;
+                Invalidate();
             }
-            else if (_hoverClose || _hoverRetry)
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hoverMin || _hoverClose || _hoverRetry)
             {
+                _hoverMin = false;
                 _hoverClose = false;
                 _hoverRetry = false;
                 Cursor = Cursors.Default;
+                Invalidate();
             }
         }
 
@@ -697,9 +780,28 @@ namespace ChatlyUpdater
                 }
             }
 
+            // Top-right minimize button (-)
+            if (_hoverMin)
+            {
+                using (GraphicsPath minBgPath = CreateRoundedRect(_minBtnRect, SF(7)))
+                using (SolidBrush minBgBrush = new SolidBrush(_btnHoverBg))
+                {
+                    g.FillPath(minBgBrush, minBgPath);
+                }
+            }
+            float minLineW = SF(11);
+            float minLineX = _minBtnRect.X + (_minBtnRect.Width - minLineW) / 2f;
+            float minLineY = _minBtnRect.Y + _minBtnRect.Height / 2f;
+            using (Pen minPen = new Pen(_hoverMin ? _titleColor : _subtitleColor, Math.Max(1.5f, SF(1.6f))))
+            {
+                minPen.StartCap = LineCap.Round;
+                minPen.EndCap = LineCap.Round;
+                g.DrawLine(minPen, minLineX, minLineY, minLineX + minLineW, minLineY);
+            }
+
             // Title & subtitle
             float textX = iconBox.Right + SF(14);
-            float textWidth = Width - textX - padX;
+            float textWidth = Math.Max(SF(40), _minBtnRect.Left - textX - SF(8));
             bool hasSubtitle = !string.IsNullOrWhiteSpace(_cfg.subtitle);
 
             using (Font titleFont = new Font("Segoe UI", 12.25f, FontStyle.Bold, GraphicsUnit.Point))
@@ -901,6 +1003,130 @@ namespace ChatlyUpdater
             return path;
         }
 
+        private void CleanupInstallerAndLog(bool deleteLog)
+        {
+            string tempRoot = NormalizePath(Path.GetTempPath());
+
+            if (!string.IsNullOrWhiteSpace(_cfg.installerPath))
+            {
+                string targetNorm = NormalizePath(_cfg.installerPath);
+                if (!string.IsNullOrEmpty(targetNorm) && targetNorm.StartsWith(tempRoot))
+                {
+                    for (int attempt = 0; attempt < 6; attempt++)
+                    {
+                        try
+                        {
+                            if (!File.Exists(_cfg.installerPath)) break;
+                            File.SetAttributes(_cfg.installerPath, FileAttributes.Normal);
+                            File.Delete(_cfg.installerPath);
+                            break;
+                        }
+                        catch
+                        {
+                            Thread.Sleep(350);
+                        }
+                    }
+                }
+            }
+
+            try
+            {
+                string[] leftoverInstallers = Directory.GetFiles(Path.GetTempPath(), "Chatly-Setup-Update-*.exe");
+                foreach (string f in leftoverInstallers)
+                {
+                    try
+                    {
+                        File.SetAttributes(f, FileAttributes.Normal);
+                        File.Delete(f);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            if (!string.IsNullOrWhiteSpace(_uiDir) && Directory.Exists(_uiDir))
+            {
+                string[] tempAssets = new[] { "config.json", "started.ok", "icon.png", "app.ico", "updater-window.ps1" };
+                foreach (string name in tempAssets)
+                {
+                    try
+                    {
+                        string p = Path.Combine(_uiDir, name);
+                        if (File.Exists(p))
+                        {
+                            File.SetAttributes(p, FileAttributes.Normal);
+                            File.Delete(p);
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            if (deleteLog)
+            {
+                try
+                {
+                    string logPath = Path.Combine(Path.GetTempPath(), "chatly-updater.log");
+                    if (File.Exists(logPath))
+                    {
+                        File.Delete(logPath);
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private void ScheduleSelfCleanup()
+        {
+            try
+            {
+                string selfExe = Application.ExecutablePath ?? "";
+                string tempRoot = NormalizePath(Path.GetTempPath());
+                string uiDirNorm = NormalizePath(_uiDir);
+                bool validUiDir = !string.IsNullOrEmpty(uiDirNorm)
+                    && uiDirNorm.StartsWith(tempRoot)
+                    && uiDirNorm.EndsWith("chatly-update-ui");
+
+                if (!validUiDir) return;
+
+                string cmdParts = "ping 127.0.0.1 -n 3 > nul";
+                if (!string.IsNullOrWhiteSpace(_cfg.installerPath) && NormalizePath(_cfg.installerPath).StartsWith(tempRoot))
+                {
+                    cmdParts += " & del /f /q \"" + _cfg.installerPath.Replace("\"", "") + "\"";
+                }
+                if (!string.IsNullOrWhiteSpace(selfExe) && NormalizePath(selfExe).StartsWith(uiDirNorm))
+                {
+                    cmdParts += " & del /f /q \"" + selfExe.Replace("\"", "") + "\"";
+                }
+                cmdParts += " & rmdir /s /q \"" + _uiDir.Replace("\"", "") + "\"";
+                string logPath = Path.Combine(Path.GetTempPath(), "chatly-updater.log");
+                cmdParts += " & del /f /q \"" + logPath.Replace("\"", "") + "\"";
+
+                ProcessStartInfo psi = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = "/c " + cmdParts,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                Process.Start(psi);
+            }
+            catch
+            {
+                // Best-effort self cleanup
+            }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            if (_cleanupOnClose)
+            {
+                ScheduleSelfCleanup();
+            }
+            base.OnFormClosed(e);
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -908,6 +1134,11 @@ namespace ChatlyUpdater
                 try { _uiTimer.Stop(); } catch { }
                 _uiTimer.Dispose();
                 if (_appIconImage != null) _appIconImage.Dispose();
+                if (_windowIcon != null) _windowIcon.Dispose();
+                if (_ownedHicon != IntPtr.Zero)
+                {
+                    try { DestroyIcon(_ownedHicon); } catch { }
+                }
             }
             base.Dispose(disposing);
         }
@@ -918,10 +1149,14 @@ namespace ChatlyUpdater
         [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
 
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
         [STAThread]
         private static int Main(string[] args)
         {
             try { SetProcessDPIAware(); } catch { }
+            try { SetCurrentProcessExplicitAppUserModelID("com.chatly.desktop.updater"); } catch { }
 
             string configPath = null;
             for (int i = 0; i < args.Length; i++)

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
 import { GoogleButton } from '../../components/auth/GoogleButton';
@@ -21,12 +21,13 @@ import {
 
 export default function RegisterPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { setPendingRegistration } = useAuth();
   const { showToast } = useToast();
   const { t } = useLanguage();
 
   const [displayName, setDisplayName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => searchParams.get('email') || '');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -158,10 +159,10 @@ export default function RegisterPage() {
     setFormError('');
     setGoogleLoading(true);
     try {
-      const { needsProfileCompletion } = await signInWithGoogleAccount();
+      const { needsProfileCompletion, needsProfilePicker } = await signInWithGoogleAccount();
       if (needsProfileCompletion) {
         navigate('/complete-profile');
-      } else {
+      } else if (!needsProfilePicker) {
         showToast(t('auth.welcomeToast'), 'success');
         navigate('/chat');
       }

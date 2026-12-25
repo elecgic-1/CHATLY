@@ -31,7 +31,53 @@ import {
   listAccountProfiles,
 } from '../users/accountProfilesService';
 import { getActiveProfileId } from '../users/activeProfile';
-import type { AccountProfile } from '../../types/chatly';
+import type { AccountProfile, EmailLinkedAccount } from '../../types/chatly';
+
+export function baseEmailOf(email: string): string {
+  const clean = email.trim().toLowerCase();
+  const atIdx = clean.lastIndexOf('@');
+  if (atIdx <= 0) return clean;
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx + 1);
+  const plusIdx = local.indexOf('+');
+  const baseLocal = plusIdx > 0 ? local.slice(0, plusIdx) : local;
+  return `${baseLocal}@${domain}`;
+}
+
+export function buildPlusAliasEmail(realEmail: string, username: string, suffix = ''): string {
+  const base = baseEmailOf(realEmail);
+  const atIdx = base.lastIndexOf('@');
+  if (atIdx <= 0) return base;
+  const local = base.slice(0, atIdx);
+  const domain = base.slice(atIdx + 1);
+  const safeUser = username
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 20);
+  const tag = `${safeUser || 'acct'}${suffix}`;
+  return `${local}+${tag}@${domain}`;
+}
+
+export async function fetchAccountsByEmail(): Promise<EmailLinkedAccount[]> {
+  const user = auth.currentUser;
+  if (!user) return [];
+  try {
+    const idToken = await user.getIdToken();
+    const resp = await fetch('/api/auth/accounts-by-email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+    });
+    if (!resp.ok) return [];
+    const data = (await resp.json()) as { accounts?: EmailLinkedAccount[] };
+    return Array.isArray(data.accounts) ? data.accounts : [];
+  } catch {
+    return [];
+  }
+}
 
 export const GOOGLE_PICKER_PENDING_KEY = 'chatly_pending_google_picker';
 
@@ -96,9 +142,30 @@ export async function verifyEmailOtpAndCompleteSignup(params: {
     throw new Error(verifyData.message || 'Invalid verification code.');
   }
 
+  const realEmail = params.email.trim();
+  const cleanUsername = params.username.trim();
+  const cleanDisplayName = params.displayName.trim();
+
+  // Check if the real email is already registered to another independent account
+  let useAlias = false;
+  try {
+    const availResp = await fetch('/api/auth/check-availability', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: realEmail.toLowerCase() }),
+    });
+    if (availResp.ok) {
+      const availData = (await availResp.json()) as { emailTaken?: boolean };
+      useAlias = Boolean(availData.emailTaken);
+    }
+  } catch {
+    useAlias = false;
+  }
+
+  let authEmail = useAlias ? buildPlusAliasEmail(realEmail, cleanUsername) : realEmail;
   let credential;
   try {
-    credential = await createUserWithEmailAndPassword(auth, params.email.trim(), params.password);
+    credential = await createUserWithEmailAndPassword(auth, authEmail, params.password);
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code;
     if (code === 'auth/operation-not-allowed') {
@@ -107,20 +174,38 @@ export async function verifyEmailOtpAndCompleteSignup(params: {
       );
     }
     if (code === 'auth/email-already-in-use') {
-      throw new Error('This email address is already registered. Please sign in instead.');
+      // Retry with a plus-addressed alias so multiple independent accounts can share one real email
+      const suffix = authEmail === realEmail ? '' : String(Math.floor(100 + Math.random() * 900));
+      authEmail = buildPlusAliasEmail(realEmail, cleanUsername, suffix);
+      try {
+        credential = await createUserWithEmailAndPassword(auth, authEmail, params.password);
+      } catch (retryErr: unknown) {
+        const retryCode = (retryErr as { code?: string })?.code;
+        if (retryCode === 'auth/email-already-in-use') {
+          authEmail = buildPlusAliasEmail(
+            realEmail,
+            cleanUsername,
+            Math.random().toString(36).slice(2, 6)
+          );
+          credential = await createUserWithEmailAndPassword(auth, authEmail, params.password);
+        } else {
+          throw retryErr;
+        }
+      }
+    } else {
+      throw err;
     }
-    throw err;
   }
 
   await updateProfile(credential.user, {
-    displayName: params.displayName.trim(),
+    displayName: cleanDisplayName,
   });
 
   await createCompleteUserProfile({
     uid: credential.user.uid,
-    displayName: params.displayName.trim(),
-    username: params.username.trim(),
-    email: params.email.trim(),
+    displayName: cleanDisplayName,
+    username: cleanUsername,
+    email: realEmail,
     emailVerified: true,
     provider: 'password',
     verificationProof: verifyData.verificationProof,
@@ -202,6 +287,7 @@ async function signInWithDesktopSystemBrowser(): Promise<{
   needsProfileCompletion: boolean;
   needsProfilePicker: boolean;
   profiles: AccountProfile[];
+  emailAccounts: EmailLinkedAccount[];
 }> {
   const bridge = window.chatlyDesktop;
   if (
@@ -273,7 +359,12 @@ async function signInWithDesktopSystemBrowser(): Promise<{
     await ensurePrimaryAccountProfile(result.user.uid, existingProfile).catch(() => null);
     profiles = await listAccountProfiles(result.user.uid);
   }
-  const needsProfilePicker = profiles.length >= 2;
+  const emailAccounts = await fetchAccountsByEmail();
+  const distinctUids = new Set<string>([
+    ...profiles.map((p) => p.profileId),
+    ...emailAccounts.map((a) => a.uid),
+  ]);
+  const needsProfilePicker = distinctUids.size >= 2;
   if (!needsProfilePicker) {
     setGooglePickerPending(false);
   }
@@ -282,6 +373,7 @@ async function signInWithDesktopSystemBrowser(): Promise<{
     needsProfileCompletion: !existingProfile,
     needsProfilePicker,
     profiles,
+    emailAccounts,
   };
 }
 
@@ -290,6 +382,7 @@ export async function signInWithGoogleAccount(): Promise<{
   needsProfileCompletion: boolean;
   needsProfilePicker: boolean;
   profiles: AccountProfile[];
+  emailAccounts: EmailLinkedAccount[];
 }> {
   try {
     if (isDesktopExternalAuthAvailable()) {
@@ -303,7 +396,12 @@ export async function signInWithGoogleAccount(): Promise<{
       await ensurePrimaryAccountProfile(result.user.uid, existingProfile).catch(() => null);
       profiles = await listAccountProfiles(result.user.uid);
     }
-    const needsProfilePicker = profiles.length >= 2;
+    const emailAccounts = await fetchAccountsByEmail();
+    const distinctUids = new Set<string>([
+      ...profiles.map((p) => p.profileId),
+      ...emailAccounts.map((a) => a.uid),
+    ]);
+    const needsProfilePicker = distinctUids.size >= 2;
     if (!needsProfilePicker) {
       setGooglePickerPending(false);
     }
@@ -312,6 +410,7 @@ export async function signInWithGoogleAccount(): Promise<{
       needsProfileCompletion: !existingProfile,
       needsProfilePicker,
       profiles,
+      emailAccounts,
     };
   } catch (err: unknown) {
     setGooglePickerPending(false);
@@ -427,7 +526,7 @@ export function extractResetCode(rawInput: string): string {
 export async function verifyForgotPasswordPair(params: {
   username: string;
   email: string;
-}): Promise<void> {
+}): Promise<{ authEmail: string }> {
   const resp = await fetch('/api/auth/verify-reset-pair', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -436,7 +535,7 @@ export async function verifyForgotPasswordPair(params: {
       email: params.email.trim().toLowerCase(),
     }),
   });
-  let data: { ok?: boolean; message?: string } = {};
+  let data: { ok?: boolean; authEmail?: string; message?: string } = {};
   try {
     data = await resp.json();
   } catch {
@@ -445,6 +544,7 @@ export async function verifyForgotPasswordPair(params: {
   if (!resp.ok || !data.ok) {
     throw new Error(data.message || 'Username and email do not match.');
   }
+  return { authEmail: data.authEmail || params.email.trim() };
 }
 
 export async function sendForgotPasswordEmail(email: string): Promise<void> {

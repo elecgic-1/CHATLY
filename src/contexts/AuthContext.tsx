@@ -23,7 +23,11 @@ import {
   getActiveProfileId,
   setActiveProfileId,
 } from '../services/users/activeProfile';
-import { GOOGLE_PICKER_PENDING_KEY } from '../services/auth/authService';
+import {
+  baseEmailOf,
+  fetchAccountsByEmail,
+  GOOGLE_PICKER_PENDING_KEY,
+} from '../services/auth/authService';
 import {
   subscribeFriendRequests,
   subscribeFriends,
@@ -52,6 +56,7 @@ import type {
   BannedUserRecord,
   BlockedUserRecord,
   CallSession,
+  EmailLinkedAccount,
   FriendRecord,
   FriendRequestRecord,
   PendingRegistrationData,
@@ -67,6 +72,7 @@ interface AuthContextValue {
   ownerUid: string | null;
   activeProfileId: string | null;
   accountProfiles: AccountProfile[];
+  linkedEmailAccounts: EmailLinkedAccount[];
   profilePickerOpen: boolean;
   setProfilePickerOpen: (open: boolean) => void;
   selectAccountProfile: (profileId: string) => Promise<void>;
@@ -106,6 +112,7 @@ const AuthContext = createContext<AuthContextValue>({
   ownerUid: null,
   activeProfileId: null,
   accountProfiles: [],
+  linkedEmailAccounts: [],
   profilePickerOpen: false,
   setProfilePickerOpen: () => {},
   selectAccountProfile: async () => {},
@@ -152,6 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [activeProfileId, setActiveProfileIdState] = useState<string | null>(null);
   const [accountProfiles, setAccountProfiles] = useState<AccountProfile[]>([]);
+  const [linkedEmailAccounts, setLinkedEmailAccounts] = useState<EmailLinkedAccount[]>([]);
   const [profilePickerOpen, setProfilePickerOpen] = useState(false);
   const [profile, setProfile] = useState<UserPublicProfile | null>(null);
   const [privateInfo, setPrivateInfo] = useState<UserPrivateInfo | null>(null);
@@ -335,6 +343,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         syncedDirectoryKeyRef.current = '';
         setActiveProfileIdState(null);
         setAccountProfiles([]);
+        setLinkedEmailAccounts([]);
         setProfilePickerOpen(false);
         setPrimaryProfileForSync(null);
         setProfile(null);
@@ -354,10 +363,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setProfileLoaded(false);
       try {
-        const [primaryPub, adminFlag, existingList] = await Promise.all([
+        const [primaryPub, adminFlag, existingList, emailAccounts] = await Promise.all([
           getUserPublicProfile(user.uid),
           verifyIsAdminUid(user.uid),
           listAccountProfiles(user.uid),
+          fetchAccountsByEmail(),
         ]);
 
         setPrimaryProfileForSync(primaryPub);
@@ -375,13 +385,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         setAccountProfiles(profilesList);
 
+        // Merge independent accounts sharing the same email + any legacy sub-profiles (deduped by UID)
+        const mergedMap = new Map<string, EmailLinkedAccount>();
+        for (const acct of emailAccounts) {
+          mergedMap.set(acct.uid, {
+            ...acct,
+            requiresPassword: acct.uid !== user.uid,
+            isPrimary: acct.uid === user.uid,
+          });
+        }
+        for (const p of profilesList) {
+          if (!mergedMap.has(p.profileId)) {
+            mergedMap.set(p.profileId, {
+              uid: p.profileId,
+              username: p.username,
+              displayName: p.displayName,
+              avatar: p.avatar,
+              isPrimary: p.profileId === user.uid,
+              requiresPassword: false,
+              isLegacySubProfile: p.profileId !== user.uid,
+            });
+          }
+        }
+        const mergedAccounts = Array.from(mergedMap.values()).sort(
+          (a, b) => Number(b.isPrimary) - Number(a.isPrimary)
+        );
+        setLinkedEmailAccounts(mergedAccounts);
+
         const storedActive = getActiveProfileId(user.uid);
         const validStored =
           storedActive &&
           (storedActive === user.uid || profilesList.some((p) => p.profileId === storedActive));
         const targetUid = validStored ? storedActive : user.uid;
 
-        const shouldOpenPicker = consumeGooglePickerPending() && profilesList.length >= 2;
+        const shouldOpenPicker = consumeGooglePickerPending() && mergedAccounts.length >= 2;
         setProfilePickerOpen(shouldOpenPicker);
 
         const [pub, priv, banned, deletionSnap] =
@@ -450,7 +487,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Self-heal the backend username->email lookup directory for the PRIMARY profile only
   useEffect(() => {
     if (!authReady || !firebaseUser?.email || !primaryProfileForSync?.usernameLowercase) return;
-    const dirSyncKey = `${firebaseUser.uid}:${primaryProfileForSync.usernameLowercase}`;
+    const realEmail =
+      activeProfileId === firebaseUser.uid &&
+      privateInfo?.email &&
+      baseEmailOf(privateInfo.email) === baseEmailOf(firebaseUser.email)
+        ? privateInfo.email
+        : '';
+    const displayName = primaryProfileForSync.displayName || '';
+    const avatar = primaryProfileForSync.avatar || '';
+    const dirSyncKey = `${firebaseUser.uid}:${primaryProfileForSync.usernameLowercase}:${displayName}:${avatar}:${realEmail}`;
     if (syncedDirectoryKeyRef.current === dirSyncKey) return;
     syncedDirectoryKeyRef.current = dirSyncKey;
     firebaseUser
@@ -464,6 +509,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           },
           body: JSON.stringify({
             username: primaryProfileForSync.username,
+            displayName,
+            avatar,
+            ...(realEmail ? { realEmail } : {}),
             provider: firebaseUser.providerData?.[0]?.providerId || 'password',
           }),
         })
@@ -471,7 +519,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {
         syncedDirectoryKeyRef.current = '';
       });
-  }, [authReady, firebaseUser, primaryProfileForSync?.username, primaryProfileForSync?.usernameLowercase]);
+  }, [
+    authReady,
+    firebaseUser,
+    activeProfileId,
+    privateInfo?.email,
+    primaryProfileForSync?.username,
+    primaryProfileForSync?.usernameLowercase,
+    primaryProfileForSync?.displayName,
+    primaryProfileForSync?.avatar,
+  ]);
 
   // Subscribe to active profile, presence, blocked users, notifications, incoming calls, device sessions, and account deletion
   useEffect(() => {
@@ -724,6 +781,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const effectiveUid = activeProfileId || firebaseUser?.uid || '';
+  const effectiveIsAdmin = Boolean(
+    isAdmin && firebaseUser && (!activeProfileId || activeProfileId === firebaseUser.uid)
+  );
   const friendIds = useMemo(() => new Set(friends.map((f) => f.uid)), [friends]);
   const incomingFriendRequestsCount = useMemo(
     () =>
@@ -741,6 +801,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ownerUid,
         activeProfileId,
         accountProfiles,
+        linkedEmailAccounts,
         profilePickerOpen,
         setProfilePickerOpen,
         selectAccountProfile,
@@ -748,7 +809,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         createSubProfile,
         profile,
         privateInfo,
-        isAdmin,
+        isAdmin: effectiveIsAdmin,
         banRecord,
         deletionRecord,
         deletionNoticeDismissed,

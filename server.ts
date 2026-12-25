@@ -40,11 +40,26 @@ const DIRECTORY_FILE = path.join(DATA_DIR, 'auth_directory.json');
 
 interface DirectoryEntry {
   uid: string;
+  username?: string;
   usernameLowercase: string;
   email: string;
+  authEmail?: string;
+  displayName?: string;
+  avatar?: string;
   emailVerified: boolean;
   provider: string;
   updatedAt: number;
+}
+
+function baseEmailOf(email: string): string {
+  const clean = email.trim().toLowerCase();
+  const atIdx = clean.lastIndexOf('@');
+  if (atIdx <= 0) return clean;
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx + 1);
+  const plusIdx = local.indexOf('+');
+  const baseLocal = plusIdx > 0 ? local.slice(0, plusIdx) : local;
+  return `${baseLocal}@${domain}`;
 }
 
 interface OtpRecord {
@@ -496,7 +511,10 @@ async function startServer() {
       usernameTaken = Boolean(dir[key]);
     }
     if (email) {
-      emailTaken = Object.values(dir).some((entry) => entry.email.toLowerCase() === email);
+      const targetBase = baseEmailOf(email);
+      emailTaken = Object.values(dir).some(
+        (entry) => baseEmailOf(entry.email) === targetBase || entry.email.toLowerCase() === email
+      );
     }
 
     res.json({ usernameTaken, emailTaken });
@@ -519,18 +537,62 @@ async function startServer() {
 
     const dir = readDirectory();
     const entry = dir[rawUsername.toLowerCase()];
+    if (!entry) {
+      res.status(400).json({ ok: false, message: 'Username and email do not match.' });
+      return;
+    }
     const candidateBuf = Buffer.from(email);
-    const expectedBuf = Buffer.from(entry?.email ? entry.email.trim().toLowerCase() : '');
-    if (
-      !entry ||
-      candidateBuf.length !== expectedBuf.length ||
-      !crypto.timingSafeEqual(candidateBuf, expectedBuf)
-    ) {
+    const expectedRealBuf = Buffer.from(entry.email.trim().toLowerCase());
+    const expectedAuthBuf = Buffer.from((entry.authEmail || entry.email).trim().toLowerCase());
+    const realMatch =
+      candidateBuf.length === expectedRealBuf.length &&
+      crypto.timingSafeEqual(candidateBuf, expectedRealBuf);
+    const authMatch =
+      candidateBuf.length === expectedAuthBuf.length &&
+      crypto.timingSafeEqual(candidateBuf, expectedAuthBuf);
+    if (!realMatch && !authMatch) {
       res.status(400).json({ ok: false, message: 'Username and email do not match.' });
       return;
     }
 
-    res.json({ ok: true });
+    res.json({ ok: true, authEmail: entry.authEmail || entry.email });
+  });
+
+  // List independent accounts sharing the verified caller's email
+  app.post('/api/auth/accounts-by-email', async (req, res) => {
+    const decoded = await verifyBearerToken(req);
+    if (!decoded) {
+      res.status(401).json({ message: 'Authentication required.' });
+      return;
+    }
+    if (!decoded.email || !decoded.email_verified) {
+      res.json({ accounts: [] });
+      return;
+    }
+    const baseEmail = baseEmailOf(decoded.email);
+    const dir = readDirectory();
+    const byUid = new Map<string, DirectoryEntry>();
+    for (const entry of Object.values(dir)) {
+      if (!entry) continue;
+      const entryBase = baseEmailOf(entry.email || entry.authEmail || '');
+      if (entryBase !== baseEmail && entry.uid !== decoded.uid) continue;
+      const prev = byUid.get(entry.uid);
+      if (!prev || (entry.updatedAt || 0) >= (prev.updatedAt || 0)) {
+        byUid.set(entry.uid, entry);
+      }
+    }
+    const accounts = Array.from(byUid.values())
+      .map((entry) => ({
+        uid: entry.uid,
+        username: entry.username || entry.usernameLowercase,
+        displayName: entry.displayName || entry.username || entry.usernameLowercase,
+        avatar: entry.avatar || '',
+        requiresPassword: entry.uid !== decoded.uid,
+        isPrimary: entry.uid === decoded.uid,
+      }))
+      .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
+
+    res.json({ accounts });
   });
 
   // Request or resend 6-digit OTP email
@@ -547,10 +609,6 @@ async function startServer() {
 
     const dir = readDirectory();
     if (purpose === 'register') {
-      if (Object.values(dir).some((entry) => entry.email.toLowerCase() === email)) {
-        res.status(409).json({ message: 'An account with this email already exists.' });
-        return;
-      }
       if (username && dir[username.toLowerCase()]) {
         res.status(409).json({ message: 'This username is already taken.' });
         return;
@@ -692,27 +750,59 @@ async function startServer() {
     const previousUsername = typeof req.body?.previousUsername === 'string' ? req.body.previousUsername.trim() : '';
     const verificationProof = typeof req.body?.verificationProof === 'string' ? req.body.verificationProof : '';
     const provider = typeof req.body?.provider === 'string' ? req.body.provider : 'password';
+    const rawRealEmail = typeof req.body?.realEmail === 'string' ? req.body.realEmail.trim() : '';
+    const hasDisplayName = typeof req.body?.displayName === 'string';
+    const displayName = hasDisplayName ? (req.body.displayName as string).trim().slice(0, 60) : '';
+    const hasAvatar = typeof req.body?.avatar === 'string';
+    const avatar = hasAvatar ? (req.body.avatar as string).trim().slice(0, 1000) : '';
 
     if (!/^[a-zA-Z0-9_]{3,24}$/.test(username)) {
       res.status(400).json({ message: 'Invalid username format.' });
       return;
     }
 
-    const email = decoded.email;
-    if (!email) {
+    const authEmail = decoded.email;
+    if (!authEmail) {
       res.status(400).json({ message: 'Authenticated account must have an email.' });
       return;
     }
 
-    const isVerified = Boolean(decoded.email_verified) || (verificationProof ? verifyProofToken(verificationProof, email) : false);
-
     const dir = readDirectory();
     const key = username.toLowerCase();
+    const authEmailLower = authEmail.toLowerCase();
 
     if (dir[key] && dir[key].uid !== decoded.uid) {
       res.status(409).json({ message: 'Username is already claimed by another user.' });
       return;
     }
+
+    let canonicalEmail = authEmail;
+    if (rawRealEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawRealEmail)) {
+      const realLower = rawRealEmail.toLowerCase();
+      if (realLower === authEmailLower) {
+        canonicalEmail = rawRealEmail;
+      } else {
+        const sameBase = baseEmailOf(authEmailLower) === baseEmailOf(realLower);
+        const proofOk = verificationProof ? verifyProofToken(verificationProof, rawRealEmail) : false;
+        if (!sameBase && !proofOk) {
+          res.status(403).json({ message: 'Email does not match the authenticated account.' });
+          return;
+        }
+        canonicalEmail = rawRealEmail;
+      }
+    } else if (
+      dir[key]?.uid === decoded.uid &&
+      dir[key]?.email &&
+      baseEmailOf(dir[key].email) === baseEmailOf(authEmailLower)
+    ) {
+      canonicalEmail = dir[key].email;
+    }
+
+    const isVerified =
+      Boolean(decoded.email_verified) ||
+      (verificationProof
+        ? verifyProofToken(verificationProof, canonicalEmail) || verifyProofToken(verificationProof, authEmail)
+        : false);
 
     // Remove previous username mapping owned by this UID if renamed
     if (previousUsername && previousUsername.toLowerCase() !== key) {
@@ -724,8 +814,12 @@ async function startServer() {
 
     dir[key] = {
       uid: decoded.uid,
+      username,
       usernameLowercase: key,
-      email,
+      email: canonicalEmail,
+      authEmail,
+      displayName: displayName || dir[key]?.displayName || username,
+      avatar: hasAvatar ? avatar : dir[key]?.avatar || '',
       emailVerified: isVerified || Boolean(dir[key]?.emailVerified),
       provider,
       updatedAt: Date.now(),
@@ -738,7 +832,7 @@ async function startServer() {
   // Secure Username + Password Login Verification (never leaks emails on failed lookup)
   app.post('/api/auth/login-username', async (req, res) => {
     const ip = req.ip || 'unknown';
-    const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    const username = typeof req.body?.username === 'string' ? req.body.username.trim().replace(/^@+/, '') : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
     if (!username || !password) {
@@ -764,6 +858,8 @@ async function startServer() {
       return;
     }
 
+    const targetAuthEmail = entry.authEmail || entry.email;
+
     // Verify password directly with Firebase Authentication Identity Toolkit
     const authResp = await fetch(
       `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
@@ -771,7 +867,7 @@ async function startServer() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: entry.email,
+          email: targetAuthEmail,
           password,
           returnSecureToken: true,
         }),
@@ -793,7 +889,7 @@ async function startServer() {
       return;
     }
 
-    res.json({ ok: true, email: entry.email });
+    res.json({ ok: true, email: targetAuthEmail, realEmail: entry.email });
   });
 
   // Remove a permanently deleted account from username/email directory (owner or @elecgic admin only)

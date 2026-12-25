@@ -204,6 +204,9 @@ export async function createCompleteUserProfile(params: {
       },
       body: JSON.stringify({
         username: cleanUsername,
+        realEmail: params.email.trim(),
+        displayName: cleanName,
+        avatar: params.avatar ? params.avatar.slice(0, 1000) : '',
         provider: params.provider,
         verificationProof: params.verificationProof || '',
       }),
@@ -317,16 +320,19 @@ export async function updateUserProfile(params: {
     if (!isSubAccount) {
       const token = await auth.currentUser?.getIdToken();
       if (token) {
+        const syncPayload: Record<string, unknown> = {
+          username: nextUsername,
+          previousUsername: params.currentUsername,
+        };
+        if (typeof updates.displayName === 'string') syncPayload.displayName = updates.displayName;
+        if (typeof updates.avatar === 'string') syncPayload.avatar = updates.avatar;
         await fetch('/api/auth/sync-directory', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({
-            username: nextUsername,
-            previousUsername: params.currentUsername,
-          }),
+          body: JSON.stringify(syncPayload),
         });
       }
     }
@@ -341,6 +347,28 @@ export async function updateUserProfile(params: {
       if (typeof updates.displayName === 'string') metaUpdates.displayName = updates.displayName;
       if (typeof updates.avatar === 'string') metaUpdates.avatar = updates.avatar;
       updateDoc(doc(db, 'accountProfiles', authUid, 'profiles', params.uid), metaUpdates).catch(() => {});
+
+      if (params.uid === authUid && params.currentUsername) {
+        auth.currentUser
+          ?.getIdToken()
+          .then((token) => {
+            if (!token) return;
+            const syncPayload: Record<string, unknown> = {
+              username: params.currentUsername,
+            };
+            if (typeof updates.displayName === 'string') syncPayload.displayName = updates.displayName;
+            if (typeof updates.avatar === 'string') syncPayload.avatar = updates.avatar;
+            return fetch('/api/auth/sync-directory', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify(syncPayload),
+            });
+          })
+          .catch(() => {});
+      }
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${params.uid}`);

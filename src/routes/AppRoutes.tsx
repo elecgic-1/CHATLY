@@ -4,7 +4,10 @@ import { Lock } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { ChatlyLogo } from '../components/common/ChatlyLogo';
-import { logoutCurrentUser } from '../services/auth/authService';
+import {
+  loginWithUsernameAndPassword,
+  logoutCurrentUser,
+} from '../services/auth/authService';
 import { formatBanDurationRemaining, isBanActive } from '../services/admin/adminService';
 import { isDeletionExpired } from '../services/users/accountDeletionService';
 import { DeletionNoticeModal } from '../components/common/DeletionNoticeModal';
@@ -253,9 +256,10 @@ export function AppRoutes() {
     firebaseUser,
     activeProfileId,
     accountProfiles,
+    linkedEmailAccounts,
     profilePickerOpen,
+    setProfilePickerOpen,
     selectAccountProfile,
-    createSubProfile,
   } = useAuth();
 
   useEffect(() => {
@@ -280,16 +284,26 @@ export function AppRoutes() {
   return (
     <Suspense fallback={<FullScreenLoader />}>
       <AccountPickerModal
-        open={Boolean(firebaseUser && profilePickerOpen && accountProfiles.length >= 2)}
+        open={Boolean(
+          firebaseUser &&
+            profilePickerOpen &&
+            (linkedEmailAccounts.length >= 2 || accountProfiles.length >= 2)
+        )}
         email={firebaseUser?.email || undefined}
         profiles={accountProfiles}
+        linkedAccounts={linkedEmailAccounts}
         activeProfileId={activeProfileId}
         onSelect={async (profileId) => {
           await selectAccountProfile(profileId);
           navigate('/chat', { replace: true });
         }}
-        onCreateProfile={async (params) => {
-          await createSubProfile({ ...params, switchImmediately: true });
+        onSelectWithPassword={async (username, password) => {
+          await loginWithUsernameAndPassword({
+            username,
+            password,
+            rememberMe: true,
+          });
+          setProfilePickerOpen(false);
           navigate('/chat', { replace: true });
         }}
         onSignOut={async () => {

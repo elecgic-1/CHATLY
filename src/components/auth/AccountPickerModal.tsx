@@ -1,19 +1,22 @@
 import React, { useState } from 'react';
-import { Check, Loader2, Plus, UserPlus, X } from 'lucide-react';
-import type { AccountProfile } from '../../types/chatly';
+import { Link } from 'react-router-dom';
+import { Check, Eye, EyeOff, KeyRound, Loader2, Plus, UserPlus, X } from 'lucide-react';
+import type { AccountProfile, EmailLinkedAccount } from '../../types/chatly';
 import { Avatar } from '../common/Avatar';
 import { useLanguage } from '../../contexts/LanguageContext';
 
 interface AccountPickerModalProps {
   open: boolean;
   email?: string;
-  profiles: AccountProfile[];
+  profiles?: AccountProfile[];
+  linkedAccounts?: EmailLinkedAccount[];
   activeProfileId?: string | null;
   selecting?: boolean;
   allowClose?: boolean;
   title?: string;
   subtitle?: string;
   onSelect: (profileId: string) => Promise<void> | void;
+  onSelectWithPassword?: (username: string, password: string) => Promise<void> | void;
   onCreateProfile?: (params: {
     displayName: string;
     username: string;
@@ -26,13 +29,15 @@ interface AccountPickerModalProps {
 export function AccountPickerModal({
   open,
   email,
-  profiles,
+  profiles = [],
+  linkedAccounts,
   activeProfileId,
   selecting = false,
   allowClose = false,
   title,
   subtitle,
   onSelect,
+  onSelectWithPassword,
   onCreateProfile,
   onClose,
   onSignOut,
@@ -41,6 +46,9 @@ export function AccountPickerModal({
   const isVi = language === 'vi';
 
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<EmailLinkedAccount | null>(null);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
@@ -50,13 +58,66 @@ export function AccountPickerModal({
 
   if (!open) return null;
 
-  const handleSelect = async (profileId: string) => {
+  const items: EmailLinkedAccount[] =
+    linkedAccounts && linkedAccounts.length > 0
+      ? linkedAccounts
+      : profiles.map((p) => ({
+          uid: p.profileId,
+          username: p.username,
+          displayName: p.displayName,
+          avatar: p.avatar,
+          isPrimary: p.isPrimary,
+          requiresPassword: false,
+          isLegacySubProfile: true,
+        }));
+
+  const handleSelectItem = async (item: EmailLinkedAccount) => {
     setError('');
-    setPendingId(profileId);
+    if (item.requiresPassword) {
+      if (passwordTarget?.uid === item.uid) {
+        setPasswordTarget(null);
+        setPassword('');
+      } else {
+        setPasswordTarget(item);
+        setPassword('');
+        setShowPassword(false);
+      }
+      return;
+    }
+
+    setPasswordTarget(null);
+    setPassword('');
+    setPendingId(item.uid);
     try {
-      await onSelect(profileId);
+      await onSelect(item.uid);
     } catch (err: unknown) {
-      setError((err as Error).message || (isVi ? 'Không thể chọn tài khoản.' : 'Could not select account.'));
+      setError(
+        (err as Error).message ||
+          (isVi ? 'Không thể chọn tài khoản.' : 'Could not select account.')
+      );
+    } finally {
+      setPendingId(null);
+    }
+  };
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordTarget || !onSelectWithPassword) return;
+    if (!password) {
+      setError(isVi ? 'Vui lòng nhập mật khẩu.' : 'Please enter your password.');
+      return;
+    }
+    setError('');
+    setPendingId(passwordTarget.uid);
+    try {
+      await onSelectWithPassword(passwordTarget.username, password);
+      setPasswordTarget(null);
+      setPassword('');
+    } catch (err: unknown) {
+      setError(
+        (err as Error).message ||
+          (isVi ? 'Mật khẩu không chính xác.' : 'Invalid password.')
+      );
     } finally {
       setPendingId(null);
     }
@@ -96,7 +157,8 @@ export function AccountPickerModal({
       setShowCreateForm(false);
     } catch (err: unknown) {
       setError(
-        (err as Error).message || (isVi ? 'Không thể tạo tài khoản mới.' : 'Could not create profile.')
+        (err as Error).message ||
+          (isVi ? 'Không thể tạo tài khoản mới.' : 'Could not create profile.')
       );
     } finally {
       setCreating(false);
@@ -119,11 +181,11 @@ export function AccountPickerModal({
               {subtitle ||
                 (email
                   ? isVi
-                    ? `Các tài khoản được liên kết với ${email}`
+                    ? `Các tài khoản đang dùng email ${email}`
                     : `Accounts linked to ${email}`
                   : isVi
-                    ? 'Chọn hồ sơ bạn muốn tiếp tục sử dụng'
-                    : 'Select the profile you want to continue with')}
+                    ? 'Chọn tài khoản bạn muốn đăng nhập'
+                    : 'Select the account you want to continue with')}
             </p>
           </div>
           {allowClose && onClose && (
@@ -138,50 +200,111 @@ export function AccountPickerModal({
           )}
         </div>
 
-        <div className="p-4 max-h-[60vh] overflow-y-auto space-y-2">
+        <div className="p-4 max-h-[65vh] overflow-y-auto space-y-2">
           {error && (
             <div className="rounded-xl border border-[#DC2626]/30 bg-[#DC2626]/8 px-3.5 py-2.5 text-xs text-[#B91C1C] dark:text-rose-300">
               {error}
             </div>
           )}
 
-          {profiles.map((item) => {
-            const isActive = Boolean(activeProfileId && item.profileId === activeProfileId);
-            const isBusy = pendingId === item.profileId || selecting;
+          {items.map((item) => {
+            const isActive = Boolean(activeProfileId && item.uid === activeProfileId);
+            const isExpanded = passwordTarget?.uid === item.uid;
+            const isBusy = pendingId === item.uid || selecting;
             return (
-              <button
-                key={item.profileId}
-                type="button"
-                disabled={isBusy || creating}
-                onClick={() => handleSelect(item.profileId)}
-                className={`w-full flex items-center gap-3.5 rounded-xl border px-3.5 py-3 text-left transition-colors cursor-pointer disabled:opacity-60 ${
-                  isActive
-                    ? 'border-[#2563EB] bg-[#2563EB]/8'
-                    : 'border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5]/60 dark:bg-[#111110]/60 hover:bg-[#EFEFEA] dark:hover:bg-[#232320]'
+              <div
+                key={item.uid}
+                className={`rounded-xl border transition-colors ${
+                  isExpanded || isActive
+                    ? 'border-[#2563EB] bg-[#2563EB]/6'
+                    : 'border-[#E4E4E0] dark:border-[#282825] bg-[#F7F7F5]/60 dark:bg-[#111110]/60'
                 }`}
               >
-                <Avatar src={item.avatar} name={item.displayName} size="md" />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
-                      {item.displayName}
+                <button
+                  type="button"
+                  disabled={isBusy || creating}
+                  onClick={() => handleSelectItem(item)}
+                  className="w-full flex items-center gap-3.5 px-3.5 py-3 text-left rounded-xl hover:bg-[#EFEFEA]/70 dark:hover:bg-[#232320]/70 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <Avatar src={item.avatar} name={item.displayName} size="md" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
+                        {item.displayName}
+                      </p>
+                      {item.isPrimary && (
+                        <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#E4E4E0] dark:bg-[#282825] text-[#575652] dark:text-[#B4B3AC]">
+                          Google
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-mono text-[#575652] dark:text-[#B4B3AC] truncate">
+                      @{item.username}
                     </p>
-                    {item.isPrimary && (
-                      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#E4E4E0] dark:bg-[#282825] text-[#575652] dark:text-[#B4B3AC]">
-                        {isVi ? 'Chính' : 'Primary'}
-                      </span>
-                    )}
                   </div>
-                  <p className="text-xs text-[#575652] dark:text-[#B4B3AC] truncate">
-                    @{item.username}
-                  </p>
-                </div>
-                {pendingId === item.profileId ? (
-                  <Loader2 className="w-4 h-4 text-[#2563EB] animate-spin shrink-0" />
-                ) : isActive ? (
-                  <Check className="w-4 h-4 text-[#2563EB] shrink-0" />
-                ) : null}
-              </button>
+                  {pendingId === item.uid ? (
+                    <Loader2 className="w-4 h-4 text-[#2563EB] animate-spin shrink-0" />
+                  ) : item.requiresPassword ? (
+                    <KeyRound className="w-4 h-4 text-[#85847E] shrink-0" />
+                  ) : isActive ? (
+                    <Check className="w-4 h-4 text-[#2563EB] shrink-0" />
+                  ) : null}
+                </button>
+
+                {isExpanded && onSelectWithPassword && (
+                  <form
+                    onSubmit={handlePasswordSubmit}
+                    className="px-3.5 pb-3.5 pt-1 space-y-2.5 border-t border-[#2563EB]/20"
+                  >
+                    <label
+                      htmlFor={`picker-pw-${item.uid}`}
+                      className="block text-[11px] font-medium text-[#575652] dark:text-[#B4B3AC]"
+                    >
+                      {isVi
+                        ? `Nhập mật khẩu của @${item.username}`
+                        : `Enter password for @${item.username}`}
+                    </label>
+                    <div className="relative">
+                      <input
+                        id={`picker-pw-${item.uid}`}
+                        type={showPassword ? 'text' : 'password'}
+                        autoFocus
+                        required
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={isVi ? 'Mật khẩu tài khoản' : 'Account password'}
+                        className="w-full rounded-lg border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3 pr-9 py-2 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#85847E] cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <Link
+                        to="/forgot-password"
+                        onClick={() => onSignOut?.()}
+                        className="text-[11px] font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline"
+                      >
+                        {isVi ? 'Quên mật khẩu?' : 'Forgot password?'}
+                      </Link>
+                      <button
+                        type="submit"
+                        disabled={pendingId === item.uid}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        {pendingId === item.uid && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        {isVi ? 'Đăng nhập' : 'Sign in'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
             );
           })}
 
@@ -198,7 +321,11 @@ export function AccountPickerModal({
               <div className="w-9 h-9 rounded-full bg-[#2563EB]/10 flex items-center justify-center shrink-0">
                 <Plus className="w-4 h-4" />
               </div>
-              <span>{isVi ? 'Tạo tài khoản mới dùng chung email này' : 'Create a new account with this email'}</span>
+              <span>
+                {isVi
+                  ? 'Tạo tài khoản phụ dùng chung phiên này'
+                  : 'Create a linked sub-profile'}
+              </span>
             </button>
           )}
 
@@ -210,7 +337,7 @@ export function AccountPickerModal({
               <div className="flex items-center justify-between">
                 <p className="text-xs font-semibold text-[#141413] dark:text-[#F5F4F0] flex items-center gap-1.5">
                   <UserPlus className="w-3.5 h-3.5 text-[#2563EB]" />
-                  {isVi ? 'Tài khoản phụ mới' : 'New linked account'}
+                  {isVi ? 'Tài khoản phụ mới' : 'New linked profile'}
                 </p>
                 <button
                   type="button"
@@ -293,7 +420,7 @@ export function AccountPickerModal({
               onClick={() => onSignOut()}
               className="text-xs font-medium text-[#575652] dark:text-[#B4B3AC] hover:text-[#DC2626] dark:hover:text-rose-400 cursor-pointer"
             >
-              {isVi ? 'Dùng email Google khác' : 'Use a different Google account'}
+              {isVi ? 'Dùng tài khoản khác' : 'Use a different account'}
             </button>
           </div>
         )}

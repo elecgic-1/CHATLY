@@ -22,6 +22,7 @@ export default function ForgotPasswordPage() {
   const [step, setStep] = useState<'request' | 'reset'>('request');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const [targetAuthEmail, setTargetAuthEmail] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -56,11 +57,12 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     try {
-      await verifyForgotPasswordPair({
+      const { authEmail } = await verifyForgotPasswordPair({
         username: trimmedUsername,
         email: trimmedEmail,
       });
-      await sendForgotPasswordEmail(trimmedEmail);
+      setTargetAuthEmail(authEmail);
+      await sendForgotPasswordEmail(authEmail);
       setStep('reset');
       setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err: unknown) {
@@ -75,7 +77,7 @@ export default function ForgotPasswordPage() {
     setError('');
     setResending(true);
     try {
-      await sendForgotPasswordEmail(email.trim());
+      await sendForgotPasswordEmail(targetAuthEmail || email.trim());
       setCooldown(RESEND_COOLDOWN_SECONDS);
       showToast(t('auth.fpSentTitle'), 'success');
     } catch (err: unknown) {
@@ -227,6 +229,7 @@ export default function ForgotPasswordPage() {
                     onClick={() => {
                       setStep('request');
                       setError('');
+                      setTargetAuthEmail('');
                       setResetCode('');
                       setPassword('');
                       setConfirmPassword('');

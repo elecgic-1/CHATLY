@@ -146,6 +146,23 @@ const AuthContext = createContext<AuthContextValue>({
 
 
 
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => resolve(fallback), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        console.warn('Auth bootstrap request failed:', err);
+        resolve(fallback);
+      }
+    );
+  });
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -177,6 +194,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const purgeTriggeredRef = useRef<string | null>(null);
   const prevDeletionIdRef = useRef<string | null>(null);
   const syncedDirectoryKeyRef = useRef<string>('');
+  const authRunIdRef = useRef(0);
   const activeProfileIdRef = useRef<string | null>(null);
   activeProfileIdRef.current = activeProfileId;
 
@@ -326,7 +344,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    let authCallbackFired = false;
+    const authSafetyTimer = window.setTimeout(() => {
+      if (!authCallbackFired) {
+        console.warn('Firebase Auth initialization timed out; releasing loader.');
+        setProfileLoaded(true);
+        setAuthReady(true);
+      }
+    }, 8000);
+
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+      authCallbackFired = true;
+      window.clearTimeout(authSafetyTimer);
+      const runId = ++authRunIdRef.current;
+
       setFirebaseUser(user);
       setDeletionNoticeDismissed(false);
       prevDeletionIdRef.current = null;
@@ -357,21 +388,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      setProfileLoaded(false);
       try {
         const [primaryPub, adminFlag, existingList, emailAccounts] = await Promise.all([
-          getUserPublicProfile(user.uid),
-          verifyIsAdminUid(user.uid),
-          listAccountProfiles(user.uid),
-          fetchAccountsByEmail(),
+          withTimeout(getUserPublicProfile(user.uid), 6000, null),
+          withTimeout(verifyIsAdminUid(user.uid), 6000, false),
+          withTimeout(listAccountProfiles(user.uid), 6000, []),
+          withTimeout(fetchAccountsByEmail(), 5500, []),
         ]);
+        if (authRunIdRef.current !== runId) return;
 
         setPrimaryProfileForSync(primaryPub);
         setIsAdmin(adminFlag);
 
         let profilesList = existingList;
         if (primaryPub) {
-          const ensured = await ensurePrimaryAccountProfile(user.uid, primaryPub);
+          const ensured = await withTimeout(ensurePrimaryAccountProfile(user.uid, primaryPub), 5000, null);
+          if (authRunIdRef.current !== runId) return;
           if (ensured) {
             const hasPrimary = profilesList.some((p) => p.profileId === user.uid);
             profilesList = hasPrimary
@@ -427,16 +459,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           targetUid === user.uid
             ? await Promise.all([
                 Promise.resolve(primaryPub),
-                getUserPrivateInfo(user.uid),
-                getBannedRecord(user.uid),
-                getDoc(doc(db, 'accountDeletions', user.uid)).catch(() => null),
+                withTimeout(getUserPrivateInfo(user.uid), 6000, null),
+                withTimeout(getBannedRecord(user.uid), 6000, null),
+                withTimeout(getDoc(doc(db, 'accountDeletions', user.uid)), 6000, null),
               ])
             : await Promise.all([
-                getUserPublicProfile(targetUid),
-                getUserPrivateInfo(targetUid),
-                getBannedRecord(targetUid),
-                getDoc(doc(db, 'accountDeletions', targetUid)).catch(() => null),
+                withTimeout(getUserPublicProfile(targetUid), 6000, null),
+                withTimeout(getUserPrivateInfo(targetUid), 6000, null),
+                withTimeout(getBannedRecord(targetUid), 6000, null),
+                withTimeout(getDoc(doc(db, 'accountDeletions', targetUid)), 6000, null),
               ]);
+        if (authRunIdRef.current !== runId) return;
 
         const effectiveUid = pub ? targetUid : user.uid;
         const effectivePub = pub || primaryPub;
@@ -472,6 +505,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setThemeRef.current(priv.settings.theme);
         }
       } catch {
+        if (authRunIdRef.current !== runId) return;
         setActiveProfileIdState(user.uid);
         setProfile(null);
         setPrivateInfo(null);
@@ -479,11 +513,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setBanRecord(null);
         setDeletionRecord(null);
       } finally {
-        setProfileLoaded(true);
-        setAuthReady(true);
+        if (authRunIdRef.current === runId) {
+          setProfileLoaded(true);
+          setAuthReady(true);
+        }
       }
     });
-    return unsubscribeAuth;
+    return () => {
+      window.clearTimeout(authSafetyTimer);
+      unsubscribeAuth();
+    };
   }, []);
 
   // Self-heal the backend username->email lookup directory for the PRIMARY profile only

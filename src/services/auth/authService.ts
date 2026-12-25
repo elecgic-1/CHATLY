@@ -63,6 +63,8 @@ export function buildPlusAliasEmail(realEmail: string, username: string, suffix 
 export async function fetchAccountsByEmail(): Promise<EmailLinkedAccount[]> {
   const user = auth.currentUser;
   if (!user) return [];
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5000);
   try {
     const idToken = await user.getIdToken();
     const resp = await fetch('/api/auth/accounts-by-email', {
@@ -71,12 +73,15 @@ export async function fetchAccountsByEmail(): Promise<EmailLinkedAccount[]> {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
+      signal: controller.signal,
     });
     if (!resp.ok) return [];
     const data = (await resp.json()) as { accounts?: EmailLinkedAccount[] };
     return Array.isArray(data.accounts) ? data.accounts : [];
   } catch {
     return [];
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 

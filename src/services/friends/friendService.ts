@@ -12,6 +12,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, OperationType, handleFirestoreError } from '../firebase/config';
+import { resolveOwnerUid, resolveOwnerUids } from '../users/accountProfilesService';
 import type {
   CallPrivacyScope,
   Conversation,
@@ -147,13 +148,21 @@ export function subscribeFriends(
 
 export function subscribeFriendRequests(
   uid: string,
-  onData: (requests: FriendRequestRecord[]) => void
+  onData: (requests: FriendRequestRecord[]) => void,
+  ownerUid?: string
 ): Unsubscribe {
-  const q = query(
-    collection(db, 'friendRequests'),
-    where('participants', 'array-contains', uid),
-    limit(100)
-  );
+  const isSub = Boolean(ownerUid && uid !== ownerUid);
+  const q = isSub
+    ? query(
+        collection(db, 'friendRequests'),
+        where('ownerUids', 'array-contains', ownerUid!),
+        limit(100)
+      )
+    : query(
+        collection(db, 'friendRequests'),
+        where('participants', 'array-contains', uid),
+        limit(100)
+      );
   return onSnapshot(
     q,
     (snap) => {
@@ -162,6 +171,7 @@ export function subscribeFriendRequests(
           ...(d.data() as Omit<FriendRequestRecord, 'id'>),
           id: d.id,
         }))
+        .filter((r) => r.participants.includes(uid))
         .sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
       onData(items);
     },
@@ -238,11 +248,15 @@ export async function sendFriendRequest(params: {
       ? [params.fromUser.uid, params.toUser.uid]
       : [params.toUser.uid, params.fromUser.uid];
 
+  const ownerUids = await resolveOwnerUids([params.fromUser.uid, params.toUser.uid]);
+  const recipientOwnerUid = await resolveOwnerUid(params.toUser.uid);
+
   const payload: Record<string, unknown> = {
     id: pairId,
     fromUid: params.fromUser.uid,
     toUid: params.toUser.uid,
     participants,
+    ownerUids,
     fromDisplayName: params.fromUser.displayName.slice(0, 60),
     fromUsername: params.fromUser.username.slice(0, 24),
     toDisplayName: params.toUser.displayName.slice(0, 60),
@@ -261,7 +275,7 @@ export async function sendFriendRequest(params: {
   const notifId = `notif_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const batch = writeBatch(db);
   batch.set(reqRef, payload);
-  batch.set(doc(db, 'notifications', notifId), {
+  const notifPayload: Record<string, unknown> = {
     userId: params.toUser.uid,
     senderId: params.fromUser.uid,
     type: 'friend_request',
@@ -269,7 +283,11 @@ export async function sendFriendRequest(params: {
     content: `@${params.fromUser.username}`.slice(0, 400),
     isRead: false,
     createdAt: now,
-  });
+  };
+  if (recipientOwnerUid && recipientOwnerUid !== params.toUser.uid) {
+    notifPayload.ownerUid = recipientOwnerUid;
+  }
+  batch.set(doc(db, 'notifications', notifId), notifPayload);
 
   try {
     await batch.commit();
@@ -324,8 +342,9 @@ export async function acceptFriendRequest(
   batch.set(doc(db, 'users', request.fromUid, 'friends', request.toUid), fromFriendDoc);
   batch.set(doc(db, 'users', request.toUid, 'friends', request.fromUid), toFriendDoc);
 
+  const fromOwnerUid = await resolveOwnerUid(request.fromUid);
   const notifId = `notif_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
-  batch.set(doc(db, 'notifications', notifId), {
+  const notifPayload: Record<string, unknown> = {
     userId: request.fromUid,
     senderId: request.toUid,
     type: 'friend_accepted',
@@ -333,7 +352,11 @@ export async function acceptFriendRequest(
     content: `@${request.toUsername}`.slice(0, 400),
     isRead: false,
     createdAt: now,
-  });
+  };
+  if (fromOwnerUid && fromOwnerUid !== request.fromUid) {
+    notifPayload.ownerUid = fromOwnerUid;
+  }
+  batch.set(doc(db, 'notifications', notifId), notifPayload);
 
   try {
     await batch.commit();

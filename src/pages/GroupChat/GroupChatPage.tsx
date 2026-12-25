@@ -18,7 +18,7 @@ import { formatConversationTime } from '../../utils/validation';
 
 export default function GroupChatPage() {
   const navigate = useNavigate();
-  const { profile } = useAuth();
+  const { profile, ownerUid } = useAuth();
   const { t } = useLanguage();
   const { showToast } = useToast();
   const [groups, setGroups] = useState<Conversation[]>([]);
@@ -29,10 +29,14 @@ export default function GroupChatPage() {
 
   useEffect(() => {
     if (!profile) return;
-    return subscribeUserConversations(profile.uid, (convs) => {
-      setGroups(convs.filter((c) => c.type === 'group'));
-    });
-  }, [profile?.uid]);
+    return subscribeUserConversations(
+      profile.uid,
+      (convs) => {
+        setGroups(convs.filter((c) => c.type === 'group'));
+      },
+      ownerUid || undefined
+    );
+  }, [profile?.uid, ownerUid]);
 
   if (!profile) return null;
 

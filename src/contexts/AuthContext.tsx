@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../services/firebase/config';
@@ -13,6 +13,17 @@ import {
   subscribeUserProfile,
   getCurrentSessionId,
 } from '../services/users/userService';
+import {
+  cacheOwnerUid,
+  createSubAccountProfile,
+  ensurePrimaryAccountProfile,
+  listAccountProfiles,
+} from '../services/users/accountProfilesService';
+import {
+  getActiveProfileId,
+  setActiveProfileId,
+} from '../services/users/activeProfile';
+import { GOOGLE_PICKER_PENDING_KEY } from '../services/auth/authService';
 import {
   subscribeFriendRequests,
   subscribeFriends,
@@ -36,6 +47,7 @@ import {
 } from '../services/admin/adminService';
 import type {
   AccountDeletionRecord,
+  AccountProfile,
   AdminAppConfig,
   BannedUserRecord,
   BlockedUserRecord,
@@ -52,6 +64,19 @@ import { useToast } from './ToastContext';
 interface AuthContextValue {
   authReady: boolean;
   firebaseUser: User | null;
+  ownerUid: string | null;
+  activeProfileId: string | null;
+  accountProfiles: AccountProfile[];
+  profilePickerOpen: boolean;
+  setProfilePickerOpen: (open: boolean) => void;
+  selectAccountProfile: (profileId: string) => Promise<void>;
+  refreshAccountProfiles: () => Promise<AccountProfile[]>;
+  createSubProfile: (params: {
+    displayName: string;
+    username: string;
+    avatar?: string;
+    switchImmediately?: boolean;
+  }) => Promise<AccountProfile>;
   profile: UserPublicProfile | null;
   privateInfo: UserPrivateInfo | null;
   isAdmin: boolean;
@@ -78,6 +103,16 @@ const EMPTY_FRIEND_IDS = new Set<string>();
 const AuthContext = createContext<AuthContextValue>({
   authReady: false,
   firebaseUser: null,
+  ownerUid: null,
+  activeProfileId: null,
+  accountProfiles: [],
+  profilePickerOpen: false,
+  setProfilePickerOpen: () => {},
+  selectAccountProfile: async () => {},
+  refreshAccountProfiles: async () => [],
+  createSubProfile: async () => {
+    throw new Error('Auth not ready');
+  },
   profile: null,
   privateInfo: null,
   isAdmin: false,
@@ -99,11 +134,28 @@ const AuthContext = createContext<AuthContextValue>({
   refreshPrivateInfo: async () => {},
 });
 
+function consumeGooglePickerPending(): boolean {
+  try {
+    const val = sessionStorage.getItem(GOOGLE_PICKER_PENDING_KEY);
+    if (val === '1') {
+      sessionStorage.removeItem(GOOGLE_PICKER_PENDING_KEY);
+      return true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [activeProfileId, setActiveProfileIdState] = useState<string | null>(null);
+  const [accountProfiles, setAccountProfiles] = useState<AccountProfile[]>([]);
+  const [profilePickerOpen, setProfilePickerOpen] = useState(false);
   const [profile, setProfile] = useState<UserPublicProfile | null>(null);
   const [privateInfo, setPrivateInfo] = useState<UserPrivateInfo | null>(null);
+  const [primaryProfileForSync, setPrimaryProfileForSync] = useState<UserPublicProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [banRecord, setBanRecord] = useState<BannedUserRecord | null>(null);
   const [deletionRecord, setDeletionRecord] = useState<AccountDeletionRecord | null>(null);
@@ -125,15 +177,116 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const purgeTriggeredRef = useRef<string | null>(null);
   const prevDeletionIdRef = useRef<string | null>(null);
   const syncedDirectoryKeyRef = useRef<string>('');
+  const activeProfileIdRef = useRef<string | null>(null);
+  activeProfileIdRef.current = activeProfileId;
 
-  const refreshPrivateInfo = async () => {
-    if (!auth.currentUser) return;
-    const info = await getUserPrivateInfo(auth.currentUser.uid);
+  const ownerUid = firebaseUser?.uid || null;
+
+  const refreshPrivateInfo = useCallback(async () => {
+    const targetUid = activeProfileIdRef.current || auth.currentUser?.uid;
+    if (!targetUid) return;
+    const info = await getUserPrivateInfo(targetUid);
     setPrivateInfo(info);
     if (info?.settings?.theme) {
       setThemeRef.current(info.settings.theme);
     }
-  };
+  }, []);
+
+  const refreshAccountProfiles = useCallback(async (): Promise<AccountProfile[]> => {
+    const owner = auth.currentUser?.uid;
+    if (!owner) {
+      setAccountProfiles([]);
+      return [];
+    }
+    const list = await listAccountProfiles(owner);
+    setAccountProfiles(list);
+    return list;
+  }, []);
+
+  const selectAccountProfile = useCallback(async (profileId: string) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    const prevUid = activeProfileIdRef.current;
+    if (prevUid && prevUid !== profileId) {
+      setPresenceStatus(prevUid, false).catch(() => {});
+    }
+
+    const [pub, priv, banned, deletionSnap] = await Promise.all([
+      getUserPublicProfile(profileId),
+      getUserPrivateInfo(profileId),
+      getBannedRecord(profileId),
+      getDoc(doc(db, 'accountDeletions', profileId)).catch(() => null),
+    ]);
+
+    if (!pub) {
+      throw new Error('Selected account profile could not be found.');
+    }
+
+    cacheOwnerUid(profileId, pub.ownerUid || user.uid);
+    setActiveProfileId(user.uid, profileId);
+    setActiveProfileIdState(profileId);
+    setProfile(pub);
+    setPrivateInfo(priv);
+    setBanRecord(banned);
+    setDeletionRecord(
+      deletionSnap && deletionSnap.exists()
+        ? (deletionSnap.data() as AccountDeletionRecord)
+        : null
+    );
+    setBlockedUsers([]);
+    setFriends([]);
+    setFriendRequests([]);
+    setIncomingCall(null);
+    setProfilePickerOpen(false);
+    setProfileLoaded(true);
+
+    if (priv?.settings?.theme) {
+      setThemeRef.current(priv.settings.theme);
+    }
+  }, []);
+
+  const createSubProfile = useCallback(
+    async (params: {
+      displayName: string;
+      username: string;
+      avatar?: string;
+      switchImmediately?: boolean;
+    }): Promise<AccountProfile> => {
+      const user = auth.currentUser;
+      if (!user || !user.email) {
+        throw new Error('Please sign in again to create a linked account.');
+      }
+
+      const providerId: 'password' | 'google.com' = user.providerData?.some(
+        (p) => p.providerId === 'google.com'
+      )
+        ? 'google.com'
+        : 'password';
+
+      // Ensure primary profile is registered before creating a sub-account
+      const primary = primaryProfileForSync || (await getUserPublicProfile(user.uid));
+      if (primary) {
+        await ensurePrimaryAccountProfile(user.uid, primary);
+      }
+
+      const created = await createSubAccountProfile({
+        ownerUid: user.uid,
+        ownerEmail: user.email,
+        emailVerified: Boolean(user.emailVerified),
+        provider: providerId,
+        displayName: params.displayName,
+        username: params.username,
+        avatar: params.avatar,
+      });
+
+      await refreshAccountProfiles();
+      if (params.switchImmediately !== false) {
+        await selectAccountProfile(created.profileId);
+      }
+      return created;
+    },
+    [primaryProfileForSync, refreshAccountProfiles, selectAccountProfile]
+  );
 
   const triggerAccountPurgeOnce = async (
     uid: string,
@@ -180,6 +333,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!user) {
         purgeTriggeredRef.current = null;
         syncedDirectoryKeyRef.current = '';
+        setActiveProfileIdState(null);
+        setAccountProfiles([]);
+        setProfilePickerOpen(false);
+        setPrimaryProfileForSync(null);
         setProfile(null);
         setPrivateInfo(null);
         setIsAdmin(false);
@@ -197,13 +354,60 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setProfileLoaded(false);
       try {
-        const [pub, priv, adminFlag, banned, deletionSnap] = await Promise.all([
+        const [primaryPub, adminFlag, existingList] = await Promise.all([
           getUserPublicProfile(user.uid),
-          getUserPrivateInfo(user.uid),
           verifyIsAdminUid(user.uid),
-          getBannedRecord(user.uid),
-          getDoc(doc(db, 'accountDeletions', user.uid)).catch(() => null),
+          listAccountProfiles(user.uid),
         ]);
+
+        setPrimaryProfileForSync(primaryPub);
+        setIsAdmin(adminFlag);
+
+        let profilesList = existingList;
+        if (primaryPub) {
+          const ensured = await ensurePrimaryAccountProfile(user.uid, primaryPub);
+          if (ensured) {
+            const hasPrimary = profilesList.some((p) => p.profileId === user.uid);
+            profilesList = hasPrimary
+              ? profilesList.map((p) => (p.profileId === user.uid ? ensured : p))
+              : [ensured, ...profilesList];
+          }
+        }
+        setAccountProfiles(profilesList);
+
+        const storedActive = getActiveProfileId(user.uid);
+        const validStored =
+          storedActive &&
+          (storedActive === user.uid || profilesList.some((p) => p.profileId === storedActive));
+        const targetUid = validStored ? storedActive : user.uid;
+
+        const shouldOpenPicker = consumeGooglePickerPending() && profilesList.length >= 2;
+        setProfilePickerOpen(shouldOpenPicker);
+
+        const [pub, priv, banned, deletionSnap] =
+          targetUid === user.uid
+            ? await Promise.all([
+                Promise.resolve(primaryPub),
+                getUserPrivateInfo(user.uid),
+                getBannedRecord(user.uid),
+                getDoc(doc(db, 'accountDeletions', user.uid)).catch(() => null),
+              ])
+            : await Promise.all([
+                getUserPublicProfile(targetUid),
+                getUserPrivateInfo(targetUid),
+                getBannedRecord(targetUid),
+                getDoc(doc(db, 'accountDeletions', targetUid)).catch(() => null),
+              ]);
+
+        const effectiveUid = pub ? targetUid : user.uid;
+        const effectivePub = pub || primaryPub;
+        if (effectivePub) {
+          cacheOwnerUid(effectiveUid, effectivePub.ownerUid || user.uid);
+        }
+        setActiveProfileIdState(effectiveUid);
+        if (effectiveUid !== storedActive) {
+          setActiveProfileId(user.uid, effectiveUid);
+        }
 
         const delData =
           deletionSnap && deletionSnap.exists()
@@ -214,23 +418,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setDeletionRecord(delData);
           setProfile(null);
           setPrivateInfo(null);
-          setIsAdmin(false);
           setBanRecord(null);
           setProfileLoaded(true);
           setAuthReady(true);
-          await triggerAccountPurgeOnce(user.uid, delData.username || pub?.usernameLowercase);
+          await triggerAccountPurgeOnce(effectiveUid, delData.username || effectivePub?.usernameLowercase);
           return;
         }
 
-        setProfile(pub);
+        setProfile(effectivePub);
         setPrivateInfo(priv);
-        setIsAdmin(adminFlag);
         setBanRecord(banned);
         setDeletionRecord(delData);
         if (priv?.settings?.theme) {
           setThemeRef.current(priv.settings.theme);
         }
       } catch {
+        setActiveProfileIdState(user.uid);
         setProfile(null);
         setPrivateInfo(null);
         setIsAdmin(false);
@@ -244,13 +447,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsubscribeAuth;
   }, []);
 
-  // Subscribe to profile, presence, blocked users, notifications, incoming calls, device sessions, and account deletion
+  // Self-heal the backend username->email lookup directory for the PRIMARY profile only
   useEffect(() => {
-    const uid = firebaseUser?.uid;
-    if (!authReady || !uid) return;
+    if (!authReady || !firebaseUser?.email || !primaryProfileForSync?.usernameLowercase) return;
+    const dirSyncKey = `${firebaseUser.uid}:${primaryProfileForSync.usernameLowercase}`;
+    if (syncedDirectoryKeyRef.current === dirSyncKey) return;
+    syncedDirectoryKeyRef.current = dirSyncKey;
+    firebaseUser
+      .getIdToken()
+      .then((idToken) =>
+        fetch('/api/auth/sync-directory', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            username: primaryProfileForSync.username,
+            provider: firebaseUser.providerData?.[0]?.providerId || 'password',
+          }),
+        })
+      )
+      .catch(() => {
+        syncedDirectoryKeyRef.current = '';
+      });
+  }, [authReady, firebaseUser, primaryProfileForSync?.username, primaryProfileForSync?.usernameLowercase]);
+
+  // Subscribe to active profile, presence, blocked users, notifications, incoming calls, device sessions, and account deletion
+  useEffect(() => {
+    const uid = activeProfileId || firebaseUser?.uid;
+    if (!authReady || !uid || !firebaseUser) return;
 
     const unsubProfile = subscribeUserProfile(uid, (nextProfile) => {
       setProfile(nextProfile);
+      if (uid === firebaseUser.uid && nextProfile) {
+        setPrimaryProfileForSync(nextProfile);
+      }
+      if (nextProfile) {
+        cacheOwnerUid(uid, nextProfile.ownerUid || firebaseUser.uid);
+      }
       setProfileLoaded(true);
     });
 
@@ -271,7 +506,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    if (!profile) {
+    if (!profile || profile.uid !== uid) {
       return () => {
         unsubProfile();
         unsubDeletion();
@@ -280,30 +515,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setPresenceStatus(uid, true);
     registerCurrentDeviceSession(uid).catch(() => {});
-
-    // Self-heal the backend username->email lookup directory (e.g. after migrating to Cloudflare KV)
-    const dirSyncKey = `${uid}:${profile.usernameLowercase}`;
-    if (firebaseUser?.email && profile.usernameLowercase && syncedDirectoryKeyRef.current !== dirSyncKey) {
-      syncedDirectoryKeyRef.current = dirSyncKey;
-      firebaseUser
-        .getIdToken()
-        .then((idToken) =>
-          fetch('/api/auth/sync-directory', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${idToken}`,
-            },
-            body: JSON.stringify({
-              username: profile.username,
-              provider: firebaseUser.providerData?.[0]?.providerId || 'password',
-            }),
-          })
-        )
-        .catch(() => {
-          syncedDirectoryKeyRef.current = '';
-        });
-    }
 
     const currentSessionId = getCurrentSessionId();
     const sessionKey = `chatly_session_started_at_${uid}`;
@@ -364,73 +575,77 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const unsubBlocked = subscribeBlockedUsers(uid, setBlockedUsers);
     const unsubFriends = subscribeFriends(uid, setFriends);
-    const unsubFriendRequests = subscribeFriendRequests(uid, setFriendRequests);
-    const unsubSystemAlerts = subscribeOneTimeSystemAlerts(uid, (alert) => {
-      const openTarget =
-        alert.type === 'mention' && alert.conversationId
-          ? () => {
-              window.dispatchEvent(
-                new CustomEvent('chatly:navigate', {
-                  detail: { path: `/chat/${alert.conversationId}` },
-                })
-              );
-            }
-          : alert.type === 'friend_request' || alert.type === 'friend_accepted'
+    const unsubFriendRequests = subscribeFriendRequests(uid, setFriendRequests, firebaseUser.uid);
+    const unsubSystemAlerts = subscribeOneTimeSystemAlerts(
+      uid,
+      (alert) => {
+        const openTarget =
+          alert.type === 'mention' && alert.conversationId
             ? () => {
                 window.dispatchEvent(
                   new CustomEvent('chatly:navigate', {
-                    detail: {
-                      path: alert.type === 'friend_request' ? '/friends?tab=requests' : '/friends',
-                    },
+                    detail: { path: `/chat/${alert.conversationId}` },
                   })
                 );
               }
-            : undefined;
-      const isVi = (() => {
-        try {
-          return localStorage.getItem('chatly_language') === 'vi';
-        } catch {
-          return false;
-        }
-      })();
-      const toastTitle =
-        alert.type === 'mention'
-          ? isVi
-            ? `${alert.title || 'Thành viên'} đã nhắc đến bạn`
-            : `${alert.title || 'Someone'} mentioned you`
-          : alert.type === 'friend_request'
-            ? isVi
-              ? `${alert.title || 'Ai đó'} đã gửi lời mời kết bạn`
-              : `${alert.title || 'Someone'} sent you a friend request`
-            : alert.type === 'friend_accepted'
-              ? isVi
-                ? `${alert.title || 'Ai đó'} đã chấp nhận lời mời kết bạn`
-                : `${alert.title || 'Someone'} accepted your friend request`
-              : alert.title || 'Chatly';
-
-      showToastRef.current(toastTitle, 'info', alert.content || undefined, {
-        onClick: openTarget,
-      });
-      const routePath =
-        alert.type === 'mention' && alert.conversationId
-          ? `/chat/${alert.conversationId}`
-          : alert.type === 'friend_request'
-            ? '/friends?tab=requests'
-            : alert.type === 'friend_accepted'
-              ? '/friends'
-              : undefined;
-      triggerDesktopAlert(toastTitle, alert.content || '', {
-        tag:
-          alert.type === 'mention'
-            ? `mention_${alert.conversationId || uid}`
             : alert.type === 'friend_request' || alert.type === 'friend_accepted'
-              ? `friend_${alert.senderId}`
-              : undefined,
-        routePath,
-        onClick: openTarget,
-      });
-    });
-    const unsubCalls = subscribeIncomingCalls(uid, setIncomingCall);
+              ? () => {
+                  window.dispatchEvent(
+                    new CustomEvent('chatly:navigate', {
+                      detail: {
+                        path: alert.type === 'friend_request' ? '/friends?tab=requests' : '/friends',
+                      },
+                    })
+                  );
+                }
+              : undefined;
+        const isVi = (() => {
+          try {
+            return localStorage.getItem('chatly_language') === 'vi';
+          } catch {
+            return false;
+          }
+        })();
+        const toastTitle =
+          alert.type === 'mention'
+            ? isVi
+              ? `${alert.title || 'Thành viên'} đã nhắc đến bạn`
+              : `${alert.title || 'Someone'} mentioned you`
+            : alert.type === 'friend_request'
+              ? isVi
+                ? `${alert.title || 'Ai đó'} đã gửi lời mời kết bạn`
+                : `${alert.title || 'Someone'} sent you a friend request`
+              : alert.type === 'friend_accepted'
+                ? isVi
+                  ? `${alert.title || 'Ai đó'} đã chấp nhận lời mời kết bạn`
+                  : `${alert.title || 'Someone'} accepted your friend request`
+                : alert.title || 'Chatly';
+
+        showToastRef.current(toastTitle, 'info', alert.content || undefined, {
+          onClick: openTarget,
+        });
+        const routePath =
+          alert.type === 'mention' && alert.conversationId
+            ? `/chat/${alert.conversationId}`
+            : alert.type === 'friend_request'
+              ? '/friends?tab=requests'
+              : alert.type === 'friend_accepted'
+                ? '/friends'
+                : undefined;
+        triggerDesktopAlert(toastTitle, alert.content || '', {
+          tag:
+            alert.type === 'mention'
+              ? `mention_${alert.conversationId || uid}`
+              : alert.type === 'friend_request' || alert.type === 'friend_accepted'
+                ? `friend_${alert.senderId}`
+                : undefined,
+          routePath,
+          onClick: openTarget,
+        });
+      },
+      firebaseUser.uid
+    );
+    const unsubCalls = subscribeIncomingCalls(uid, setIncomingCall, firebaseUser.uid);
 
     let systemAway = false;
 
@@ -484,27 +699,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('beforeunload', handleUnload);
       setPresenceStatus(uid, false);
     };
-  }, [authReady, firebaseUser?.uid, Boolean(profile)]);
+  }, [authReady, firebaseUser?.uid, activeProfileId, profile?.uid]);
 
   // Automatically execute purge if 24-hour deadline elapses while user has an open session
   useEffect(() => {
-    if (!firebaseUser?.uid || !deletionRecord || deletionRecord.purged) return;
+    const uid = activeProfileId || firebaseUser?.uid;
+    if (!uid || !deletionRecord || deletionRecord.purged) return;
     const msLeft = (deletionRecord.scheduledDeleteAt?.toMillis?.() || 0) - Date.now();
     if (msLeft <= 0) {
-      triggerAccountPurgeOnce(
-        firebaseUser.uid,
-        deletionRecord.username || profile?.usernameLowercase
-      );
+      triggerAccountPurgeOnce(uid, deletionRecord.username || profile?.usernameLowercase);
       return;
     }
     const timer = window.setTimeout(() => {
-      triggerAccountPurgeOnce(
-        firebaseUser.uid,
-        deletionRecord.username || profile?.usernameLowercase
-      );
+      triggerAccountPurgeOnce(uid, deletionRecord.username || profile?.usernameLowercase);
     }, Math.min(msLeft, 2_147_483_000));
     return () => window.clearTimeout(timer);
-  }, [firebaseUser?.uid, deletionRecord, profile?.usernameLowercase]);
+  }, [activeProfileId, firebaseUser?.uid, deletionRecord, profile?.usernameLowercase]);
 
   const accountAlreadyExpired = Boolean(
     purgingDeletedAccount || deletionRecord?.purged || isDeletionExpired(deletionRecord)
@@ -513,14 +723,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     authReady && firebaseUser && profileLoaded && !profile && !accountAlreadyExpired
   );
 
+  const effectiveUid = activeProfileId || firebaseUser?.uid || '';
   const friendIds = useMemo(() => new Set(friends.map((f) => f.uid)), [friends]);
   const incomingFriendRequestsCount = useMemo(
     () =>
-      firebaseUser?.uid
-        ? friendRequests.filter((r) => r.status === 'pending' && r.toUid === firebaseUser.uid)
-            .length
+      effectiveUid
+        ? friendRequests.filter((r) => r.status === 'pending' && r.toUid === effectiveUid).length
         : 0,
-    [friendRequests, firebaseUser?.uid]
+    [friendRequests, effectiveUid]
   );
 
   return (
@@ -528,6 +738,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         authReady,
         firebaseUser,
+        ownerUid,
+        activeProfileId,
+        accountProfiles,
+        profilePickerOpen,
+        setProfilePickerOpen,
+        selectAccountProfile,
+        refreshAccountProfiles,
+        createSubProfile,
         profile,
         privateInfo,
         isAdmin,

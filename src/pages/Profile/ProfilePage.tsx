@@ -10,11 +10,14 @@ import {
   Mail,
   Sparkles,
   QrCode,
+  Users,
+  Plus,
 } from 'lucide-react';
 import { Avatar } from '../../components/common/Avatar';
 import { AvatarCropModal, type AvatarOutputSize } from '../../components/common/AvatarCropModal';
 import { ChatlyLogo } from '../../components/common/ChatlyLogo';
 import { QrShareModal } from '../../components/common/QrShareModal';
+import { AccountPickerModal } from '../../components/auth/AccountPickerModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -38,7 +41,16 @@ import {
 } from '../../utils/validation';
 
 export default function ProfilePage() {
-  const { firebaseUser, profile, privateInfo } = useAuth();
+  const {
+    firebaseUser,
+    profile,
+    privateInfo,
+    activeProfileId,
+    accountProfiles,
+    selectAccountProfile,
+    refreshAccountProfiles,
+    createSubProfile,
+  } = useAuth();
   const { showToast } = useToast();
   const { language, t } = useLanguage();
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
@@ -60,6 +72,7 @@ export default function ProfilePage() {
   const [savingPassword, setSavingPassword] = useState(false);
   const [error, setError] = useState('');
   const [qrOpen, setQrOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
 
   useEffect(() => {
     if (!profile) return;
@@ -105,6 +118,7 @@ export default function ProfilePage() {
         currentUsername: profile.username,
         avatar: url,
       });
+      await refreshAccountProfiles().catch(() => {});
       setPendingAvatarFile(null);
       showToast(
         t('profile.avatarUpdated'),
@@ -177,6 +191,7 @@ export default function ProfilePage() {
         ...(changingUsername ? { username: trimmedUser } : {}),
         bio: bio.trim(),
       });
+      await refreshAccountProfiles().catch(() => {});
       showToast(t('profile.saved'), 'success');
     } catch (err: unknown) {
       setError((err as Error).message || t('profile.updateFailed'));
@@ -534,6 +549,96 @@ export default function ProfilePage() {
             </form>
           </section>
         )}
+        {/* Linked accounts under the same email */}
+        <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 sm:p-8 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0] flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
+                {isVi ? 'Tài khoản dùng chung email' : 'Accounts sharing this email'}
+              </h2>
+              <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-1">
+                {isVi
+                  ? 'Bạn có thể tạo nhiều hồ sơ riêng biệt dưới cùng một email và chọn tài khoản mỗi khi đăng nhập bằng Google.'
+                  : 'Create multiple separate profiles under the same email and pick which one to open when signing in with Google.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSwitcherOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              {isVi ? 'Chuyển / Tạo mới' : 'Switch / Create'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {(accountProfiles.length > 0
+              ? accountProfiles
+              : [
+                  {
+                    profileId: profile.uid,
+                    ownerUid: firebaseUser?.uid || profile.uid,
+                    displayName: profile.displayName,
+                    username: profile.username,
+                    usernameLowercase: profile.usernameLowercase,
+                    avatar: profile.avatar,
+                    isPrimary: true,
+                    createdAt: profile.createdAt,
+                    updatedAt: profile.updatedAt,
+                  },
+                ]
+            ).map((acct) => {
+              const isCurrent = acct.profileId === (activeProfileId || profile.uid);
+              return (
+                <button
+                  key={acct.profileId}
+                  type="button"
+                  onClick={async () => {
+                    if (isCurrent) return;
+                    try {
+                      await selectAccountProfile(acct.profileId);
+                      showToast(
+                        isVi ? `Đã chuyển sang @${acct.username}` : `Switched to @${acct.username}`,
+                        'success'
+                      );
+                    } catch (err: unknown) {
+                      showToast(t('common.error'), 'error', (err as Error).message);
+                    }
+                  }}
+                  className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                    isCurrent
+                      ? 'border-[#2563EB] bg-[#2563EB]/8'
+                      : 'border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEA] dark:hover:bg-[#232320]'
+                  }`}
+                >
+                  <Avatar src={acct.avatar} name={acct.displayName} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <p className="text-sm font-semibold text-[#141413] dark:text-[#F5F4F0] truncate">
+                        {acct.displayName}
+                      </p>
+                      {acct.isPrimary && (
+                        <span className="shrink-0 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-[#E4E4E0] dark:bg-[#282825] text-[#575652] dark:text-[#B4B3AC]">
+                          {isVi ? 'Chính' : 'Primary'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-mono text-[#6E6E68] dark:text-[#9A9A92] truncate">
+                      @{acct.username}
+                    </p>
+                  </div>
+                  {isCurrent && (
+                    <span className="shrink-0 text-[11px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+                      {isVi ? 'Đang dùng' : 'Active'}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </main>
 
       <AvatarCropModal
@@ -551,6 +656,29 @@ export default function ProfilePage() {
         value={`${window.location.origin}/search?add=${encodeURIComponent(profile.username)}`}
         downloadName={`chatly-${profile.username}-qr.png`}
         onClose={() => setQrOpen(false)}
+      />
+
+      <AccountPickerModal
+        open={switcherOpen}
+        allowClose
+        email={firebaseUser?.email || privateInfo?.email || undefined}
+        profiles={accountProfiles}
+        activeProfileId={activeProfileId || profile.uid}
+        onClose={() => setSwitcherOpen(false)}
+        onSelect={async (profileId) => {
+          await selectAccountProfile(profileId);
+          setSwitcherOpen(false);
+          showToast(isVi ? 'Đã chuyển tài khoản' : 'Switched account', 'success');
+        }}
+        onCreateProfile={async (params) => {
+          const created = await createSubProfile({ ...params, switchImmediately: true });
+          setSwitcherOpen(false);
+          showToast(
+            isVi ? `Đã tạo và chuyển sang @${created.username}` : `Created & switched to @${created.username}`,
+            'success'
+          );
+          return created;
+        }}
       />
     </div>
   );

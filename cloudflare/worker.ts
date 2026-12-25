@@ -864,6 +864,34 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
     return jsonResponse({ usernameTaken, emailTaken });
   }
 
+  // POST /api/auth/verify-reset-pair
+  if (method === 'POST' && path === '/api/auth/verify-reset-pair') {
+    const kv = requireKv(env);
+    if (!kv) {
+      return jsonResponse({ message: 'CHATLY_KV binding is not configured.' }, 503);
+    }
+    const body = await readJsonBody(request);
+    if (!body) return jsonResponse({ message: 'Invalid JSON body.' }, 400);
+
+    const ip = getClientIp(request);
+    if (!(await checkRateLimit(env, `reset_pair:${ip}`, 10, 15 * 60 * 1000))) {
+      return jsonResponse({ message: 'Too many requests. Please try again in 15 minutes.' }, 429);
+    }
+
+    const rawUsername = typeof body.username === 'string' ? body.username.trim().replace(/^@+/, '') : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!/^[a-zA-Z0-9_]{3,24}$/.test(rawUsername) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return jsonResponse({ ok: false, message: 'Username and email do not match.' }, 400);
+    }
+
+    const entry = await getDirEntry(kv, rawUsername.toLowerCase());
+    if (!entry || !timingSafeEqualStr(entry.email.trim().toLowerCase(), email)) {
+      return jsonResponse({ ok: false, message: 'Username and email do not match.' }, 400);
+    }
+
+    return jsonResponse({ ok: true });
+  }
+
   // POST /api/otp/send
   if (method === 'POST' && path === '/api/otp/send') {
     const kv = requireKv(env);

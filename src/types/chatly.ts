@@ -22,6 +22,7 @@ export type ChatThemeId = 'signal' | 'ocean' | 'coral' | 'violet' | 'mint' | 'ob
 
 export interface UserPublicProfile {
   uid: string;
+  ownerUid?: string;
   displayName: string;
   displayNameLowercase: string;
   username: string;
@@ -47,6 +48,7 @@ export interface UserPublicProfile {
 
 export interface UserPrivateInfo {
   uid: string;
+  ownerUid?: string;
   email: string;
   emailVerified: boolean;
   provider: 'password' | 'google.com';
@@ -77,6 +79,7 @@ export interface FriendRequestRecord {
   fromUid: string;
   toUid: string;
   participants: [string, string];
+  ownerUids?: string[];
   fromDisplayName: string;
   fromUsername: string;
   fromAvatar?: string;
@@ -105,6 +108,7 @@ export interface Conversation {
   type: 'direct' | 'group';
   directKey?: string;
   participants: string[];
+  ownerUids?: string[];
   adminIds: string[];
   bannedMemberIds?: string[];
   groupName?: string;
@@ -211,6 +215,7 @@ export interface ScheduledMessageRecord {
   id: string;
   conversationId: string;
   senderId: string;
+  ownerUid?: string;
   senderName: string;
   content: string;
   sendAt: Timestamp;
@@ -239,6 +244,7 @@ export type NotificationType =
 export interface AppNotification {
   id: string;
   userId: string;
+  ownerUid?: string;
   senderId: string;
   type: NotificationType;
   title: string;
@@ -259,6 +265,7 @@ export interface CallSession {
   callerAvatar?: string;
   calleeId: string;
   participantIds: string[];
+  ownerUids?: string[];
   callType: CallType;
   status: CallStatus;
   offer?: { type: string; sdp: string };
@@ -396,3 +403,14 @@ export interface UserReportRecord {
   updatedAt: Timestamp;
 }
 
+export interface AccountProfile {
+  profileId: string;
+  ownerUid: string;
+  displayName: string;
+  username: string;
+  usernameLowercase: string;
+  avatar?: string;
+  isPrimary: boolean;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}

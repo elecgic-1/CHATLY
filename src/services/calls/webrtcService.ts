@@ -12,6 +12,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db, OperationType, handleFirestoreError } from '../firebase/config';
+import { resolveOwnerUids } from '../users/accountProfilesService';
 import type { CallSession, CallType } from '../../types/chatly';
 
 const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
@@ -121,14 +122,17 @@ export async function startOutgoingCall(params: {
   await params.pc.setLocalDescription(offer);
 
   const now = serverTimestamp();
+  const participantIds = Array.from(
+    new Set([params.callerId, params.calleeId, ...params.participantIds])
+  ).slice(0, 10);
+  const ownerUids = await resolveOwnerUids(participantIds);
   const payload: Record<string, unknown> = {
     conversationId: params.conversationId,
     callerId: params.callerId,
     callerName: params.callerName.slice(0, 60),
     calleeId: params.calleeId,
-    participantIds: Array.from(
-      new Set([params.callerId, params.calleeId, ...params.participantIds])
-    ).slice(0, 10),
+    participantIds,
+    ownerUids,
     callType: params.callType,
     status: 'ringing',
     offer: { type: offer.type, sdp: offer.sdp || '' },
@@ -244,9 +248,13 @@ export async function updateCallStatus(
 
 export function subscribeIncomingCalls(
   uid: string,
-  onCall: (call: CallSession | null) => void
+  onCall: (call: CallSession | null) => void,
+  ownerUid?: string
 ): Unsubscribe {
-  const q = query(collection(db, 'calls'), where('participantIds', 'array-contains', uid));
+  const isSub = Boolean(ownerUid && uid !== ownerUid);
+  const q = isSub
+    ? query(collection(db, 'calls'), where('ownerUids', 'array-contains', ownerUid!))
+    : query(collection(db, 'calls'), where('participantIds', 'array-contains', uid));
   return onSnapshot(
     q,
     (snap) => {

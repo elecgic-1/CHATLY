@@ -282,12 +282,19 @@ export async function updateUserProfile(params: {
     updates.usernameLowercase = nextLower;
     updates.usernameChangedAt = serverTimestamp();
 
-    batch.update(doc(db, 'users', params.uid), updates);
-    batch.set(doc(db, 'usernames', nextLower), {
+    const authUid = auth.currentUser?.uid || '';
+    const isSubAccount = Boolean(authUid && params.uid !== authUid);
+    const usernameDoc: Record<string, unknown> = {
       uid: params.uid,
       username: nextUsername,
       createdAt: serverTimestamp(),
-    });
+    };
+    if (isSubAccount) {
+      usernameDoc.ownerUid = authUid;
+    }
+
+    batch.update(doc(db, 'users', params.uid), updates);
+    batch.set(doc(db, 'usernames', nextLower), usernameDoc);
     if (prevLower) {
       batch.delete(doc(db, 'usernames', prevLower));
     }
@@ -298,25 +305,43 @@ export async function updateUserProfile(params: {
       handleFirestoreError(error, OperationType.WRITE, `users/${params.uid}`);
     }
 
-    const token = await auth.currentUser?.getIdToken();
-    if (token) {
-      await fetch('/api/auth/sync-directory', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          username: nextUsername,
-          previousUsername: params.currentUsername,
-        }),
-      });
+    if (authUid) {
+      const metaUpdates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (typeof updates.displayName === 'string') metaUpdates.displayName = updates.displayName;
+      if (typeof updates.avatar === 'string') metaUpdates.avatar = updates.avatar;
+      metaUpdates.username = nextUsername;
+      metaUpdates.usernameLowercase = nextLower;
+      updateDoc(doc(db, 'accountProfiles', authUid, 'profiles', params.uid), metaUpdates).catch(() => {});
+    }
+
+    if (!isSubAccount) {
+      const token = await auth.currentUser?.getIdToken();
+      if (token) {
+        await fetch('/api/auth/sync-directory', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            username: nextUsername,
+            previousUsername: params.currentUsername,
+          }),
+        });
+      }
     }
     return;
   }
 
   try {
     await updateDoc(doc(db, 'users', params.uid), updates);
+    const authUid = auth.currentUser?.uid || '';
+    if (authUid && (typeof updates.displayName === 'string' || typeof updates.avatar === 'string')) {
+      const metaUpdates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (typeof updates.displayName === 'string') metaUpdates.displayName = updates.displayName;
+      if (typeof updates.avatar === 'string') metaUpdates.avatar = updates.avatar;
+      updateDoc(doc(db, 'accountProfiles', authUid, 'profiles', params.uid), metaUpdates).catch(() => {});
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${params.uid}`);
   }

@@ -26,6 +26,26 @@ import {
   removeCurrentDeviceSession,
   setPresenceStatus,
 } from '../users/userService';
+import {
+  ensurePrimaryAccountProfile,
+  listAccountProfiles,
+} from '../users/accountProfilesService';
+import { getActiveProfileId } from '../users/activeProfile';
+import type { AccountProfile } from '../../types/chatly';
+
+export const GOOGLE_PICKER_PENDING_KEY = 'chatly_pending_google_picker';
+
+function setGooglePickerPending(pending: boolean): void {
+  try {
+    if (pending) {
+      sessionStorage.setItem(GOOGLE_PICKER_PENDING_KEY, '1');
+    } else {
+      sessionStorage.removeItem(GOOGLE_PICKER_PENDING_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export async function requestRegistrationOtp(params: {
   email: string;
@@ -180,6 +200,8 @@ export function isDesktopExternalAuthAvailable(): boolean {
 async function signInWithDesktopSystemBrowser(): Promise<{
   uid: string;
   needsProfileCompletion: boolean;
+  needsProfilePicker: boolean;
+  profiles: AccountProfile[];
 }> {
   const bridge = window.chatlyDesktop;
   if (
@@ -243,29 +265,56 @@ async function signInWithDesktopSystemBrowser(): Promise<{
     tokens.idToken || undefined,
     tokens.accessToken || undefined
   );
+  setGooglePickerPending(true);
   const result = await signInWithCredential(auth, credential);
   const existingProfile = await getUserPublicProfile(result.user.uid);
+  let profiles: AccountProfile[] = [];
+  if (existingProfile) {
+    await ensurePrimaryAccountProfile(result.user.uid, existingProfile).catch(() => null);
+    profiles = await listAccountProfiles(result.user.uid);
+  }
+  const needsProfilePicker = profiles.length >= 2;
+  if (!needsProfilePicker) {
+    setGooglePickerPending(false);
+  }
   return {
     uid: result.user.uid,
     needsProfileCompletion: !existingProfile,
+    needsProfilePicker,
+    profiles,
   };
 }
 
 export async function signInWithGoogleAccount(): Promise<{
   uid: string;
   needsProfileCompletion: boolean;
+  needsProfilePicker: boolean;
+  profiles: AccountProfile[];
 }> {
   try {
     if (isDesktopExternalAuthAvailable()) {
       return await signInWithDesktopSystemBrowser();
     }
+    setGooglePickerPending(true);
     const result = await signInWithPopup(auth, googleProvider);
     const existingProfile = await getUserPublicProfile(result.user.uid);
+    let profiles: AccountProfile[] = [];
+    if (existingProfile) {
+      await ensurePrimaryAccountProfile(result.user.uid, existingProfile).catch(() => null);
+      profiles = await listAccountProfiles(result.user.uid);
+    }
+    const needsProfilePicker = profiles.length >= 2;
+    if (!needsProfilePicker) {
+      setGooglePickerPending(false);
+    }
     return {
       uid: result.user.uid,
       needsProfileCompletion: !existingProfile,
+      needsProfilePicker,
+      profiles,
     };
   } catch (err: unknown) {
+    setGooglePickerPending(false);
     const fbErr = err as { code?: string; customData?: { email?: string } };
     if (fbErr.code === 'auth/account-exists-with-different-credential' && fbErr.customData?.email) {
       const methods = await fetchSignInMethodsForEmail(auth, fbErr.customData.email);
@@ -373,6 +422,29 @@ export function extractResetCode(rawInput: string): string {
     }
   }
   return trimmed;
+}
+
+export async function verifyForgotPasswordPair(params: {
+  username: string;
+  email: string;
+}): Promise<void> {
+  const resp = await fetch('/api/auth/verify-reset-pair', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username: params.username.trim().replace(/^@+/, ''),
+      email: params.email.trim().toLowerCase(),
+    }),
+  });
+  let data: { ok?: boolean; message?: string } = {};
+  try {
+    data = await resp.json();
+  } catch {
+    data = {};
+  }
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.message || 'Username and email do not match.');
+  }
 }
 
 export async function sendForgotPasswordEmail(email: string): Promise<void> {
@@ -495,10 +567,17 @@ export async function changeCurrentPassword(currentPassword: string, newPassword
 export async function logoutCurrentUser(): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (uid) {
-    await Promise.allSettled([
+    const activeId = getActiveProfileId(uid);
+    const tasks: Array<Promise<unknown>> = [
       setPresenceStatus(uid, false),
       removeCurrentDeviceSession(uid),
-    ]);
+    ];
+    if (activeId && activeId !== uid) {
+      tasks.push(setPresenceStatus(activeId, false));
+      tasks.push(removeCurrentDeviceSession(activeId));
+    }
+    await Promise.allSettled(tasks);
   }
+  setGooglePickerPending(false);
   await signOut(auth);
 }

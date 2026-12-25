@@ -31,6 +31,7 @@ import type {
   TypingState,
 } from '../../types/chatly';
 import { LIMITS } from '../../utils/validation';
+import { resolveOwnerUid } from '../users/accountProfilesService';
 
 export function subscribeMessages(
   conversationId: string,
@@ -203,22 +204,31 @@ export async function sendMessage(params: {
     }
   }
 
-  for (const mentionedUid of validMentions) {
-    const notifId = `notif_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
-    const safeSender = params.senderName.trim().slice(0, 40) || 'Chatly';
-    const groupLabel = params.conversationTitle?.trim().slice(0, 60);
-    const title = groupLabel ? `${safeSender} • ${groupLabel}` : safeSender;
-    const body = (previewText || '@mention').trim().slice(0, 300) || '@mention';
-    batch.set(doc(db, 'notifications', notifId), {
-      userId: mentionedUid,
-      senderId: params.senderId,
-      type: 'mention',
-      title: title.slice(0, 120),
-      content: body,
-      conversationId: params.conversationId,
-      isRead: false,
-      createdAt: now,
-    });
+  if (validMentions.length > 0) {
+    const mentionedOwners = await Promise.all(
+      validMentions.map(async (mUid) => [mUid, await resolveOwnerUid(mUid)] as const)
+    );
+    for (const [mentionedUid, mentionedOwnerUid] of mentionedOwners) {
+      const notifId = `notif_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+      const safeSender = params.senderName.trim().slice(0, 40) || 'Chatly';
+      const groupLabel = params.conversationTitle?.trim().slice(0, 60);
+      const title = groupLabel ? `${safeSender} • ${groupLabel}` : safeSender;
+      const body = (previewText || '@mention').trim().slice(0, 300) || '@mention';
+      const notifDoc: Record<string, unknown> = {
+        userId: mentionedUid,
+        senderId: params.senderId,
+        type: 'mention',
+        title: title.slice(0, 120),
+        content: body,
+        conversationId: params.conversationId,
+        isRead: false,
+        createdAt: now,
+      };
+      if (mentionedOwnerUid && mentionedOwnerUid !== mentionedUid) {
+        notifDoc.ownerUid = mentionedOwnerUid;
+      }
+      batch.set(doc(db, 'notifications', notifId), notifDoc);
+    }
   }
 
   try {

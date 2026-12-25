@@ -27,6 +27,7 @@ import type {
 } from '../../types/chatly';
 import { LIMITS } from '../../utils/validation';
 import { checkAreFriends } from '../friends/friendService';
+import { resolveOwnerUid, resolveOwnerUids } from '../users/accountProfilesService';
 
 export async function getOrCreateDirectConversation(
   currentUid: string,
@@ -50,11 +51,13 @@ export async function getOrCreateDirectConversation(
   }
 
   const now = serverTimestamp();
+  const ownerUids = await resolveOwnerUids(sorted);
   try {
     await setDoc(convRef, {
       type: 'direct',
       directKey,
       participants: sorted,
+      ownerUids,
       adminIds: sorted,
       createdBy: currentUid,
       lastMessageText: '',
@@ -109,10 +112,12 @@ export async function createGroupConversation(params: {
   const conversationId = `grp_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const convRef = doc(db, 'conversations', conversationId);
   const now = serverTimestamp();
+  const ownerUids = await resolveOwnerUids(uniqueParticipants);
 
   const payload: Record<string, unknown> = {
     type: 'group',
     participants: uniqueParticipants,
+    ownerUids,
     adminIds: [params.creatorUid],
     groupName: cleanName,
     createdBy: params.creatorUid,
@@ -165,20 +170,30 @@ export async function createGroupConversation(params: {
 
 export function subscribeUserConversations(
   uid: string,
-  onData: (conversations: Conversation[]) => void
+  onData: (conversations: Conversation[]) => void,
+  ownerUid?: string
 ): Unsubscribe {
-  const q = query(
-    collection(db, 'conversations'),
-    where('participants', 'array-contains', uid),
-    limit(100)
-  );
+  const isSub = Boolean(ownerUid && uid !== ownerUid);
+  const q = isSub
+    ? query(
+        collection(db, 'conversations'),
+        where('ownerUids', 'array-contains', ownerUid!),
+        limit(100)
+      )
+    : query(
+        collection(db, 'conversations'),
+        where('participants', 'array-contains', uid),
+        limit(100)
+      );
   return onSnapshot(
     q,
     (snap) => {
-      const list = snap.docs.map((d) => ({
-        ...(d.data() as Omit<Conversation, 'id'>),
-        id: d.id,
-      }));
+      const list = snap.docs
+        .map((d) => ({
+          ...(d.data() as Omit<Conversation, 'id'>),
+          id: d.id,
+        }))
+        .filter((c) => c.participants.includes(uid));
       list.sort((a, b) => {
         const bMs = b.lastMessageAt?.toMillis?.() ?? b.updatedAt?.toMillis?.() ?? 0;
         const aMs = a.lastMessageAt?.toMillis?.() ?? a.updatedAt?.toMillis?.() ?? 0;
@@ -278,10 +293,15 @@ export async function addGroupMember(params: {
     }
 
     const now = serverTimestamp();
-    await updateDoc(convRef, {
+    const targetOwnerUid = await resolveOwnerUid(params.targetUid);
+    const addPayload: Record<string, unknown> = {
       participants: arrayUnion(params.targetUid),
       updatedAt: now,
-    });
+    };
+    if (targetOwnerUid) {
+      addPayload.ownerUids = arrayUnion(targetOwnerUid);
+    }
+    await updateDoc(convRef, addPayload);
     await setDoc(doc(db, 'conversations', params.conversationId, 'members', params.targetUid), {
       uid: params.targetUid,
       role: 'member',
@@ -741,16 +761,18 @@ export async function toggleHideConversation(
   }
 }
 
-export async function unhideAllHiddenConversations(uid: string): Promise<number> {
+export async function unhideAllHiddenConversations(uid: string, ownerUid?: string): Promise<number> {
   try {
-    const q = query(
-      collection(db, 'conversations'),
-      where('participants', 'array-contains', uid)
-    );
+    const isSub = Boolean(ownerUid && uid !== ownerUid);
+    const q = isSub
+      ? query(collection(db, 'conversations'), where('ownerUids', 'array-contains', ownerUid!))
+      : query(collection(db, 'conversations'), where('participants', 'array-contains', uid));
     const snap = await getDocs(q);
     let restored = 0;
     await Promise.all(
-      snap.docs.map(async (convDoc) => {
+      snap.docs
+        .filter((d) => ((d.data() as Partial<Conversation>).participants || []).includes(uid))
+        .map(async (convDoc) => {
         const memberRef = doc(db, 'conversations', convDoc.id, 'members', uid);
         const memberSnap = await getDoc(memberRef);
         if (memberSnap.exists() && memberSnap.data()?.hidden === true) {
@@ -915,11 +937,16 @@ export async function joinGroupByInviteCode(params: {
   }
 
   const now = serverTimestamp();
+  const joinerOwnerUid = await resolveOwnerUid(params.uid);
   try {
-    await updateDoc(convRef, {
+    const joinPayload: Record<string, unknown> = {
       participants: arrayUnion(params.uid),
       updatedAt: now,
-    });
+    };
+    if (joinerOwnerUid) {
+      joinPayload.ownerUids = arrayUnion(joinerOwnerUid);
+    }
+    await updateDoc(convRef, joinPayload);
   } catch (error) {
     const msg = error instanceof Error ? error.message.toLowerCase() : '';
     if (msg.includes('permission') || msg.includes('insufficient')) {

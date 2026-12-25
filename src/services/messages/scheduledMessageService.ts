@@ -15,6 +15,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase/config';
 import type { ScheduledMessageRecord } from '../../types/chatly';
 import { LIMITS } from '../../utils/validation';
+import { resolveOwnerUid } from '../users/accountProfilesService';
 
 export async function createScheduledMessage(params: {
   conversationId: string;
@@ -34,9 +35,10 @@ export async function createScheduledMessage(params: {
 
   const scheduledId = `sched_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const now = serverTimestamp();
+  const ownerUid = await resolveOwnerUid(params.senderId);
 
   try {
-    await setDoc(doc(db, 'scheduledMessages', scheduledId), {
+    const payload: Record<string, unknown> = {
       id: scheduledId,
       conversationId: params.conversationId,
       senderId: params.senderId,
@@ -46,7 +48,11 @@ export async function createScheduledMessage(params: {
       status: 'pending',
       createdAt: now,
       updatedAt: now,
-    });
+    };
+    if (ownerUid && ownerUid !== params.senderId) {
+      payload.ownerUid = ownerUid;
+    }
+    await setDoc(doc(db, 'scheduledMessages', scheduledId), payload);
     return scheduledId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `scheduledMessages/${scheduledId}`);
@@ -55,13 +61,21 @@ export async function createScheduledMessage(params: {
 
 export function subscribeUserScheduledMessages(
   uid: string,
-  onData: (items: ScheduledMessageRecord[]) => void
+  onData: (items: ScheduledMessageRecord[]) => void,
+  ownerUid?: string
 ): Unsubscribe {
-  const q = query(
-    collection(db, 'scheduledMessages'),
-    where('senderId', '==', uid),
-    limit(100)
-  );
+  const isSub = Boolean(ownerUid && uid !== ownerUid);
+  const q = isSub
+    ? query(
+        collection(db, 'scheduledMessages'),
+        where('ownerUid', '==', ownerUid!),
+        limit(100)
+      )
+    : query(
+        collection(db, 'scheduledMessages'),
+        where('senderId', '==', uid),
+        limit(100)
+      );
   return onSnapshot(
     q,
     (snap) => {
@@ -70,7 +84,7 @@ export function subscribeUserScheduledMessages(
           ...(d.data() as Omit<ScheduledMessageRecord, 'id'>),
           id: d.id,
         }))
-        .filter((item) => item.status === 'pending')
+        .filter((item) => item.status === 'pending' && item.senderId === uid)
         .sort((a, b) => (a.sendAt?.toMillis?.() || 0) - (b.sendAt?.toMillis?.() || 0));
       onData(list);
     },

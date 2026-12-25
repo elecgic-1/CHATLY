@@ -54,10 +54,10 @@ export default function LoginPage() {
     setError('');
     setGoogleLoading(true);
     try {
-      const { needsProfileCompletion } = await signInWithGoogleAccount();
+      const { needsProfileCompletion, needsProfilePicker } = await signInWithGoogleAccount();
       if (needsProfileCompletion) {
         navigate('/complete-profile');
-      } else {
+      } else if (!needsProfilePicker) {
         showToast(t('auth.welcomeToast'), 'success');
         navigate('/chat', { replace: true });
       }

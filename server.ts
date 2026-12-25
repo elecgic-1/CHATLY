@@ -502,6 +502,37 @@ async function startServer() {
     res.json({ usernameTaken, emailTaken });
   });
 
+  // Verify that username and email match before sending a password reset email
+  app.post('/api/auth/verify-reset-pair', (req, res) => {
+    const ip = req.ip || 'unknown';
+    if (!checkRateLimit(`reset_pair:${ip}`, 10, 15 * 60 * 1000)) {
+      res.status(429).json({ message: 'Too many requests. Please try again in 15 minutes.' });
+      return;
+    }
+
+    const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim().replace(/^@+/, '') : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!/^[a-zA-Z0-9_]{3,24}$/.test(rawUsername) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ ok: false, message: 'Username and email do not match.' });
+      return;
+    }
+
+    const dir = readDirectory();
+    const entry = dir[rawUsername.toLowerCase()];
+    const candidateBuf = Buffer.from(email);
+    const expectedBuf = Buffer.from(entry?.email ? entry.email.trim().toLowerCase() : '');
+    if (
+      !entry ||
+      candidateBuf.length !== expectedBuf.length ||
+      !crypto.timingSafeEqual(candidateBuf, expectedBuf)
+    ) {
+      res.status(400).json({ ok: false, message: 'Username and email do not match.' });
+      return;
+    }
+
+    res.json({ ok: true });
+  });
+
   // Request or resend 6-digit OTP email
   app.post('/api/otp/send', async (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';

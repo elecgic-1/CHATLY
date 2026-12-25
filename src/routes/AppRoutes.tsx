@@ -8,6 +8,7 @@ import { logoutCurrentUser } from '../services/auth/authService';
 import { formatBanDurationRemaining, isBanActive } from '../services/admin/adminService';
 import { isDeletionExpired } from '../services/users/accountDeletionService';
 import { DeletionNoticeModal } from '../components/common/DeletionNoticeModal';
+import { AccountPickerModal } from '../components/auth/AccountPickerModal';
 import type { BannedUserRecord } from '../types/chatly';
 
 const LandingPage = lazy(() => import('../pages/LandingPage/LandingPage'));
@@ -205,9 +206,19 @@ function GuestOnlyRoute({
   children: React.ReactNode;
   allowDuringClosed?: boolean;
 }) {
-  const { authReady, firebaseUser, needsProfileCompletion, appConfig, isAdmin } = useAuth();
+  const {
+    authReady,
+    firebaseUser,
+    needsProfileCompletion,
+    profilePickerOpen,
+    appConfig,
+    isAdmin,
+  } = useAuth();
   if (!authReady) return <FullScreenLoader />;
   if (firebaseUser) {
+    if (profilePickerOpen) {
+      return <>{children}</>;
+    }
     if (!needsProfileCompletion) {
       let pendingJoin = '';
       try {
@@ -238,6 +249,14 @@ function GuestOnlyRoute({
 
 export function AppRoutes() {
   const navigate = useNavigate();
+  const {
+    firebaseUser,
+    activeProfileId,
+    accountProfiles,
+    profilePickerOpen,
+    selectAccountProfile,
+    createSubProfile,
+  } = useAuth();
 
   useEffect(() => {
     const onNavigate = (event: Event) => {
@@ -260,6 +279,24 @@ export function AppRoutes() {
 
   return (
     <Suspense fallback={<FullScreenLoader />}>
+      <AccountPickerModal
+        open={Boolean(firebaseUser && profilePickerOpen && accountProfiles.length >= 2)}
+        email={firebaseUser?.email || undefined}
+        profiles={accountProfiles}
+        activeProfileId={activeProfileId}
+        onSelect={async (profileId) => {
+          await selectAccountProfile(profileId);
+          navigate('/chat', { replace: true });
+        }}
+        onCreateProfile={async (params) => {
+          await createSubProfile({ ...params, switchImmediately: true });
+          navigate('/chat', { replace: true });
+        }}
+        onSignOut={async () => {
+          await logoutCurrentUser();
+          navigate('/login', { replace: true });
+        }}
+      />
       <Routes>
         <Route
           path="/"

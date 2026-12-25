@@ -22,14 +22,22 @@ import type { AppNotification } from '../../types/chatly';
  */
 export function subscribeOneTimeSystemAlerts(
   uid: string,
-  onAlert: (alert: AppNotification) => void
+  onAlert: (alert: AppNotification) => void,
+  ownerUid?: string
 ): Unsubscribe {
   const seenIds = new Set<string>();
-  const q = query(
-    collection(db, 'notifications'),
-    where('userId', '==', uid),
-    limit(20)
-  );
+  const isSub = Boolean(ownerUid && uid !== ownerUid);
+  const q = isSub
+    ? query(
+        collection(db, 'notifications'),
+        where('ownerUid', '==', ownerUid!),
+        limit(20)
+      )
+    : query(
+        collection(db, 'notifications'),
+        where('userId', '==', uid),
+        limit(20)
+      );
 
   return onSnapshot(
     q,
@@ -38,9 +46,10 @@ export function subscribeOneTimeSystemAlerts(
         if (change.type !== 'added') continue;
         const d = change.doc;
         if (seenIds.has(d.id)) continue;
+        const data = d.data() as Omit<AppNotification, 'id'>;
+        if (data.userId !== uid) continue;
         seenIds.add(d.id);
 
-        const data = d.data() as Omit<AppNotification, 'id'>;
         if (
           (data.type === 'system' ||
             data.type === 'mention' ||

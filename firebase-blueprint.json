@@ -6,6 +6,7 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
         "displayNameLowercase": { "type": "string", "minLength": 1, "maxLength": 60 },
         "username": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[a-zA-Z0-9_]+$" },
@@ -36,6 +37,7 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "format": "email", "maxLength": 254 },
         "emailVerified": { "type": "boolean" },
         "provider": { "type": "string", "enum": ["password", "google.com"] },
@@ -81,6 +83,7 @@
         "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "participants": { "type": "array" },
+        "ownerUids": { "type": "array" },
         "fromDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
         "fromUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
         "fromAvatar": { "type": "string", "maxLength": 1000 },
@@ -109,14 +112,32 @@
     },
     "UsernameReservation": {
       "title": "UsernameReservation",
-      "description": "Unique lowercase username reservation mapped to UID.",
+      "description": "Unique lowercase username reservation mapped to profile UID.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "username": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[a-zA-Z0-9_]+$" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "username", "createdAt"]
+    },
+    "AccountProfile": {
+      "title": "AccountProfile",
+      "description": "Sub-account profile registry entry owned by a Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[a-zA-Z0-9_]+$" },
+        "usernameLowercase": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[a-z0-9_]+$" },
+        "avatar": { "type": "string", "maxLength": 1000 },
+        "isPrimary": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["profileId", "ownerUid", "displayName", "username", "usernameLowercase", "isPrimary", "createdAt", "updatedAt"]
     },
     "Conversation": {
       "title": "Conversation",
@@ -126,6 +147,7 @@
         "type": { "type": "string", "enum": ["direct", "group"] },
         "directKey": { "type": "string", "maxLength": 260 },
         "participants": { "type": "array" },
+        "ownerUids": { "type": "array" },
         "adminIds": { "type": "array" },
         "bannedMemberIds": { "type": "array" },
         "groupName": { "type": "string", "maxLength": 80 },
@@ -202,6 +224,7 @@
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "senderName": { "type": "string", "minLength": 1, "maxLength": 60 },
         "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
         "sendAt": { "type": "string", "format": "date-time" },
@@ -229,6 +252,7 @@
       "type": "object",
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "type": { "type": "string", "enum": ["message", "mention", "group_invite", "group_added", "incoming_call", "friend_request", "friend_accepted", "system"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
@@ -250,6 +274,7 @@
         "callerAvatar": { "type": "string", "maxLength": 1000 },
         "calleeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "participantIds": { "type": "array" },
+        "ownerUids": { "type": "array" },
         "callType": { "type": "string", "enum": ["voice", "video"] },
         "status": { "type": "string", "enum": ["ringing", "accepted", "rejected", "ended", "missed"] },
         "offer": { "type": "object" },
@@ -501,6 +526,10 @@
     "/scheduledMessages/{scheduledId}": {
       "schema": { "$ref": "#/entities/ScheduledMessage" },
       "description": "Owner-only scheduled messages queued for delivery."
+    },
+    "/accountProfiles/{ownerUid}/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/AccountProfile" },
+      "description": "Registry of Chatly profiles/sub-accounts linked to a single Firebase Auth owner UID."
     }
   }
 }

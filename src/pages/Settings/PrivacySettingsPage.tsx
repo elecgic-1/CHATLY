@@ -37,7 +37,7 @@ import {
 import { createHiddenChatPinFields, hasHiddenChatPin } from '../../utils/hiddenChat';
 
 export default function PrivacySettingsPage() {
-  const { profile, privateInfo, blockedUsers, friends, refreshPrivateInfo } = useAuth();
+  const { profile, ownerUid, privateInfo, blockedUsers, friends, refreshPrivateInfo } = useAuth();
   const { t } = useLanguage();
   const { showToast } = useToast();
 
@@ -321,7 +321,7 @@ export default function PrivacySettingsPage() {
               delete nextSettings.hiddenChatPinSalt;
               delete nextSettings.hiddenChatPinHash;
               await updateUserSettings(profile.uid, nextSettings);
-              const restored = await unhideAllHiddenConversations(profile.uid);
+              const restored = await unhideAllHiddenConversations(profile.uid, ownerUid || undefined);
               await refreshPrivateInfo();
               showToast(
                 restored > 0

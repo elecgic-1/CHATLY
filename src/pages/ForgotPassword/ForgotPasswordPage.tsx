@@ -6,6 +6,7 @@ import {
   completePasswordReset,
   extractResetCode,
   sendForgotPasswordEmail,
+  verifyForgotPasswordPair,
 } from '../../services/auth/authService';
 import { EMAIL_REGEX, evaluatePasswordStrength } from '../../utils/validation';
 import { useToast } from '../../contexts/ToastContext';
@@ -19,6 +20,7 @@ export default function ForgotPasswordPage() {
   const { t } = useLanguage();
 
   const [step, setStep] = useState<'request' | 'reset'>('request');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [password, setPassword] = useState('');
@@ -41,7 +43,12 @@ export default function ForgotPasswordPage() {
   const handleSendEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    const trimmedUsername = username.trim().replace(/^@+/, '');
     const trimmedEmail = email.trim();
+    if (!/^[a-zA-Z0-9_]{3,24}$/.test(trimmedUsername)) {
+      setError(t('auth.fpPairMismatch'));
+      return;
+    }
     if (!EMAIL_REGEX.test(trimmedEmail)) {
       setError(t('auth.invalidEmail'));
       return;
@@ -49,6 +56,10 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     try {
+      await verifyForgotPasswordPair({
+        username: trimmedUsername,
+        email: trimmedEmail,
+      });
       await sendForgotPasswordEmail(trimmedEmail);
       setStep('reset');
       setCooldown(RESEND_COOLDOWN_SECONDS);
@@ -139,6 +150,30 @@ export default function ForgotPasswordPage() {
 
         {step === 'request' ? (
           <form onSubmit={handleSendEmail} className="space-y-4">
+            <div>
+              <label
+                htmlFor="fp-username"
+                className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1.5"
+              >
+                {t('auth.fpUsernameLabel')}
+              </label>
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#85847E] text-sm">
+                  @
+                </span>
+                <input
+                  id="fp-username"
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
+                  placeholder={t('auth.usernamePlaceholder')}
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] pl-8 pr-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#85847E] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+              </div>
+            </div>
+
             <div>
               <label
                 htmlFor="fp-email"

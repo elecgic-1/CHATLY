@@ -108,6 +108,7 @@ export default function MainChatPage() {
   const navigate = useNavigate();
   const {
     profile,
+    ownerUid,
     privateInfo,
     blockedUsers,
     friendIds,
@@ -297,8 +298,8 @@ export default function MainChatPage() {
         }
         prevLastMsgIdsRef.current[c.id] = key;
       }
-    });
-  }, [profile?.uid, privateInfo?.settings?.messageNotifications, soundEnabled, mutedMap]);
+    }, ownerUid || undefined);
+  }, [profile?.uid, ownerUid, privateInfo?.settings?.messageNotifications, soundEnabled, mutedMap]);
 
   // Fetch participant profiles for conversations & sweep any expired-deleted partners
   useEffect(() => {
@@ -387,8 +388,8 @@ export default function MainChatPage() {
       setScheduledMessages([]);
       return;
     }
-    return subscribeUserScheduledMessages(profile.uid, setScheduledMessages);
-  }, [profile?.uid]);
+    return subscribeUserScheduledMessages(profile.uid, setScheduledMessages, ownerUid || undefined);
+  }, [profile?.uid, ownerUid]);
 
   // Lightweight client dispatcher: sends due scheduled messages while Chatly is open
   useEffect(() => {

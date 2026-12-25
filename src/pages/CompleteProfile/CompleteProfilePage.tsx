@@ -170,9 +170,24 @@ export default function CompleteProfilePage() {
         </div>
 
         {error && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-[#DC2626]/30 bg-[#DC2626]/8 p-3.5 text-sm text-[#B91C1C] dark:text-rose-300">
+          <div className="flex items-start gap-2.5 rounded-xl border border-[#DC2626]/30 bg-[#DC2626]/8 p-3.5 text-sm text-[#B91C1C] dark:text-rose-300 overflow-hidden">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
+            <span className="min-w-0 break-words">
+              {(() => {
+                if (error.includes('client is offline')) {
+                  return 'Không kết nối được Firestore database của chatly-d9690 (client is offline). Kiểm tra đã tạo database "(default)" trong Firebase Console chưa, hoặc gửi đúng tên Database ID.';
+                }
+                try {
+                  const parsed = JSON.parse(error) as { error?: string; path?: string };
+                  if (parsed?.error) {
+                    return parsed.path ? `${parsed.error} (${parsed.path})` : parsed.error;
+                  }
+                } catch {
+                  // plain error message
+                }
+                return error;
+              })()}
+            </span>
           </div>
         )}
 

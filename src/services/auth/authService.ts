@@ -3,6 +3,7 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithCredential,
+  signInWithCustomToken,
   signOut,
   sendPasswordResetEmail,
   confirmPasswordReset,
@@ -81,7 +82,15 @@ export async function fetchAccountsByEmail(): Promise<EmailLinkedAccount[]> {
 
 export const GOOGLE_PICKER_PENDING_KEY = 'chatly_pending_google_picker';
 
-function setGooglePickerPending(pending: boolean): void {
+export function hasGooglePickerPending(): boolean {
+  try {
+    return sessionStorage.getItem(GOOGLE_PICKER_PENDING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setGooglePickerPending(pending: boolean): void {
   try {
     if (pending) {
       sessionStorage.setItem(GOOGLE_PICKER_PENDING_KEY, '1');
@@ -91,6 +100,37 @@ function setGooglePickerPending(pending: boolean): void {
   } catch {
     // ignore storage errors
   }
+}
+
+export async function switchToLinkedAccountWithoutPassword(targetUid: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Authentication required.');
+  }
+  const idToken = await user.getIdToken();
+  const resp = await fetch('/api/auth/switch-account', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ targetUid }),
+  });
+  let data: { customToken?: string; message?: string; errorCode?: string } = {};
+  try {
+    data = await resp.json();
+  } catch {
+    data = {};
+  }
+  if (!resp.ok || !data.customToken) {
+    const err = new Error(
+      data.message || 'Passwordless switching is not enabled for this account.'
+    ) as Error & { errorCode?: string };
+    err.errorCode = data.errorCode;
+    throw err;
+  }
+  setGooglePickerPending(false);
+  await signInWithCustomToken(auth, data.customToken);
 }
 
 export async function requestRegistrationOtp(params: {

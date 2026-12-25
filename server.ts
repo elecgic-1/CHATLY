@@ -581,18 +581,64 @@ async function startServer() {
         byUid.set(entry.uid, entry);
       }
     }
+    const canSwitchWithoutPassword = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim());
     const accounts = Array.from(byUid.values())
       .map((entry) => ({
         uid: entry.uid,
         username: entry.username || entry.usernameLowercase,
         displayName: entry.displayName || entry.username || entry.usernameLowercase,
         avatar: entry.avatar || '',
-        requiresPassword: entry.uid !== decoded.uid,
+        requiresPassword: entry.uid !== decoded.uid && !canSwitchWithoutPassword,
+        canSwitchWithoutPassword: entry.uid !== decoded.uid && canSwitchWithoutPassword,
         isPrimary: entry.uid === decoded.uid,
       }))
       .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
 
-    res.json({ accounts });
+    res.json({ accounts, passwordlessSwitchEnabled: canSwitchWithoutPassword });
+  });
+
+  // Passwordless switch between independent accounts sharing the verified caller's email
+  app.post('/api/auth/switch-account', async (req, res) => {
+    const decoded = await verifyBearerToken(req);
+    if (!decoded) {
+      res.status(401).json({ message: 'Authentication required.' });
+      return;
+    }
+    if (!decoded.email || !decoded.email_verified) {
+      res.status(403).json({ message: 'A verified email session is required to switch accounts.' });
+      return;
+    }
+    if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim() || !adminApp) {
+      res.status(501).json({
+        errorCode: 'SWITCH_REQUIRES_SERVICE_ACCOUNT',
+        message:
+          'Passwordless switching between separate Firebase Auth accounts requires FIREBASE_SERVICE_ACCOUNT_JSON.',
+      });
+      return;
+    }
+    const targetUid = typeof req.body?.targetUid === 'string' ? req.body.targetUid.trim() : '';
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
+      res.status(400).json({ message: 'Invalid target account ID.' });
+      return;
+    }
+    const baseEmail = baseEmailOf(decoded.email);
+    const dir = readDirectory();
+    const matched = Object.values(dir).find(
+      (entry) =>
+        entry &&
+        entry.uid === targetUid &&
+        baseEmailOf(entry.email || entry.authEmail || '') === baseEmail
+    );
+    if (!matched && targetUid !== decoded.uid) {
+      res.status(403).json({ message: 'This account is not linked to your verified email.' });
+      return;
+    }
+    try {
+      const customToken = await getAuth(adminApp).createCustomToken(targetUid);
+      res.json({ customToken });
+    } catch {
+      res.status(500).json({ message: 'Failed to create sign-in token.' });
+    }
   });
 
   // Request or resend 6-digit OTP email

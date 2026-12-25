@@ -422,6 +422,7 @@ export interface EmailLinkedAccount {
   avatar?: string;
   isPrimary: boolean;
   requiresPassword: boolean;
+  canSwitchWithoutPassword?: boolean;
   isLegacySubProfile?: boolean;
 }
 

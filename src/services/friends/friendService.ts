@@ -33,14 +33,29 @@ export function getFriendPairId(uidA: string, uidB: string): string {
   return uidA < uidB ? `${uidA}_${uidB}` : `${uidB}_${uidA}`;
 }
 
+export const ONLINE_STALE_MS = 3 * 60 * 1000;
+
+export function isUserEffectivelyOnline(
+  target: Pick<UserPublicProfile, 'isOnline' | 'lastSeen'> | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!target?.isOnline) return false;
+  const lastSeenMs =
+    target.lastSeen && typeof target.lastSeen.toMillis === 'function'
+      ? target.lastSeen.toMillis()
+      : 0;
+  if (!lastSeenMs) return false;
+  return nowMs - lastSeenMs <= ONLINE_STALE_MS;
+}
+
 export function canSeePresence(
-  target: Pick<UserPublicProfile, 'privacyOnlineStatus' | 'isOnline'> | null | undefined,
+  target: Pick<UserPublicProfile, 'privacyOnlineStatus' | 'isOnline' | 'lastSeen'> | null | undefined,
   isFriend: boolean
 ): boolean {
   if (!target) return false;
   const scope: PrivacyScope = target.privacyOnlineStatus || 'everyone';
   if ((scope === 'contacts' || scope === 'nobody') && !isFriend) return false;
-  return Boolean(target.isOnline);
+  return isUserEffectivelyOnline(target);
 }
 
 export function canSeeLastSeen(

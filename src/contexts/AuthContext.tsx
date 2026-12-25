@@ -26,7 +26,8 @@ import {
 import {
   baseEmailOf,
   fetchAccountsByEmail,
-  GOOGLE_PICKER_PENDING_KEY,
+  hasGooglePickerPending,
+  setGooglePickerPending,
 } from '../services/auth/authService';
 import {
   subscribeFriendRequests,
@@ -68,6 +69,7 @@ import { useToast } from './ToastContext';
 
 interface AuthContextValue {
   authReady: boolean;
+  profileLoaded: boolean;
   firebaseUser: User | null;
   ownerUid: string | null;
   activeProfileId: string | null;
@@ -108,6 +110,7 @@ const EMPTY_FRIEND_IDS = new Set<string>();
 
 const AuthContext = createContext<AuthContextValue>({
   authReady: false,
+  profileLoaded: false,
   firebaseUser: null,
   ownerUid: null,
   activeProfileId: null,
@@ -141,18 +144,7 @@ const AuthContext = createContext<AuthContextValue>({
   refreshPrivateInfo: async () => {},
 });
 
-function consumeGooglePickerPending(): boolean {
-  try {
-    const val = sessionStorage.getItem(GOOGLE_PICKER_PENDING_KEY);
-    if (val === '1') {
-      sessionStorage.removeItem(GOOGLE_PICKER_PENDING_KEY);
-      return true;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return false;
-}
+
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
@@ -241,6 +233,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? (deletionSnap.data() as AccountDeletionRecord)
         : null
     );
+    setGooglePickerPending(false);
     setBlockedUsers([]);
     setFriends([]);
     setFriendRequests([]);
@@ -337,6 +330,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setFirebaseUser(user);
       setDeletionNoticeDismissed(false);
       prevDeletionIdRef.current = null;
+      if (user) {
+        setProfileLoaded(false);
+      }
 
       if (!user) {
         purgeTriggeredRef.current = null;
@@ -388,10 +384,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Merge independent accounts sharing the same email + any legacy sub-profiles (deduped by UID)
         const mergedMap = new Map<string, EmailLinkedAccount>();
         for (const acct of emailAccounts) {
+          const isPrimary = acct.uid === user.uid;
           mergedMap.set(acct.uid, {
             ...acct,
-            requiresPassword: acct.uid !== user.uid,
-            isPrimary: acct.uid === user.uid,
+            isPrimary,
+            requiresPassword: isPrimary ? false : Boolean(acct.requiresPassword),
+            canSwitchWithoutPassword: isPrimary ? false : Boolean(acct.canSwitchWithoutPassword),
           });
         }
         for (const p of profilesList) {
@@ -403,6 +401,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               avatar: p.avatar,
               isPrimary: p.profileId === user.uid,
               requiresPassword: false,
+              canSwitchWithoutPassword: p.profileId !== user.uid,
               isLegacySubProfile: p.profileId !== user.uid,
             });
           }
@@ -418,7 +417,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           (storedActive === user.uid || profilesList.some((p) => p.profileId === storedActive));
         const targetUid = validStored ? storedActive : user.uid;
 
-        const shouldOpenPicker = consumeGooglePickerPending() && mergedAccounts.length >= 2;
+        const shouldOpenPicker = hasGooglePickerPending() && mergedAccounts.length >= 2;
+        if (!shouldOpenPicker) {
+          setGooglePickerPending(false);
+        }
         setProfilePickerOpen(shouldOpenPicker);
 
         const [pub, priv, banned, deletionSnap] =
@@ -797,6 +799,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         authReady,
+        profileLoaded,
         firebaseUser,
         ownerUid,
         activeProfileId,

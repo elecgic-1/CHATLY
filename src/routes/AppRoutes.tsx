@@ -7,6 +7,8 @@ import { ChatlyLogo } from '../components/common/ChatlyLogo';
 import {
   loginWithUsernameAndPassword,
   logoutCurrentUser,
+  setGooglePickerPending,
+  switchToLinkedAccountWithoutPassword,
 } from '../services/auth/authService';
 import { formatBanDurationRemaining, isBanActive } from '../services/admin/adminService';
 import { isDeletionExpired } from '../services/users/accountDeletionService';
@@ -154,7 +156,11 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const {
     authReady,
+    profileLoaded,
     firebaseUser,
+    linkedEmailAccounts,
+    accountProfiles,
+    profilePickerOpen,
     needsProfileCompletion,
     banRecord,
     deletionRecord,
@@ -164,7 +170,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     isAdmin,
     appConfig,
   } = useAuth();
-  if (!authReady || purgingDeletedAccount) return <FullScreenLoader />;
+  if (!authReady || purgingDeletedAccount || (firebaseUser && !profileLoaded)) {
+    return <FullScreenLoader />;
+  }
   if (!firebaseUser) {
     if (location.pathname.startsWith('/join/')) {
       try {
@@ -173,6 +181,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
         // ignore storage failures
       }
     }
+    return <Navigate to="/login" replace />;
+  }
+  if (profilePickerOpen && (linkedEmailAccounts.length >= 2 || accountProfiles.length >= 2)) {
     return <Navigate to="/login" replace />;
   }
   if (deletionRecord && (deletionRecord.purged || isDeletionExpired(deletionRecord))) {
@@ -211,13 +222,14 @@ function GuestOnlyRoute({
 }) {
   const {
     authReady,
+    profileLoaded,
     firebaseUser,
     needsProfileCompletion,
     profilePickerOpen,
     appConfig,
     isAdmin,
   } = useAuth();
-  if (!authReady) return <FullScreenLoader />;
+  if (!authReady || (firebaseUser && !profileLoaded)) return <FullScreenLoader />;
   if (firebaseUser) {
     if (profilePickerOpen) {
       return <>{children}</>;
@@ -294,10 +306,17 @@ export function AppRoutes() {
         linkedAccounts={linkedEmailAccounts}
         activeProfileId={activeProfileId}
         onSelect={async (profileId) => {
+          setGooglePickerPending(false);
           await selectAccountProfile(profileId);
           navigate('/chat', { replace: true });
         }}
+        onSwitchWithoutPassword={async (targetUid) => {
+          await switchToLinkedAccountWithoutPassword(targetUid);
+          setProfilePickerOpen(false);
+          navigate('/chat', { replace: true });
+        }}
         onSelectWithPassword={async (username, password) => {
+          setGooglePickerPending(false);
           await loginWithUsernameAndPassword({
             username,
             password,
@@ -307,6 +326,7 @@ export function AppRoutes() {
           navigate('/chat', { replace: true });
         }}
         onSignOut={async () => {
+          setGooglePickerPending(false);
           await logoutCurrentUser();
           navigate('/login', { replace: true });
         }}

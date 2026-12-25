@@ -45,6 +45,7 @@ import { UpdatePromptModal } from '../../components/common/UpdateNotifier';
 import { UserDetailModal } from '../../components/admin/UserDetailModal';
 import { AdminChatViewer } from '../../components/admin/AdminChatViewer';
 import { formatFileSize } from '../../utils/validation';
+import { isUserEffectivelyOnline } from '../../services/friends/friendService';
 import {
   ADMIN_USERNAME,
   banUserAdmin,
@@ -328,6 +329,12 @@ export function AdminPage() {
     return () => window.clearInterval(timer);
   }, [hasTimedBan]);
 
+  const [presenceNow, setPresenceNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setPresenceNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     const expiredNow = banned.filter((b) => !isBanActive(b));
     if (expiredNow.length === 0) return;
@@ -375,7 +382,7 @@ export function AdminPage() {
   }, [users]);
 
   const stats = useMemo(() => {
-    const onlineUsers = users.filter((u) => u.isOnline).length;
+    const onlineUsers = users.filter((u) => isUserEffectivelyOnline(u, presenceNow)).length;
     const totalGroups = conversations.filter((c) => c.type === 'group').length;
     const totalStorageBytes = files.reduce((sum, f) => sum + (f.size || 0), 0);
     return {
@@ -388,12 +395,12 @@ export function AdminPage() {
       totalFiles: files.length,
       totalStorageBytes,
     };
-  }, [users, conversations, files, callsCount, bannedMap]);
+  }, [users, conversations, files, callsCount, bannedMap, presenceNow]);
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
     return users.filter((u) => {
-      if (userFilter === 'online' && !u.isOnline) return false;
+      if (userFilter === 'online' && !isUserEffectivelyOnline(u, presenceNow)) return false;
       if (userFilter === 'banned' && !bannedMap[u.uid]) return false;
       if (!q) return true;
       return (
@@ -402,7 +409,7 @@ export function AdminPage() {
         u.uid.toLowerCase().includes(q)
       );
     });
-  }, [users, userSearch, userFilter, bannedMap]);
+  }, [users, userSearch, userFilter, bannedMap, presenceNow]);
 
   const filteredFiles = useMemo(() => {
     if (fileFolderFilter === 'all') return files;
@@ -410,9 +417,12 @@ export function AdminPage() {
   }, [files, fileFolderFilter]);
 
   const broadcastRecipients = useMemo(() => {
-    const pool = broadcastAudience === 'online' ? users.filter((u) => u.isOnline) : users;
+    const pool =
+      broadcastAudience === 'online'
+        ? users.filter((u) => isUserEffectivelyOnline(u, presenceNow))
+        : users;
     return pool.filter((u) => !bannedMap[u.uid]).map((u) => u.uid);
-  }, [users, broadcastAudience, bannedMap]);
+  }, [users, broadcastAudience, bannedMap, presenceNow]);
 
   const recentPublishedNotices = useMemo(
     () => logs.filter((entry) => entry.action === 'publish_update_notice').slice(0, 4),
@@ -1477,7 +1487,9 @@ export function AdminPage() {
                         </button>
                       </div>
                       <div className="divide-y divide-[#EFEFEC] dark:divide-[#232320]">
-                        {users.slice(0, 6).map((u) => (
+                        {users.slice(0, 6).map((u) => {
+                          const online = isUserEffectivelyOnline(u, presenceNow);
+                          return (
                           <button
                             key={u.uid}
                             type="button"
@@ -1485,21 +1497,22 @@ export function AdminPage() {
                             className="w-full py-2.5 px-2 -mx-2 rounded-xl flex items-center justify-between gap-3 text-left hover:bg-[#F7F7F5] dark:hover:bg-[#1C1C1A] transition-colors cursor-pointer"
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              <Avatar src={u.avatar} name={u.displayName} size="sm" isOnline={u.isOnline} showPresence />
+                              <Avatar src={u.avatar} name={u.displayName} size="sm" isOnline={online} showPresence />
                               <div className="min-w-0">
                                 <p className="text-sm font-semibold truncate">{u.displayName}</p>
                                 <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] truncate">
                                   <span className="font-mono">@{u.username}</span>
                                   {' · '}
-                                  <span className={u.isOnline ? 'text-emerald-600 dark:text-emerald-400' : ''}>
-                                    {u.isOnline ? t('admin.statusOnline') : t('admin.offlineNow')}
+                                  <span className={online ? 'text-emerald-600 dark:text-emerald-400' : ''}>
+                                    {online ? t('admin.statusOnline') : t('admin.offlineNow')}
                                   </span>
                                 </p>
                               </div>
                             </div>
                             <ChevronRight className="w-4 h-4 text-[#85847E] shrink-0" />
                           </button>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -1644,6 +1657,7 @@ export function AdminPage() {
                           const banInfo = bannedMap[u.uid];
                           const delInfo = deletionsMap[u.uid];
                           const isSelfAdmin = u.usernameLowercase === ADMIN_USERNAME;
+                          const online = isUserEffectivelyOnline(u, presenceNow);
                           return (
                             <div
                               key={u.uid}
@@ -1655,7 +1669,7 @@ export function AdminPage() {
                                   src={u.avatar}
                                   name={u.displayName}
                                   size="md"
-                                  isOnline={u.isOnline}
+                                  isOnline={online}
                                   showPresence
                                 />
                                 <div className="min-w-0">
@@ -1673,12 +1687,12 @@ export function AdminPage() {
                                   <div className="flex items-center gap-2 text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5 flex-wrap">
                                     <span
                                       className={
-                                        u.isOnline
+                                        online
                                           ? 'text-emerald-600 dark:text-emerald-400 font-medium'
                                           : ''
                                       }
                                     >
-                                      {u.isOnline ? t('admin.statusOnline') : t('admin.offlineNow')}
+                                      {online ? t('admin.statusOnline') : t('admin.offlineNow')}
                                     </span>
                                     {banInfo && (
                                       <>

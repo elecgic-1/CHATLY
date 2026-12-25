@@ -50,6 +50,7 @@ export default function ProfilePage() {
     accountProfiles,
     selectAccountProfile,
     refreshAccountProfiles,
+    createSubProfile,
   } = useAuth();
   const { showToast } = useToast();
   const { language, t } = useLanguage();
@@ -563,20 +564,30 @@ export default function ProfilePage() {
                   : 'Register another completely independent account (own password, @username, and data) while sharing this same email address.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={async () => {
-                const emailHint = privateInfo?.email || firebaseUser?.email || '';
-                await logoutCurrentUser();
-                navigate(
-                  emailHint ? `/register?email=${encodeURIComponent(emailHint)}` : '/register'
-                );
-              }}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              {isVi ? 'Tạo tài khoản mới' : 'Create new account'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSwitcherOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:bg-[#EFEFEA] dark:hover:bg-[#232320] text-[#141413] dark:text-[#F5F4F0] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Users className="w-3.5 h-3.5" />
+                {isVi ? 'Chuyển / Hồ sơ nhanh' : 'Switch / Quick profile'}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const emailHint = privateInfo?.email || firebaseUser?.email || '';
+                  await logoutCurrentUser();
+                  navigate(
+                    emailHint ? `/register?email=${encodeURIComponent(emailHint)}` : '/register'
+                  );
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                {isVi ? 'Tạo tài khoản mới' : 'Create new account'}
+              </button>
+            </div>
           </div>
 
           {accountProfiles.length >= 2 && (
@@ -659,7 +670,7 @@ export default function ProfilePage() {
       />
 
       <AccountPickerModal
-        open={switcherOpen && accountProfiles.length >= 2}
+        open={switcherOpen}
         allowClose
         email={firebaseUser?.email || privateInfo?.email || undefined}
         profiles={accountProfiles}
@@ -669,6 +680,15 @@ export default function ProfilePage() {
           await selectAccountProfile(profileId);
           setSwitcherOpen(false);
           showToast(isVi ? 'Đã chuyển tài khoản' : 'Switched account', 'success');
+        }}
+        onCreateProfile={async (params) => {
+          const created = await createSubProfile({ ...params, switchImmediately: true });
+          setSwitcherOpen(false);
+          showToast(
+            isVi ? `Đã tạo và chuyển sang @${created.username}` : `Created & switched to @${created.username}`,
+            'success'
+          );
+          return created;
         }}
       />
     </div>

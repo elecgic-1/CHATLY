@@ -16,6 +16,7 @@ import { Avatar } from '../common/Avatar';
 import { StoredImage } from '../common/StoredMedia';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { fetchConversationMessagesAdmin } from '../../services/admin/adminService';
+import { isUserEffectivelyOnline } from '../../services/friends/friendService';
 import type { ChatMessage, Conversation, UserPublicProfile } from '../../types/chatly';
 import type { Timestamp } from 'firebase/firestore';
 
@@ -284,7 +285,7 @@ export function AdminChatViewer({
                     onClick={() => member && onSelectUser(member)}
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-[#141413] dark:text-[#F5F4F0] hover:text-[#2563EB] dark:hover:text-[#60A5FA] transition-colors cursor-pointer shrink-0 disabled:opacity-60"
                   >
-                    <Avatar src={member?.avatar} name={member?.displayName || '?'} size="xs" isOnline={member?.isOnline} showPresence />
+                    <Avatar src={member?.avatar} name={member?.displayName || '?'} size="xs" isOnline={isUserEffectivelyOnline(member)} showPresence />
                     <span>{member?.displayName || t('admin.chatUnknownUser')}</span>
                   </button>
                 );

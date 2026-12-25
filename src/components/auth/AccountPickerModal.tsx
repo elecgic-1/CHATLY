@@ -16,6 +16,7 @@ interface AccountPickerModalProps {
   title?: string;
   subtitle?: string;
   onSelect: (profileId: string) => Promise<void> | void;
+  onSwitchWithoutPassword?: (targetUid: string) => Promise<void> | void;
   onSelectWithPassword?: (username: string, password: string) => Promise<void> | void;
   onCreateProfile?: (params: {
     displayName: string;
@@ -37,6 +38,7 @@ export function AccountPickerModal({
   title,
   subtitle,
   onSelect,
+  onSwitchWithoutPassword,
   onSelectWithPassword,
   onCreateProfile,
   onClose,
@@ -73,6 +75,23 @@ export function AccountPickerModal({
 
   const handleSelectItem = async (item: EmailLinkedAccount) => {
     setError('');
+    if (item.canSwitchWithoutPassword && !item.isLegacySubProfile && !item.isPrimary && onSwitchWithoutPassword) {
+      setPasswordTarget(null);
+      setPassword('');
+      setPendingId(item.uid);
+      try {
+        await onSwitchWithoutPassword(item.uid);
+      } catch (err: unknown) {
+        setError(
+          (err as Error).message ||
+            (isVi ? 'Không thể chuyển tài khoản.' : 'Could not switch account.')
+        );
+      } finally {
+        setPendingId(null);
+      }
+      return;
+    }
+
     if (item.requiresPassword) {
       if (passwordTarget?.uid === item.uid) {
         setPasswordTarget(null);
@@ -166,7 +185,13 @@ export function AccountPickerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        allowClose
+          ? 'bg-black/55 backdrop-blur-xs'
+          : 'bg-[#F7F7F5] dark:bg-[#111110]'
+      }`}
+    >
       <div
         role="dialog"
         aria-modal="true"
@@ -244,9 +269,9 @@ export function AccountPickerModal({
                   </div>
                   {pendingId === item.uid ? (
                     <Loader2 className="w-4 h-4 text-[#2563EB] animate-spin shrink-0" />
-                  ) : item.requiresPassword ? (
+                  ) : item.requiresPassword && !item.canSwitchWithoutPassword ? (
                     <KeyRound className="w-4 h-4 text-[#85847E] shrink-0" />
-                  ) : isActive ? (
+                  ) : isActive && allowClose ? (
                     <Check className="w-4 h-4 text-[#2563EB] shrink-0" />
                   ) : null}
                 </button>

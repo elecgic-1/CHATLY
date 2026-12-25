@@ -27,6 +27,7 @@ import {
 } from '../../services/admin/adminService';
 import { formatDeletionRemaining } from '../../services/users/accountDeletionService';
 import { formatShortSessionCode } from '../../services/users/userService';
+import { isUserEffectivelyOnline } from '../../services/friends/friendService';
 import type {
   AccountDeletionRecord,
   BannedUserRecord,
@@ -142,7 +143,7 @@ export function UserDetailModal({
         {/* Header */}
         <div className="flex items-start justify-between gap-4 px-5 sm:px-6 py-4 border-b border-[#EFEFEC] dark:border-[#242421] shrink-0">
           <div className="flex items-center gap-3.5 min-w-0">
-            <Avatar src={user.avatar} name={user.displayName} size="lg" isOnline={user.isOnline} showPresence />
+            <Avatar src={user.avatar} name={user.displayName} size="lg" isOnline={isUserEffectivelyOnline(user)} showPresence />
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2
@@ -167,8 +168,8 @@ export function UserDetailModal({
               <div className="flex items-center gap-2 text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-0.5 flex-wrap">
                 <span className="font-mono">@{user.username}</span>
                 <span aria-hidden="true">·</span>
-                <span className={user.isOnline ? 'text-emerald-600 dark:text-emerald-400 font-medium' : ''}>
-                  {user.isOnline ? t('admin.statusOnline') : t('admin.offlineNow')}
+                <span className={isUserEffectivelyOnline(user) ? 'text-emerald-600 dark:text-emerald-400 font-medium' : ''}>
+                  {isUserEffectivelyOnline(user) ? t('admin.statusOnline') : t('admin.offlineNow')}
                 </span>
                 {banInfo && (
                   <>
@@ -303,7 +304,7 @@ export function UserDetailModal({
               <div>
                 <dt className="text-[11px] text-[#85847E]">{t('admin.userLastSeen')}</dt>
                 <dd className="text-xs font-mono text-[#141413] dark:text-[#F5F4F0] mt-0.5">
-                  {user.isOnline ? t('admin.statusOnline') : formatDateTime(user.lastSeen, isVi)}
+                  {isUserEffectivelyOnline(user) ? t('admin.statusOnline') : formatDateTime(user.lastSeen, isVi)}
                 </dd>
               </div>
             </dl>

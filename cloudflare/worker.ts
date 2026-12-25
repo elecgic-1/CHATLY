@@ -29,6 +29,7 @@ export interface Env {
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_WEB_API_KEY?: string;
   FIREBASE_DATABASE_ID?: string;
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
 }
 
 interface DirectoryEntry {
@@ -164,6 +165,73 @@ function randomHex(byteCount: number): string {
   const bytes = new Uint8Array(byteCount);
   crypto.getRandomValues(bytes);
   return bytesToHex(bytes);
+}
+
+interface FirebaseServiceAccount {
+  client_email: string;
+  private_key: string;
+}
+
+function parseFirebaseServiceAccount(env: Env): FirebaseServiceAccount | null {
+  const raw = env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<FirebaseServiceAccount>;
+    if (
+      typeof parsed.client_email === 'string' &&
+      parsed.client_email.includes('@') &&
+      typeof parsed.private_key === 'string' &&
+      parsed.private_key.includes('PRIVATE KEY')
+    ) {
+      return {
+        client_email: parsed.client_email,
+        private_key: parsed.private_key,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function signFirebaseCustomToken(
+  sa: FirebaseServiceAccount,
+  uid: string
+): Promise<string> {
+  const pem = sa.private_key
+    .replace(/\\n/g, '\n')
+    .replace(/-----BEGIN [A-Z ]+-----/g, '')
+    .replace(/-----END [A-Z ]+-----/g, '')
+    .replace(/\s+/g, '');
+  const binary = atob(pem);
+  const der = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    der[i] = binary.charCodeAt(i);
+  }
+  const key = await crypto.subtle.importKey(
+    'pkcs8',
+    der.buffer,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const iat = Math.floor(Date.now() / 1000);
+  const headerB64 = base64UrlEncodeBytes(encoder.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
+  const payloadB64 = base64UrlEncodeBytes(
+    encoder.encode(
+      JSON.stringify({
+        iss: sa.client_email,
+        sub: sa.client_email,
+        aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit',
+        iat,
+        exp: iat + 3600,
+        uid,
+      })
+    )
+  );
+  const signingInput = `${headerB64}.${payloadB64}`;
+  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, encoder.encode(signingInput));
+  return `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(sig))}`;
 }
 
 function randomOtp6(): string {
@@ -996,18 +1064,70 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
       }
     }
 
+    const canSwitchWithoutPassword = Boolean(parseFirebaseServiceAccount(env));
     const accounts = Array.from(byUid.values())
       .map((entry) => ({
         uid: entry.uid,
         username: entry.username || entry.usernameLowercase,
         displayName: entry.displayName || entry.username || entry.usernameLowercase,
         avatar: entry.avatar || '',
-        requiresPassword: entry.uid !== decoded.uid,
+        requiresPassword: entry.uid !== decoded.uid && !canSwitchWithoutPassword,
+        canSwitchWithoutPassword: entry.uid !== decoded.uid && canSwitchWithoutPassword,
         isPrimary: entry.uid === decoded.uid,
       }))
       .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
 
-    return jsonResponse({ accounts });
+    return jsonResponse({ accounts, passwordlessSwitchEnabled: canSwitchWithoutPassword });
+  }
+
+  // POST /api/auth/switch-account (passwordless switch via Firebase Custom Token when FIREBASE_SERVICE_ACCOUNT_JSON is set)
+  if (method === 'POST' && path === '/api/auth/switch-account') {
+    const decoded = await verifyBearerToken(request, env);
+    if (!decoded) return jsonResponse({ message: 'Authentication required.' }, 401);
+    if (!decoded.email || !decoded.email_verified) {
+      return jsonResponse({ message: 'A verified email session is required to switch accounts.' }, 403);
+    }
+
+    const sa = parseFirebaseServiceAccount(env);
+    if (!sa) {
+      return jsonResponse(
+        {
+          errorCode: 'SWITCH_REQUIRES_SERVICE_ACCOUNT',
+          message:
+            'Passwordless switching between separate Firebase Auth accounts requires FIREBASE_SERVICE_ACCOUNT_JSON in Cloudflare Pages secrets.',
+        },
+        501
+      );
+    }
+
+    const kv = requireKv(env);
+    if (!kv) return jsonResponse({ message: 'CHATLY_KV binding is not configured.' }, 503);
+
+    const body = await readJsonBody(request);
+    const targetUid = typeof body?.targetUid === 'string' ? body.targetUid.trim() : '';
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
+      return jsonResponse({ message: 'Invalid target account ID.' }, 400);
+    }
+
+    const baseEmail = baseEmailOf(decoded.email);
+    const candidateUsernames = await getEmailAccounts(kv, baseEmail);
+    const entries = await Promise.all(candidateUsernames.map((uname) => getDirEntry(kv, uname.toLowerCase())));
+    const matched = entries.find(
+      (entry) =>
+        entry &&
+        entry.uid === targetUid &&
+        baseEmailOf(entry.email || entry.authEmail || '') === baseEmail
+    );
+    if (!matched && targetUid !== decoded.uid) {
+      return jsonResponse({ message: 'This account is not linked to your verified email.' }, 403);
+    }
+
+    try {
+      const customToken = await signFirebaseCustomToken(sa, targetUid);
+      return jsonResponse({ customToken });
+    } catch {
+      return jsonResponse({ message: 'Failed to create sign-in token.' }, 500);
+    }
   }
 
   // POST /api/otp/send

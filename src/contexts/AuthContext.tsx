@@ -571,6 +571,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     primaryProfileForSync?.avatar,
   ]);
 
+  // Re-verify admin ownership immediately after signup/complete-profile creates usernames/elecgic
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || !primaryProfileForSync?.usernameLowercase) return;
+    if (primaryProfileForSync.usernameLowercase === 'elecgic' && !isAdmin) {
+      verifyIsAdminUid(firebaseUser.uid).then((flag) => {
+        if (flag) setIsAdmin(true);
+      });
+    }
+  }, [authReady, firebaseUser?.uid, primaryProfileForSync?.usernameLowercase, isAdmin]);
+
   // Subscribe to active profile, presence, blocked users, notifications, incoming calls, device sessions, and account deletion
   useEffect(() => {
     const uid = activeProfileId || firebaseUser?.uid;

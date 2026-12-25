@@ -364,6 +364,49 @@ export async function fetchLatestDesktopRelease(
   return (await resp.json()) as LatestDesktopReleaseInfo;
 }
 
+export interface ReleasedDesktopBuildItem {
+  formatCode: string;
+  version: string;
+  publishedAtMs: number;
+}
+
+export async function fetchDesktopReleaseHistory(): Promise<{
+  repo: string;
+  githubCount: number;
+  builds: ReleasedDesktopBuildItem[];
+}> {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) {
+    throw new Error('Authentication required.');
+  }
+  const resp = await fetch('/api/desktop/release-history', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!resp.ok) {
+    throw new Error('Unable to fetch release history.');
+  }
+  return (await resp.json()) as {
+    repo: string;
+    githubCount: number;
+    builds: ReleasedDesktopBuildItem[];
+  };
+}
+
+export async function syncDesktopBuildsFromGithubAdmin(
+  actorUid: string
+): Promise<{ syncedCount: number; githubCount: number; builds: ReleasedDesktopBuildItem[] }> {
+  const history = await fetchDesktopReleaseHistory();
+  const versioned = history.builds.filter((b) => b.formatCode?.trim() && b.version?.trim());
+  for (const item of versioned) {
+    await upsertDesktopBuildAdmin(actorUid, item.version, item.formatCode);
+  }
+  return {
+    syncedCount: versioned.length,
+    githubCount: history.githubCount,
+    builds: history.builds,
+  };
+}
+
 export function sanitizeNoticeParam(raw: string | undefined, _fallbackVersion?: string): string {
   return (raw ?? '')
     .trim()

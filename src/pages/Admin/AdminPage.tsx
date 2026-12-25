@@ -77,8 +77,11 @@ import {
   setBuildLockAdmin,
   setBuildLocksBatchAdmin,
   setUserUnlimitedNameChangeAdmin,
+  syncDesktopBuildsFromGithubAdmin,
   unbanUserAdmin,
 } from '../../services/admin/adminService';
+import desktopBuildHistory from '../../../desktop/build-history.json';
+import desktopBuildInfo from '../../../desktop/build-info.json';
 import {
   cancelAdminAccountDeletion,
   fetchAllAccountDeletionsAdmin,
@@ -186,6 +189,7 @@ export function AdminPage() {
   // Config & update preview
   const [savingConfig, setSavingConfig] = useState(false);
   const [fetchingRelease, setFetchingRelease] = useState(false);
+  const [syncingBuilds, setSyncingBuilds] = useState(false);
   const [publishingNotice, setPublishingNotice] = useState(false);
   const [showUpdatePreview, setShowUpdatePreview] = useState(false);
   const [detectedDesktopVersion, setDetectedDesktopVersion] = useState<string>('');
@@ -293,6 +297,20 @@ export function AdminPage() {
         version: (cfg.latestDesktopVersion ?? '').trim().replace(/^v/i, ''),
         noticeId: (cfg.updateNoticeId ?? '').trim(),
       });
+
+      // Auto-recover release build history on a brand-new Firestore database
+      if (builds.length === 0 && actor && !isManualRefresh) {
+        syncDesktopBuildsFromGithubAdmin(actor)
+          .then(async (res) => {
+            if (res.syncedCount > 0) {
+              const updatedBuilds = await fetchDesktopBuildsAdmin(200).catch(() => [] as DesktopBuildRecord[]);
+              if (updatedBuilds.length > 0) {
+                setDesktopBuilds(updatedBuilds);
+              }
+            }
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       console.error('Admin data load failed:', err);
       showToast(t('admin.loadErrorTitle'), 'error', t('admin.loadErrorDesc'));
@@ -504,6 +522,19 @@ export function AdminPage() {
       if (clean && clean.toLowerCase() !== LEGACY_NO_CODE_LOCK_KEY.toLowerCase()) {
         register(clean, '', 0, 0);
       }
+    }
+
+    const bundledBuild = typeof desktopBuildInfo?.buildCode === 'string' ? desktopBuildInfo.buildCode.trim() : '';
+    const bundledVersion = typeof desktopBuildInfo?.version === 'string' ? desktopBuildInfo.version.trim() : '';
+    if (bundledBuild) {
+      register(bundledBuild, bundledVersion, 0, Date.now() - 1000);
+    }
+    if (Array.isArray(desktopBuildHistory)) {
+      desktopBuildHistory.forEach((rawCode, idx) => {
+        if (typeof rawCode !== 'string' || !rawCode.trim()) return;
+        const clean = rawCode.trim();
+        register(clean, clean === bundledBuild ? bundledVersion : '', 0, idx + 1);
+      });
     }
 
     const isNumericBuild = (code: string) => /^\d+\.\d+$/.test(code);
@@ -959,6 +990,26 @@ export function AdminPage() {
       showToast(t('admin.releaseFetchFailedToast'), 'error');
     } finally {
       setFetchingRelease(false);
+    }
+  };
+
+  const handleSyncBuildsFromGithub = async () => {
+    if (!actorUid || syncingBuilds) return;
+    setSyncingBuilds(true);
+    try {
+      const res = await syncDesktopBuildsFromGithubAdmin(actorUid);
+      const updatedBuilds = await fetchDesktopBuildsAdmin(200).catch(() => [] as DesktopBuildRecord[]);
+      if (updatedBuilds.length > 0) {
+        setDesktopBuilds(updatedBuilds);
+      }
+      showToast(
+        t('admin.syncBuildsSuccessToast', { count: Math.max(res.syncedCount, res.builds.length) }),
+        'success'
+      );
+    } catch {
+      showToast(t('admin.syncBuildsFailedToast'), 'error');
+    } finally {
+      setSyncingBuilds(false);
     }
   };
 
@@ -2340,12 +2391,23 @@ export function AdminPage() {
                             {t('admin.versionLockDesc')}
                           </p>
                         </div>
-                        <span className="font-mono tabular-nums text-[11px] font-medium text-[#6E6E68] dark:text-[#9A9A92] whitespace-nowrap shrink-0 mt-0.5">
-                          {t('admin.versionLockSummary', {
-                            locked: buildFilterCounts.locked,
-                            total: buildFilterCounts.all,
-                          })}
-                        </span>
+                        <div className="flex items-center gap-2.5 shrink-0 mt-0.5">
+                          <button
+                            type="button"
+                            disabled={syncingBuilds}
+                            onClick={handleSyncBuildsFromGithub}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:border-[#2563EB] dark:hover:border-[#60A5FA] text-[11px] font-medium text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${syncingBuilds ? 'animate-spin' : ''}`} />
+                            {syncingBuilds ? t('admin.syncingBuilds') : t('admin.syncBuildsBtn')}
+                          </button>
+                          <span className="font-mono tabular-nums text-[11px] font-medium text-[#6E6E68] dark:text-[#9A9A92] whitespace-nowrap">
+                            {t('admin.versionLockSummary', {
+                              locked: buildFilterCounts.locked,
+                              total: buildFilterCounts.all,
+                            })}
+                          </span>
+                        </div>
                       </div>
 
                       {activePublishedNotice.noticeId &&

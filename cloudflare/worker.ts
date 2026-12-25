@@ -1,6 +1,7 @@
 import firebaseConfig from '../firebase-applet-config.json';
 import { version as desktopPkgVersion } from '../desktop/package.json';
 import desktopBuildInfo from '../desktop/build-info.json';
+import desktopBuildHistory from '../desktop/build-history.json';
 
 export interface KVNamespaceLike {
   get(key: string): Promise<string | null>;
@@ -1954,6 +1955,108 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
           ? `Chatly v${fallback.version} (Build ${urlBuildCode || fallback.buildCode})`
           : fallback.headline,
       notes: fallback.notes,
+    });
+  }
+
+  // GET /api/desktop/release-history (restores all released builds from GitHub Releases + bundled build-history.json)
+  if (method === 'GET' && path === '/api/desktop/release-history') {
+    const decoded = await verifyBearerToken(request, env);
+    if (!decoded) return jsonResponse({ message: 'Authentication required.' }, 401);
+
+    if (!(await checkRateLimit(env, `release-history:${decoded.uid}`, 12, 60 * 1000))) {
+      return jsonResponse({ message: 'Too many requests. Please wait a moment.' }, 429);
+    }
+
+    const defaultRepo = env.GITHUB_RELEASE_REPO?.trim() || 'elecgic-1/CHATLY';
+    const targetRepo = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(defaultRepo)
+      ? defaultRepo
+      : 'elecgic-1/CHATLY';
+    const ghHeaders: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'ChatlyReleaseSync/1.0',
+    };
+    if (env.GITHUB_TOKEN?.trim()) {
+      ghHeaders.Authorization = `Bearer ${env.GITHUB_TOKEN.trim()}`;
+    }
+
+    const byCode = new Map<string, { formatCode: string; version: string; publishedAtMs: number }>();
+    const addBuild = (rawCode: string, rawVersion: string, publishedAtMs = 0) => {
+      const code = rawCode.trim();
+      if (!code) return;
+      const key = code.toLowerCase();
+      const ver = rawVersion.trim().replace(/^v/i, '');
+      const existing = byCode.get(key);
+      if (existing) {
+        if (!existing.version && ver) existing.version = ver;
+        if (publishedAtMs > 0 && (existing.publishedAtMs === 0 || publishedAtMs < existing.publishedAtMs)) {
+          existing.publishedAtMs = publishedAtMs;
+        }
+        return;
+      }
+      byCode.set(key, { formatCode: code, version: ver, publishedAtMs });
+    };
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    let githubCount = 0;
+    try {
+      const resp = await fetch(`https://api.github.com/repos/${targetRepo}/releases?per_page=100`, {
+        headers: ghHeaders,
+        signal: controller.signal,
+      });
+      if (resp.ok) {
+        const list = (await resp.json()) as Array<{
+          tag_name?: string;
+          body?: string;
+          draft?: boolean;
+          published_at?: string;
+          assets?: Array<{ name?: string }>;
+        }>;
+        if (Array.isArray(list)) {
+          for (const rel of list) {
+            if (rel.draft) continue;
+            const tag = String(rel.tag_name || '');
+            const assets = Array.isArray(rel.assets) ? rel.assets : [];
+            const exeAsset =
+              assets.find((a) => /build.*_chatly_setup\.exe$/i.test(a.name || '')) ||
+              assets.find((a) => /\.exe$/i.test(a.name || ''));
+            const parsedBody = parseReleaseMetadataFromText(String(rel.body || ''));
+            const tagVersion = tag.match(/^desktop-v(\d+(?:\.\d+)+)/i)?.[1] || '';
+            const tagBuild = tag.match(/-build([a-zA-Z0-9._-]+)$/i)?.[1] || '';
+            const assetBuild = extractBuildCodeFromFilename(String(exeAsset?.name || ''));
+            const version = parsedBody.version || tagVersion;
+            const buildCode = assetBuild || parsedBody.buildCode || tagBuild;
+            if (!buildCode && !tag.startsWith('desktop-v')) continue;
+            if (buildCode) {
+              const ms = rel.published_at ? Date.parse(rel.published_at) || 0 : 0;
+              addBuild(buildCode, version, ms);
+              githubCount += 1;
+            }
+          }
+        }
+      }
+    } catch {
+      // fall back to bundled build history below
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const fallback = getBundledDesktopFallback();
+    if (fallback.buildCode) {
+      addBuild(fallback.buildCode, fallback.version, 0);
+    }
+    if (Array.isArray(desktopBuildHistory)) {
+      for (const item of desktopBuildHistory) {
+        if (typeof item === 'string' && item.trim()) {
+          addBuild(item.trim(), item.trim() === fallback.buildCode ? fallback.version : '', 0);
+        }
+      }
+    }
+
+    return jsonResponse({
+      repo: targetRepo,
+      githubCount,
+      builds: Array.from(byCode.values()),
     });
   }
 

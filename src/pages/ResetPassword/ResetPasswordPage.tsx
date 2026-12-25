@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
-import { completePasswordReset, verifyResetCode } from '../../services/auth/authService';
+import { completePasswordResetAndSignIn, verifyResetCode } from '../../services/auth/authService';
 import { evaluatePasswordStrength } from '../../utils/validation';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -19,8 +19,9 @@ export default function ResetPasswordPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
+  const [successMode, setSuccessMode] = useState<'none' | 'auto' | 'manual'>('none');
   const [loading, setLoading] = useState(false);
 
   const strength = evaluatePasswordStrength(password);
@@ -55,12 +56,29 @@ export default function ResetPasswordPage() {
     }
     setLoading(true);
     try {
-      await completePasswordReset(oobCode, password);
-      setSuccess(true);
-      showToast(t('auth.rpUpdatedToast'), 'success', t('auth.rpUpdatedToastDesc'));
-      window.setTimeout(() => navigate('/login', { replace: true }), 1800);
+      const result = await completePasswordResetAndSignIn({
+        oobCode,
+        newPassword: password,
+        email,
+      });
+      if (result.signedIn) {
+        setSuccessMode('auto');
+        showToast(t('auth.rpUpdatedToast'), 'success', t('auth.rpUpdatedToastDesc'));
+        window.setTimeout(() => {
+          navigate(result.needsProfileCompletion ? '/complete-profile' : '/chat', { replace: true });
+        }, 700);
+      } else {
+        setSuccessMode('manual');
+        showToast(t('auth.rpUpdatedToast'), 'success', t('auth.rpUpdatedToastManualDesc'));
+        window.setTimeout(() => navigate('/login', { replace: true }), 1400);
+      }
     } catch (err: unknown) {
-      setError((err as Error).message || t('auth.rpFailed'));
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/expired-action-code' || code === 'auth/invalid-action-code') {
+        setError(t('auth.rpExpired'));
+      } else {
+        setError((err as Error).message || t('auth.rpFailed'));
+      }
     } finally {
       setLoading(false);
     }
@@ -86,10 +104,10 @@ export default function ResetPasswordPage() {
 
         {checking ? (
           <div className="py-8 text-center text-sm text-[#85847E]">{t('auth.rpChecking')}</div>
-        ) : success ? (
+        ) : successMode !== 'none' ? (
           <div className="rounded-xl border border-[#16A34A]/30 bg-[#16A34A]/8 p-4 text-sm text-[#15803D] dark:text-emerald-300 flex items-center gap-3">
             <CheckCircle2 className="w-5 h-5 shrink-0" />
-            <span>{t('auth.rpSuccess')}</span>
+            <span>{successMode === 'auto' ? t('auth.rpSuccess') : t('auth.rpSuccessManual')}</span>
           </div>
         ) : error && !email ? (
           <div className="space-y-4">
@@ -121,6 +139,7 @@ export default function ResetPasswordPage() {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
+                  autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
@@ -145,13 +164,24 @@ export default function ResetPasswordPage() {
               <label className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1.5">
                 {t('auth.confirmPassword')}
               </label>
-              <input
-                type="password"
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-              />
+              <div className="relative">
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                  aria-label={showConfirmPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] cursor-pointer"
+                >
+                  {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <button

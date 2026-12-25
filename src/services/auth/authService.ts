@@ -325,32 +325,133 @@ export async function completeGoogleUserSetup(params: {
   });
 }
 
+export function extractResetCode(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return '';
+  if (trimmed.includes('oobCode=')) {
+    try {
+      const parsed = new URL(trimmed.startsWith('http://') || trimmed.startsWith('https://') ? trimmed : `https://placeholder.local/${trimmed.replace(/^\/+/, '')}`);
+      const code = parsed.searchParams.get('oobCode');
+      if (code) return code.trim();
+    } catch {
+      const match = trimmed.match(/[?&]oobCode=([^&#]+)/);
+      if (match?.[1]) {
+        try {
+          return decodeURIComponent(match[1]).trim();
+        } catch {
+          return match[1].trim();
+        }
+      }
+    }
+  }
+  return trimmed;
+}
+
 export async function sendForgotPasswordEmail(email: string): Promise<void> {
+  const normalizedEmail = email.trim();
   const actionCodeSettings = {
     url: `${window.location.origin}/reset-password`,
     handleCodeInApp: true,
   };
   try {
-    await sendPasswordResetEmail(auth, email.trim(), actionCodeSettings);
+    await sendPasswordResetEmail(auth, normalizedEmail, actionCodeSettings);
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code;
     // Never reveal whether an email exists in the system
     if (code === 'auth/user-not-found') {
       return;
     }
+    // If current origin isn't allowlisted in Authorized Domains yet, retry with Firebase's default reset link
+    if (
+      code === 'auth/unauthorized-continue-uri' ||
+      code === 'auth/invalid-continue-uri' ||
+      code === 'auth/missing-continue-uri'
+    ) {
+      try {
+        await sendPasswordResetEmail(auth, normalizedEmail);
+        return;
+      } catch (fallbackErr: unknown) {
+        const fbCode = (fallbackErr as { code?: string })?.code;
+        if (fbCode === 'auth/user-not-found') {
+          return;
+        }
+        if (fbCode === 'auth/invalid-email') {
+          throw new Error('Please enter a valid email address.');
+        }
+        if (fbCode === 'auth/too-many-requests') {
+          throw new Error('Too many requests. Please wait a few minutes and try again.');
+        }
+        throw fallbackErr;
+      }
+    }
     if (code === 'auth/invalid-email') {
       throw new Error('Please enter a valid email address.');
+    }
+    if (code === 'auth/too-many-requests') {
+      throw new Error('Too many requests. Please wait a few minutes and try again.');
+    }
+    if (code === 'auth/network-request-failed') {
+      throw new Error('Network error while sending reset email. Please check your connection and try again.');
     }
     throw err;
   }
 }
 
-export async function verifyResetCode(oobCode: string): Promise<string> {
-  return verifyPasswordResetCode(auth, oobCode);
+export async function verifyResetCode(rawCode: string): Promise<string> {
+  const code = extractResetCode(rawCode);
+  if (!code) {
+    throw new Error('Please enter a valid reset code or link.');
+  }
+  return verifyPasswordResetCode(auth, code);
 }
 
-export async function completePasswordReset(oobCode: string, newPassword: string): Promise<void> {
-  await confirmPasswordReset(auth, oobCode, newPassword);
+export async function completePasswordReset(rawCode: string, newPassword: string): Promise<void> {
+  const code = extractResetCode(rawCode);
+  await confirmPasswordReset(auth, code, newPassword);
+}
+
+export async function completePasswordResetAndSignIn(params: {
+  oobCode: string;
+  newPassword: string;
+  email?: string;
+}): Promise<{
+  email: string;
+  signedIn: boolean;
+  needsProfileCompletion: boolean;
+  signInError?: string;
+}> {
+  const code = extractResetCode(params.oobCode);
+  if (!code) {
+    throw new Error('Please enter the reset code or link from your email.');
+  }
+
+  // Always resolve the authoritative email associated with the reset code from Firebase Auth
+  const resolvedEmail = await verifyPasswordResetCode(auth, code);
+  await confirmPasswordReset(auth, code, params.newPassword);
+
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+    const cred = await signInWithEmailAndPassword(auth, resolvedEmail, params.newPassword);
+    let needsProfileCompletion = false;
+    try {
+      const existingProfile = await getUserPublicProfile(cred.user.uid);
+      needsProfileCompletion = !existingProfile;
+    } catch {
+      needsProfileCompletion = false;
+    }
+    return {
+      email: resolvedEmail,
+      signedIn: true,
+      needsProfileCompletion,
+    };
+  } catch (signInErr: unknown) {
+    return {
+      email: resolvedEmail,
+      signedIn: false,
+      needsProfileCompletion: false,
+      signInError: (signInErr as Error).message,
+    };
+  }
 }
 
 export async function changeCurrentPassword(currentPassword: string, newPassword: string): Promise<void> {

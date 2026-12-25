@@ -447,8 +447,25 @@ function requireKv(env: Env): KVNamespaceLike | null {
   return env.CHATLY_KV || null;
 }
 
-async function getDirEntry(kv: KVNamespaceLike, usernameLower: string): Promise<DirectoryEntry | null> {
-  const raw = await kv.get(`dir:${usernameLower}`);
+function kvDirPrefix(env: Env): string {
+  const { projectId, databaseId } = getFirebaseMeta(env);
+  const safeProject = (projectId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeDb = (databaseId || '(default)').replace(/[^a-zA-Z0-9_-]/g, '_');
+  if (
+    safeProject === 'kinetic-fx-kj1d7' &&
+    safeDb === 'ai-studio-07ca2f81-9424-4077-bccc-6451a4467a1f'
+  ) {
+    return '';
+  }
+  return `p:${safeProject}:${safeDb}:`;
+}
+
+async function getDirEntry(
+  kv: KVNamespaceLike,
+  usernameLower: string,
+  prefix = ''
+): Promise<DirectoryEntry | null> {
+  const raw = await kv.get(`${prefix}dir:${usernameLower}`);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as DirectoryEntry;
@@ -457,8 +474,12 @@ async function getDirEntry(kv: KVNamespaceLike, usernameLower: string): Promise<
   }
 }
 
-async function getEmailOwner(kv: KVNamespaceLike, emailLower: string): Promise<string | null> {
-  return kv.get(`email:${emailLower}`);
+async function getEmailOwner(
+  kv: KVNamespaceLike,
+  emailLower: string,
+  prefix = ''
+): Promise<string | null> {
+  return kv.get(`${prefix}email:${emailLower}`);
 }
 
 function baseEmailOf(email: string): string {
@@ -472,8 +493,12 @@ function baseEmailOf(email: string): string {
   return `${baseLocal}@${domain}`;
 }
 
-async function getEmailAccounts(kv: KVNamespaceLike, baseEmailLower: string): Promise<string[]> {
-  const raw = await kv.get(`email_accounts:${baseEmailLower}`);
+async function getEmailAccounts(
+  kv: KVNamespaceLike,
+  baseEmailLower: string,
+  prefix = ''
+): Promise<string[]> {
+  const raw = await kv.get(`${prefix}email_accounts:${baseEmailLower}`);
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
@@ -486,29 +511,35 @@ async function getEmailAccounts(kv: KVNamespaceLike, baseEmailLower: string): Pr
 async function addEmailAccount(
   kv: KVNamespaceLike,
   baseEmailLower: string,
-  usernameLower: string
+  usernameLower: string,
+  prefix = ''
 ): Promise<void> {
-  const set = new Set(await getEmailAccounts(kv, baseEmailLower));
+  const set = new Set(await getEmailAccounts(kv, baseEmailLower, prefix));
   set.add(usernameLower);
-  await kv.put(`email_accounts:${baseEmailLower}`, JSON.stringify(Array.from(set)));
+  await kv.put(`${prefix}email_accounts:${baseEmailLower}`, JSON.stringify(Array.from(set)));
 }
 
 async function removeEmailAccount(
   kv: KVNamespaceLike,
   baseEmailLower: string,
-  usernameLower: string
+  usernameLower: string,
+  prefix = ''
 ): Promise<void> {
-  const list = await getEmailAccounts(kv, baseEmailLower);
+  const list = await getEmailAccounts(kv, baseEmailLower, prefix);
   const next = list.filter((u) => u !== usernameLower);
   if (next.length === 0) {
-    await kv.delete(`email_accounts:${baseEmailLower}`);
+    await kv.delete(`${prefix}email_accounts:${baseEmailLower}`);
   } else if (next.length !== list.length) {
-    await kv.put(`email_accounts:${baseEmailLower}`, JSON.stringify(next));
+    await kv.put(`${prefix}email_accounts:${baseEmailLower}`, JSON.stringify(next));
   }
 }
 
-async function getUidUsernames(kv: KVNamespaceLike, uid: string): Promise<string[]> {
-  const raw = await kv.get(`uid_dirs:${uid}`);
+async function getUidUsernames(
+  kv: KVNamespaceLike,
+  uid: string,
+  prefix = ''
+): Promise<string[]> {
+  const raw = await kv.get(`${prefix}uid_dirs:${uid}`);
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
@@ -971,16 +1002,17 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
     const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
 
+    const prefix = kvDirPrefix(env);
     let usernameTaken = false;
     let emailTaken = false;
     if (username) {
-      usernameTaken = Boolean(await getDirEntry(kv, username));
+      usernameTaken = Boolean(await getDirEntry(kv, username, prefix));
     }
     if (email) {
       const baseEmail = baseEmailOf(email);
       const [owner, baseList] = await Promise.all([
-        getEmailOwner(kv, email),
-        getEmailAccounts(kv, baseEmail),
+        getEmailOwner(kv, email, prefix),
+        getEmailAccounts(kv, baseEmail, prefix),
       ]);
       emailTaken = Boolean(owner) || baseList.length > 0;
     }
@@ -1007,7 +1039,8 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
       return jsonResponse({ ok: false, message: 'Username and email do not match.' }, 400);
     }
 
-    const entry = await getDirEntry(kv, rawUsername.toLowerCase());
+    const prefix = kvDirPrefix(env);
+    const entry = await getDirEntry(kv, rawUsername.toLowerCase(), prefix);
     if (!entry) {
       return jsonResponse({ ok: false, message: 'Username and email do not match.' }, 400);
     }
@@ -1034,25 +1067,26 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
       return jsonResponse({ accounts: [] });
     }
 
+    const prefix = kvDirPrefix(env);
     const baseEmail = baseEmailOf(decoded.email);
     const emailLower = decoded.email.trim().toLowerCase();
     const candidateUsernames = new Set<string>();
 
     const [indexedList, ownerUid, callerDirs] = await Promise.all([
-      getEmailAccounts(kv, baseEmail),
-      getEmailOwner(kv, emailLower),
-      getUidUsernames(kv, decoded.uid),
+      getEmailAccounts(kv, baseEmail, prefix),
+      getEmailOwner(kv, emailLower, prefix),
+      getUidUsernames(kv, decoded.uid, prefix),
     ]);
     for (const u of indexedList) candidateUsernames.add(u.toLowerCase());
     for (const u of callerDirs) candidateUsernames.add(u.toLowerCase());
     if (ownerUid && ownerUid !== decoded.uid) {
-      const ownerDirs = await getUidUsernames(kv, ownerUid);
+      const ownerDirs = await getUidUsernames(kv, ownerUid, prefix);
       for (const u of ownerDirs) candidateUsernames.add(u.toLowerCase());
     }
 
     const byUid = new Map<string, DirectoryEntry>();
     const entries = await Promise.all(
-      Array.from(candidateUsernames).map((uname) => getDirEntry(kv, uname))
+      Array.from(candidateUsernames).map((uname) => getDirEntry(kv, uname, prefix))
     );
     for (const entry of entries) {
       if (!entry) continue;
@@ -1109,9 +1143,12 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
       return jsonResponse({ message: 'Invalid target account ID.' }, 400);
     }
 
+    const prefix = kvDirPrefix(env);
     const baseEmail = baseEmailOf(decoded.email);
-    const candidateUsernames = await getEmailAccounts(kv, baseEmail);
-    const entries = await Promise.all(candidateUsernames.map((uname) => getDirEntry(kv, uname.toLowerCase())));
+    const candidateUsernames = await getEmailAccounts(kv, baseEmail, prefix);
+    const entries = await Promise.all(
+      candidateUsernames.map((uname) => getDirEntry(kv, uname.toLowerCase(), prefix))
+    );
     const matched = entries.find(
       (entry) =>
         entry &&
@@ -1159,8 +1196,9 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
       return jsonResponse({ message: 'Please enter a valid email address.' }, 400);
     }
 
+    const prefix = kvDirPrefix(env);
     if (purpose === 'register') {
-      if (username && (await getDirEntry(kv, username))) {
+      if (username && (await getDirEntry(kv, username, prefix))) {
         return jsonResponse({ message: 'This username is already taken.' }, 409);
       }
     }
@@ -1333,11 +1371,12 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
       return jsonResponse({ message: 'Authenticated account must have an email.' }, 400);
     }
 
+    const prefix = kvDirPrefix(env);
     const authEmailLower = authEmail.toLowerCase();
     const key = username.toLowerCase();
     const otpSecret = env.OTP_SIGNING_SECRET?.trim() || '';
 
-    const existing = await getDirEntry(kv, key);
+    const existing = await getDirEntry(kv, key, prefix);
     if (existing && existing.uid !== decoded.uid) {
       return jsonResponse({ message: 'Username is already claimed by another user.' }, 409);
     }
@@ -1376,13 +1415,13 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
           (await verifyProofToken(otpSecret, verificationProof, authEmail))
         : false);
 
-    const uidDirs = new Set(await getUidUsernames(kv, decoded.uid));
+    const uidDirs = new Set(await getUidUsernames(kv, decoded.uid, prefix));
     if (previousUsername && previousUsername.toLowerCase() !== key) {
       const prevKey = previousUsername.toLowerCase();
-      const prevEntry = await getDirEntry(kv, prevKey);
+      const prevEntry = await getDirEntry(kv, prevKey, prefix);
       if (prevEntry?.uid === decoded.uid) {
-        await kv.delete(`dir:${prevKey}`);
-        await removeEmailAccount(kv, baseEmailOf(prevEntry.email || authEmailLower), prevKey);
+        await kv.delete(`${prefix}dir:${prevKey}`);
+        await removeEmailAccount(kv, baseEmailOf(prevEntry.email || authEmailLower), prevKey, prefix);
         uidDirs.delete(prevKey);
       }
     }
@@ -1402,17 +1441,17 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
     uidDirs.add(key);
 
     const writeTasks: Array<Promise<unknown>> = [
-      kv.put(`dir:${key}`, JSON.stringify(nextEntry)),
-      kv.put(`email:${authEmailLower}`, decoded.uid),
-      kv.put(`uid_dirs:${decoded.uid}`, JSON.stringify(Array.from(uidDirs))),
-      addEmailAccount(kv, baseEmail, key),
+      kv.put(`${prefix}dir:${key}`, JSON.stringify(nextEntry)),
+      kv.put(`${prefix}email:${authEmailLower}`, decoded.uid),
+      kv.put(`${prefix}uid_dirs:${decoded.uid}`, JSON.stringify(Array.from(uidDirs))),
+      addEmailAccount(kv, baseEmail, key, prefix),
     ];
     if (canonicalEmailLower === authEmailLower) {
-      writeTasks.push(kv.put(`email:${canonicalEmailLower}`, decoded.uid));
+      writeTasks.push(kv.put(`${prefix}email:${canonicalEmailLower}`, decoded.uid));
     } else {
-      const existingRealOwner = await getEmailOwner(kv, canonicalEmailLower);
+      const existingRealOwner = await getEmailOwner(kv, canonicalEmailLower, prefix);
       if (!existingRealOwner) {
-        writeTasks.push(kv.put(`email:${canonicalEmailLower}`, decoded.uid));
+        writeTasks.push(kv.put(`${prefix}email:${canonicalEmailLower}`, decoded.uid));
       }
     }
     await Promise.all(writeTasks);
@@ -1439,7 +1478,8 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
       return jsonResponse({ message: 'Too many login attempts. Please try again in 15 minutes.' }, 429);
     }
 
-    const entry = await getDirEntry(kv, username.toLowerCase());
+    const prefix = kvDirPrefix(env);
+    const entry = await getDirEntry(kv, username.toLowerCase(), prefix);
     if (!entry) {
       return jsonResponse({ message: 'Invalid username or password.' }, 401);
     }
@@ -1496,8 +1536,9 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
       return jsonResponse({ message: 'Invalid user ID.' }, 400);
     }
 
+    const prefix = kvDirPrefix(env);
     if (targetUid !== decoded.uid) {
-      const adminDir = await getDirEntry(kv, 'elecgic');
+      const adminDir = await getDirEntry(kv, 'elecgic', prefix);
       let isCallerAdmin = adminDir?.uid === decoded.uid;
       if (!isCallerAdmin) {
         const { projectId, databaseId } = getFirebaseMeta(env);
@@ -1522,28 +1563,28 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
       }
     }
 
-    const usernames = await getUidUsernames(kv, targetUid);
+    const usernames = await getUidUsernames(kv, targetUid, prefix);
     let removedCount = 0;
     for (const uname of usernames) {
-      const entry = await getDirEntry(kv, uname);
+      const entry = await getDirEntry(kv, uname, prefix);
       if (entry?.uid === targetUid) {
         const realLower = entry.email.toLowerCase();
         const authLower = (entry.authEmail || entry.email).toLowerCase();
         const [realOwner, authOwner] = await Promise.all([
-          getEmailOwner(kv, realLower),
-          authLower !== realLower ? getEmailOwner(kv, authLower) : Promise.resolve(null),
+          getEmailOwner(kv, realLower, prefix),
+          authLower !== realLower ? getEmailOwner(kv, authLower, prefix) : Promise.resolve(null),
         ]);
         const delTasks: Array<Promise<unknown>> = [
-          kv.delete(`dir:${uname}`),
-          removeEmailAccount(kv, baseEmailOf(realLower), uname),
+          kv.delete(`${prefix}dir:${uname}`),
+          removeEmailAccount(kv, baseEmailOf(realLower), uname, prefix),
         ];
-        if (realOwner === targetUid) delTasks.push(kv.delete(`email:${realLower}`));
-        if (authOwner === targetUid) delTasks.push(kv.delete(`email:${authLower}`));
+        if (realOwner === targetUid) delTasks.push(kv.delete(`${prefix}email:${realLower}`));
+        if (authOwner === targetUid) delTasks.push(kv.delete(`${prefix}email:${authLower}`));
         await Promise.all(delTasks);
         removedCount += 1;
       }
     }
-    await kv.delete(`uid_dirs:${targetUid}`);
+    await kv.delete(`${prefix}uid_dirs:${targetUid}`);
     return jsonResponse({ purged: true, removedCount });
   }
 

@@ -36,7 +36,12 @@ const MAX_OTP_SENDS_PER_HOUR = 6;
 
 // Server-private directory file (never exposed publicly)
 const DATA_DIR = path.resolve(__dirname, '.data');
-const DIRECTORY_FILE = path.join(DATA_DIR, 'auth_directory.json');
+const safeProj = String(firebaseConfig.projectId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
+const safeDb = String(firebaseConfig.firestoreDatabaseId || '(default)').replace(/[^a-zA-Z0-9_-]/g, '_');
+const DIRECTORY_FILE =
+  safeProj === 'kinetic-fx-kj1d7' && safeDb === 'ai-studio-07ca2f81-9424-4077-bccc-6451a4467a1f'
+    ? path.join(DATA_DIR, 'auth_directory.json')
+    : path.join(DATA_DIR, `auth_directory_${safeProj}_${safeDb}.json`);
 
 interface DirectoryEntry {
   uid: string;

@@ -124,6 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   showToastRef.current = showToast;
   const purgeTriggeredRef = useRef<string | null>(null);
   const prevDeletionIdRef = useRef<string | null>(null);
+  const syncedDirectoryKeyRef = useRef<string>('');
 
   const refreshPrivateInfo = async () => {
     if (!auth.currentUser) return;
@@ -178,6 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (!user) {
         purgeTriggeredRef.current = null;
+        syncedDirectoryKeyRef.current = '';
         setProfile(null);
         setPrivateInfo(null);
         setIsAdmin(false);
@@ -278,6 +280,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setPresenceStatus(uid, true);
     registerCurrentDeviceSession(uid).catch(() => {});
+
+    // Self-heal the backend username->email lookup directory (e.g. after migrating to Cloudflare KV)
+    const dirSyncKey = `${uid}:${profile.usernameLowercase}`;
+    if (firebaseUser?.email && profile.usernameLowercase && syncedDirectoryKeyRef.current !== dirSyncKey) {
+      syncedDirectoryKeyRef.current = dirSyncKey;
+      firebaseUser
+        .getIdToken()
+        .then((idToken) =>
+          fetch('/api/auth/sync-directory', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              username: profile.username,
+              provider: firebaseUser.providerData?.[0]?.providerId || 'password',
+            }),
+          })
+        )
+        .catch(() => {
+          syncedDirectoryKeyRef.current = '';
+        });
+    }
 
     const currentSessionId = getCurrentSessionId();
     const sessionKey = `chatly_session_started_at_${uid}`;

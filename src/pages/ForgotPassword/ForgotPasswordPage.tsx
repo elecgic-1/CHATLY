@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, AlertCircle, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
 import {
-  completePasswordResetAndSignIn,
+  completePasswordReset,
   extractResetCode,
   sendForgotPasswordEmail,
 } from '../../services/auth/authService';
@@ -74,7 +74,7 @@ export default function ForgotPasswordPage() {
     }
   };
 
-  const handleResetAndSignIn = async (e: React.FormEvent) => {
+  const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -94,19 +94,9 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     try {
-      const result = await completePasswordResetAndSignIn({
-        oobCode: parsedCode,
-        newPassword: password,
-        email: email.trim(),
-      });
-
-      if (result.signedIn) {
-        showToast(t('auth.rpUpdatedToast'), 'success', t('auth.rpUpdatedToastDesc'));
-        navigate(result.needsProfileCompletion ? '/complete-profile' : '/chat', { replace: true });
-      } else {
-        showToast(t('auth.rpUpdatedToast'), 'success', t('auth.rpUpdatedToastManualDesc'));
-        navigate('/login', { replace: true });
-      }
+      await completePasswordReset(parsedCode, password);
+      showToast(t('auth.rpUpdatedToast'), 'success', t('auth.rpUpdatedToastDesc'));
+      navigate('/login', { replace: true });
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
       if (
@@ -214,7 +204,7 @@ export default function ForgotPasswordPage() {
               </div>
             </div>
 
-            <form onSubmit={handleResetAndSignIn} className="space-y-4">
+            <form onSubmit={handleResetPassword} className="space-y-4">
               <div>
                 <label
                   htmlFor="fp-code"

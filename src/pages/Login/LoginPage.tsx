@@ -132,12 +132,14 @@ export default function LoginPage() {
               htmlFor="login-username"
               className="block text-xs font-medium text-[#575652] dark:text-[#B4B3AC] mb-1.5"
             >
-              {t('auth.username')}
+              {t('auth.username')} / Email
             </label>
             <div className="relative">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#85847E] text-sm">
-                @
-              </span>
+              {!username.includes('@') && (
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#85847E] text-sm">
+                  @
+                </span>
+              )}
               <input
                 id="login-username"
                 type="text"
@@ -146,7 +148,9 @@ export default function LoginPage() {
                 value={username}
                 onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
                 placeholder={t('auth.usernamePlaceholder')}
-                className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] pl-8 pr-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#85847E] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                className={`w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] ${
+                  username.includes('@') ? 'px-3.5' : 'pl-8 pr-3.5'
+                } py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#85847E] focus:outline-none focus:ring-2 focus:ring-[#2563EB]`}
               />
             </div>
           </div>

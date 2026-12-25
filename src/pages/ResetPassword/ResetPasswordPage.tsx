@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
-import { completePasswordResetAndSignIn, verifyResetCode } from '../../services/auth/authService';
+import { completePasswordReset, verifyResetCode } from '../../services/auth/authService';
 import { evaluatePasswordStrength } from '../../utils/validation';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -21,7 +21,7 @@ export default function ResetPasswordPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState('');
-  const [successMode, setSuccessMode] = useState<'none' | 'auto' | 'manual'>('none');
+  const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const strength = evaluatePasswordStrength(password);
@@ -56,22 +56,10 @@ export default function ResetPasswordPage() {
     }
     setLoading(true);
     try {
-      const result = await completePasswordResetAndSignIn({
-        oobCode,
-        newPassword: password,
-        email,
-      });
-      if (result.signedIn) {
-        setSuccessMode('auto');
-        showToast(t('auth.rpUpdatedToast'), 'success', t('auth.rpUpdatedToastDesc'));
-        window.setTimeout(() => {
-          navigate(result.needsProfileCompletion ? '/complete-profile' : '/chat', { replace: true });
-        }, 700);
-      } else {
-        setSuccessMode('manual');
-        showToast(t('auth.rpUpdatedToast'), 'success', t('auth.rpUpdatedToastManualDesc'));
-        window.setTimeout(() => navigate('/login', { replace: true }), 1400);
-      }
+      await completePasswordReset(oobCode, password);
+      setSuccess(true);
+      showToast(t('auth.rpUpdatedToast'), 'success', t('auth.rpUpdatedToastDesc'));
+      window.setTimeout(() => navigate('/login', { replace: true }), 1400);
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
       if (code === 'auth/expired-action-code' || code === 'auth/invalid-action-code') {
@@ -104,10 +92,10 @@ export default function ResetPasswordPage() {
 
         {checking ? (
           <div className="py-8 text-center text-sm text-[#85847E]">{t('auth.rpChecking')}</div>
-        ) : successMode !== 'none' ? (
+        ) : success ? (
           <div className="rounded-xl border border-[#16A34A]/30 bg-[#16A34A]/8 p-4 text-sm text-[#15803D] dark:text-emerald-300 flex items-center gap-3">
             <CheckCircle2 className="w-5 h-5 shrink-0" />
-            <span>{successMode === 'auto' ? t('auth.rpSuccess') : t('auth.rpSuccessManual')}</span>
+            <span>{t('auth.rpSuccess')}</span>
           </div>
         ) : error && !email ? (
           <div className="space-y-4">

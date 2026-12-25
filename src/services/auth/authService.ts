@@ -114,11 +114,39 @@ export async function loginWithUsernameAndPassword(params: {
 }): Promise<void> {
   await setPersistence(auth, params.rememberMe ? browserLocalPersistence : browserSessionPersistence);
 
+  const rawIdentifier = params.username.trim();
+  if (!rawIdentifier || !params.password) {
+    throw new Error('Invalid username or password.');
+  }
+
+  // If the user enters an email address directly, authenticate with Firebase Auth without requiring the KV directory
+  if (rawIdentifier.includes('@') && !rawIdentifier.startsWith('@')) {
+    try {
+      await signInWithEmailAndPassword(auth, rawIdentifier, params.password);
+      return;
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found' ||
+        code === 'auth/invalid-email'
+      ) {
+        throw new Error('Invalid email or password.');
+      }
+      if (code === 'auth/too-many-requests') {
+        throw new Error('Too many login attempts. Please try again later.');
+      }
+      throw err;
+    }
+  }
+
+  const normalizedUsername = rawIdentifier.replace(/^@+/, '').trim();
   const resp = await fetch('/api/auth/login-username', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      username: params.username.trim(),
+      username: normalizedUsername,
       password: params.password,
     }),
   });

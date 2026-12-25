@@ -1,7 +1,7 @@
 # CHATLY — Firebase & Services Configuration Guide
 
 ## 1. Enable Firebase Authentication Providers
-1. Open the [Firebase Console](https://console.firebase.google.com/) and select project **`kinetic-fx-kj1d7`**.
+1. Open the [Firebase Console](https://console.firebase.google.com/) and select project **`chatly-d9690`**.
 2. Go to **Authentication -> Sign-in method**.
 3. **Google**: Enabled automatically for web sign-in.
 4. **Email/Password**: Click **Add new provider -> Email/Password**, toggle **Enable**, and click **Save** (required for Username + Password registration and login).

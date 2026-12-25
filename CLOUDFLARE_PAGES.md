@@ -1,6 +1,6 @@
 # Hướng dẫn deploy Chatly lên Cloudflare Pages (hỗ trợ CNAME `chatly.devs.li`)
 
-Chatly đã được cấu hình chạy trên **Cloudflare Pages** (`wrangler.toml` với `pages_build_output_dir = "dist"`, `dist/_worker.js`, và `dist/_routes.json`), phục vụ giao diện SPA từ CDN và chạy toàn bộ `/api/*` trên Pages Functions.
+Chatly đã được cấu hình chạy trên **Cloudflare Pages** (dùng `dist/_worker.js` và `dist/_routes.json`, quản lý Bindings & biến môi trường trực tiếp trên Cloudflare Dashboard), phục vụ giao diện SPA từ CDN và chạy toàn bộ `/api/*` trên Pages Functions.
 
 ## 1. Tạo KV Namespace trên Cloudflare
 1. Vào **Cloudflare Dashboard → Storage & Databases → KV → Create a namespace**.

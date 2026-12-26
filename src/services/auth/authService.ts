@@ -709,6 +709,166 @@ export async function changeCurrentPassword(currentPassword: string, newPassword
   await updatePassword(user, newPassword);
 }
 
+export async function sendPasswordResetOtp(params: {
+  username: string;
+  email: string;
+}): Promise<{ maskedEmail: string; cooldownSeconds: number; expiresInSeconds: number }> {
+  const resp = await fetch('/api/auth/send-password-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mode: 'forgot',
+      username: params.username.trim().replace(/^@+/, ''),
+      email: params.email.trim().toLowerCase(),
+    }),
+  });
+  let data: {
+    maskedEmail?: string;
+    cooldownSeconds?: number;
+    expiresInSeconds?: number;
+    message?: string;
+    errorCode?: string;
+    retryAfterSeconds?: number;
+  } = {};
+  try {
+    data = await resp.json();
+  } catch {
+    data = {};
+  }
+  if (!resp.ok) {
+    const err = new Error(data.message || 'Could not send 6-digit verification code.') as Error & {
+      errorCode?: string;
+      retryAfterSeconds?: number;
+    };
+    err.errorCode = data.errorCode;
+    err.retryAfterSeconds = data.retryAfterSeconds;
+    throw err;
+  }
+  return {
+    maskedEmail: data.maskedEmail || params.email.trim(),
+    cooldownSeconds: data.cooldownSeconds || 120,
+    expiresInSeconds: data.expiresInSeconds || 900,
+  };
+}
+
+export async function resetPasswordWithOtp(params: {
+  username: string;
+  email: string;
+  otp: string;
+  newPassword: string;
+}): Promise<void> {
+  const resp = await fetch('/api/auth/reset-password-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username: params.username.trim().replace(/^@+/, ''),
+      email: params.email.trim().toLowerCase(),
+      otp: params.otp.trim(),
+      newPassword: params.newPassword,
+    }),
+  });
+  let data: { ok?: boolean; message?: string; errorCode?: string } = {};
+  try {
+    data = await resp.json();
+  } catch {
+    data = {};
+  }
+  if (!resp.ok || !data.ok) {
+    const err = new Error(data.message || 'Could not reset password.') as Error & {
+      errorCode?: string;
+    };
+    err.errorCode = data.errorCode;
+    throw err;
+  }
+}
+
+export async function sendChangePasswordOtp(): Promise<{
+  maskedEmail: string;
+  cooldownSeconds: number;
+  expiresInSeconds: number;
+}> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Authentication required.');
+  }
+  const idToken = await user.getIdToken();
+  const resp = await fetch('/api/auth/send-password-otp', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ mode: 'change' }),
+  });
+  let data: {
+    maskedEmail?: string;
+    cooldownSeconds?: number;
+    expiresInSeconds?: number;
+    message?: string;
+    errorCode?: string;
+    retryAfterSeconds?: number;
+  } = {};
+  try {
+    data = await resp.json();
+  } catch {
+    data = {};
+  }
+  if (!resp.ok) {
+    const err = new Error(data.message || 'Could not send 6-digit verification code.') as Error & {
+      errorCode?: string;
+      retryAfterSeconds?: number;
+    };
+    err.errorCode = data.errorCode;
+    err.retryAfterSeconds = data.retryAfterSeconds;
+    throw err;
+  }
+  return {
+    maskedEmail: data.maskedEmail || user.email || '',
+    cooldownSeconds: data.cooldownSeconds || 120,
+    expiresInSeconds: data.expiresInSeconds || 900,
+  };
+}
+
+export async function changePasswordWithOtp(params: {
+  otp: string;
+  newPassword: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Authentication required.');
+  }
+  const idToken = await user.getIdToken();
+  const resp = await fetch('/api/auth/change-password-otp', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      otp: params.otp.trim(),
+      newPassword: params.newPassword,
+    }),
+  });
+  let data: { ok?: boolean; customToken?: string; message?: string; errorCode?: string } = {};
+  try {
+    data = await resp.json();
+  } catch {
+    data = {};
+  }
+  if (!resp.ok || !data.ok) {
+    const err = new Error(data.message || 'Could not update password.') as Error & {
+      errorCode?: string;
+    };
+    err.errorCode = data.errorCode;
+    throw err;
+  }
+  if (data.customToken) {
+    await signInWithCustomToken(auth, data.customToken);
+  } else {
+    await user.reload().catch(() => {});
+  }
+}
+
 export async function logoutCurrentUser(): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (uid) {

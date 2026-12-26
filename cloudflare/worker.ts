@@ -50,11 +50,14 @@ interface DirectoryEntry {
   updatedAt: number;
 }
 
+type OtpPurpose = 'register' | 'verify' | 'reset' | 'change_password';
+
 interface OtpRecord {
   emailLower: string;
   otpHash: string;
   salt: string;
-  purpose: 'register' | 'verify';
+  purpose: OtpPurpose;
+  targetUid?: string;
   expiresAt: number;
   used: boolean;
   attempts: number;
@@ -175,6 +178,7 @@ function randomHex(byteCount: number): string {
 interface FirebaseServiceAccount {
   client_email: string;
   private_key: string;
+  project_id?: string;
 }
 
 function parseFirebaseServiceAccount(env: Env): FirebaseServiceAccount | null {
@@ -191,6 +195,7 @@ function parseFirebaseServiceAccount(env: Env): FirebaseServiceAccount | null {
       return {
         client_email: parsed.client_email,
         private_key: parsed.private_key,
+        project_id: typeof parsed.project_id === 'string' ? parsed.project_id.trim() : undefined,
       };
     }
     return null;
@@ -199,11 +204,8 @@ function parseFirebaseServiceAccount(env: Env): FirebaseServiceAccount | null {
   }
 }
 
-async function signFirebaseCustomToken(
-  sa: FirebaseServiceAccount,
-  uid: string
-): Promise<string> {
-  const pem = sa.private_key
+async function importServiceAccountPrivateKey(privateKeyPem: string): Promise<CryptoKey> {
+  const pem = privateKeyPem
     .replace(/\\n/g, '\n')
     .replace(/-----BEGIN [A-Z ]+-----/g, '')
     .replace(/-----END [A-Z ]+-----/g, '')
@@ -213,30 +215,118 @@ async function signFirebaseCustomToken(
   for (let i = 0; i < binary.length; i += 1) {
     der[i] = binary.charCodeAt(i);
   }
-  const key = await crypto.subtle.importKey(
+  return crypto.subtle.importKey(
     'pkcs8',
     der.buffer,
     { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
     false,
     ['sign']
   );
-  const iat = Math.floor(Date.now() / 1000);
+}
+
+async function signJwtWithServiceAccount(
+  sa: FirebaseServiceAccount,
+  payload: Record<string, unknown>
+): Promise<string> {
+  const key = await importServiceAccountPrivateKey(sa.private_key);
   const headerB64 = base64UrlEncodeBytes(encoder.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
-  const payloadB64 = base64UrlEncodeBytes(
-    encoder.encode(
-      JSON.stringify({
-        iss: sa.client_email,
-        sub: sa.client_email,
-        aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit',
-        iat,
-        exp: iat + 3600,
-        uid,
-      })
-    )
-  );
+  const payloadB64 = base64UrlEncodeBytes(encoder.encode(JSON.stringify(payload)));
   const signingInput = `${headerB64}.${payloadB64}`;
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, encoder.encode(signingInput));
   return `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(sig))}`;
+}
+
+async function signFirebaseCustomToken(
+  sa: FirebaseServiceAccount,
+  uid: string
+): Promise<string> {
+  const iat = Math.floor(Date.now() / 1000);
+  return signJwtWithServiceAccount(sa, {
+    iss: sa.client_email,
+    sub: sa.client_email,
+    aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit',
+    iat,
+    exp: iat + 3600,
+    uid,
+  });
+}
+
+async function getFirebaseAdminAccessToken(sa: FirebaseServiceAccount): Promise<string> {
+  const iat = Math.floor(Date.now() / 1000);
+  const assertion = await signJwtWithServiceAccount(sa, {
+    iss: sa.client_email,
+    sub: sa.client_email,
+    aud: 'https://oauth2.googleapis.com/token',
+    scope: 'https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/firebase',
+    iat,
+    exp: iat + 3600,
+  });
+
+  const resp = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `grant_type=${encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}&assertion=${encodeURIComponent(assertion)}`,
+  });
+  if (!resp.ok) {
+    throw new Error(`OAuth token exchange failed (${resp.status})`);
+  }
+  const json = (await resp.json()) as { access_token?: string };
+  if (!json.access_token) {
+    throw new Error('OAuth token response did not contain an access token.');
+  }
+  return json.access_token;
+}
+
+async function updateFirebaseUserPassword(
+  env: Env,
+  sa: FirebaseServiceAccount,
+  uid: string,
+  newPassword: string
+): Promise<void> {
+  const projectId = getFirebaseMeta(env).projectId || sa.project_id || '';
+  if (!projectId) {
+    throw new Error('Firebase project ID is not configured.');
+  }
+  const accessToken = await getFirebaseAdminAccessToken(sa);
+  const resp = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:update`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        localId: uid,
+        password: newPassword,
+      }),
+    }
+  );
+  if (!resp.ok) {
+    let errDetail = `Firebase Auth update failed (${resp.status})`;
+    try {
+      const errJson = (await resp.json()) as { error?: { message?: string } };
+      if (errJson?.error?.message) {
+        errDetail = errJson.error.message;
+      }
+    } catch {
+      // ignore parse error
+    }
+    throw new Error(errDetail);
+  }
+}
+
+function validateServerPasswordStrength(password: string): string | null {
+  if (typeof password !== 'string' || password.length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (password.length > 128) {
+    return 'Password must not exceed 128 characters.';
+  }
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
+    return 'Password must include uppercase, lowercase, and a number.';
+  }
+  return null;
 }
 
 function randomOtp6(): string {
@@ -280,7 +370,8 @@ async function signProofToken(
 async function verifyProofToken(
   secret: string,
   token: string,
-  expectedEmail: string
+  expectedEmail: string,
+  expectedPurposes?: OtpPurpose[]
 ): Promise<boolean> {
   const parts = token.split('.');
   if (parts.length !== 2) return false;
@@ -290,8 +381,16 @@ async function verifyProofToken(
   try {
     const parsed = JSON.parse(decoder.decode(base64UrlDecodeToBytes(body))) as {
       email?: string;
+      purpose?: string;
       verifiedAt?: number;
     };
+    if (
+      expectedPurposes &&
+      expectedPurposes.length > 0 &&
+      (typeof parsed.purpose !== 'string' || !expectedPurposes.includes(parsed.purpose as OtpPurpose))
+    ) {
+      return false;
+    }
     const ageMs = Date.now() - Number(parsed.verifiedAt || 0);
     return (
       typeof parsed.email === 'string' &&
@@ -558,7 +657,8 @@ async function sendOtpEmail(
   env: Env,
   toEmail: string,
   otpCode: string,
-  displayName: string
+  displayName: string,
+  purpose: OtpPurpose = 'register'
 ): Promise<{ ok: boolean; error?: string }> {
   const gmailRelayUrl = env.GMAIL_RELAY_URL?.trim();
   const gmailRelaySecret = env.GMAIL_RELAY_SECRET?.trim();
@@ -567,14 +667,31 @@ async function sendOtpEmail(
   const fromAddress = env.EMAIL_FROM?.trim() || 'Chatly <onboarding@resend.dev>';
 
   const safeDisplayName = displayName.replace(/[<>&"']/g, '').slice(0, 60) || 'there';
-  const subject = `${otpCode} is your Chatly verification code`;
-  const plainText = `Hi ${safeDisplayName}, your Chatly verification code is ${otpCode}. This code expires in 15 minutes.`;
+  const subject =
+    purpose === 'reset'
+      ? `${otpCode} is your Chatly password reset code`
+      : purpose === 'change_password'
+        ? `${otpCode} is your Chatly password change code`
+        : `${otpCode} is your Chatly verification code`;
+  const heading =
+    purpose === 'reset'
+      ? 'Reset your password'
+      : purpose === 'change_password'
+        ? 'Confirm password change'
+        : 'Verify your email address';
+  const introText =
+    purpose === 'reset'
+      ? `Hi ${safeDisplayName}, use the 6-digit verification code below to reset your Chatly password. This code expires in 15 minutes.`
+      : purpose === 'change_password'
+        ? `Hi ${safeDisplayName}, use the 6-digit verification code below to set or update your Chatly password. This code expires in 15 minutes.`
+        : `Hi ${safeDisplayName}, use the 6-digit verification code below to finish setting up your Chatly account. This code expires in 15 minutes.`;
+  const plainText = introText.replace('use the 6-digit verification code below', `your code is ${otpCode} — use it`);
   const htmlContent = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px 24px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
       <div style="font-size: 22px; font-weight: 700; color: #2563EB; letter-spacing: -0.02em; margin-bottom: 16px;">Chatly</div>
-      <h1 style="font-size: 20px; font-weight: 600; color: #0f172a; margin: 0 0 8px;">Verify your email address</h1>
+      <h1 style="font-size: 20px; font-weight: 600; color: #0f172a; margin: 0 0 8px;">${heading}</h1>
       <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 24px;">
-        Hi ${safeDisplayName}, use the 6-digit verification code below to finish setting up your Chatly account. This code expires in 15 minutes.
+        ${introText}
       </p>
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; text-align: center; margin-bottom: 24px;">
         <span style="font-family: 'JetBrains Mono', monospace; font-size: 32px; font-weight: 700; letter-spacing: 0.28em; color: #0f172a;">${otpCode}</span>
@@ -985,10 +1102,13 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
     const hasResend = Boolean(env.RESEND_API_KEY?.trim());
     const hasSendgrid = Boolean(env.SENDGRID_API_KEY?.trim());
     const hasTurn = Boolean(env.TURN_URL?.trim());
+    const hasServiceAccount = Boolean(parseFirebaseServiceAccount(env));
     const { projectId } = getFirebaseMeta(env);
     return jsonResponse({
       emailOtpConfigured: hasGmailRelay || hasResend || hasSendgrid,
       emailProvider: hasGmailRelay ? 'gmail_relay' : hasResend ? 'resend' : hasSendgrid ? 'sendgrid' : null,
+      passwordOtpConfigured: hasServiceAccount && (hasGmailRelay || hasResend || hasSendgrid) && Boolean(env.OTP_SIGNING_SECRET?.trim()),
+      serviceAccountConfigured: hasServiceAccount,
       turnConfigured: hasTurn,
       firebaseProjectId: projectId || null,
       runtime: 'cloudflare',
@@ -1150,15 +1270,30 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 
     const prefix = kvDirPrefix(env);
     const baseEmail = baseEmailOf(decoded.email);
-    const candidateUsernames = await getEmailAccounts(kv, baseEmail, prefix);
+    const emailLower = decoded.email.trim().toLowerCase();
+    const candidateUsernames = new Set<string>();
+
+    const [indexedList, ownerUid, callerDirs] = await Promise.all([
+      getEmailAccounts(kv, baseEmail, prefix),
+      getEmailOwner(kv, emailLower, prefix),
+      getUidUsernames(kv, decoded.uid, prefix),
+    ]);
+    for (const u of indexedList) candidateUsernames.add(u.toLowerCase());
+    for (const u of callerDirs) candidateUsernames.add(u.toLowerCase());
+    if (ownerUid && ownerUid !== decoded.uid) {
+      const ownerDirs = await getUidUsernames(kv, ownerUid, prefix);
+      for (const u of ownerDirs) candidateUsernames.add(u.toLowerCase());
+    }
+
     const entries = await Promise.all(
-      candidateUsernames.map((uname) => getDirEntry(kv, uname.toLowerCase(), prefix))
+      Array.from(candidateUsernames).map((uname) => getDirEntry(kv, uname, prefix))
     );
     const matched = entries.find(
       (entry) =>
         entry &&
         entry.uid === targetUid &&
-        baseEmailOf(entry.email || entry.authEmail || '') === baseEmail
+        (baseEmailOf(entry.email || entry.authEmail || '') === baseEmail ||
+          entry.uid === decoded.uid)
     );
     if (!matched && targetUid !== decoded.uid) {
       return jsonResponse({ message: 'This account is not linked to your verified email.' }, 403);
@@ -1347,6 +1482,382 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
     return jsonResponse({ verified: true, verificationProof });
   }
 
+  // POST /api/auth/send-password-otp (sends 6-digit OTP for forgot password or in-app password change/set)
+  if (method === 'POST' && path === '/api/auth/send-password-otp') {
+    const kv = requireKv(env);
+    if (!kv) {
+      return jsonResponse({ message: 'CHATLY_KV binding is not configured on Cloudflare Pages.' }, 503);
+    }
+    const otpSecret = env.OTP_SIGNING_SECRET?.trim();
+    if (!otpSecret) {
+      return jsonResponse(
+        {
+          errorCode: 'OTP_SECRET_NOT_CONFIGURED',
+          message: 'OTP_SIGNING_SECRET is not configured in Cloudflare Pages environment secrets.',
+        },
+        503
+      );
+    }
+    const sa = parseFirebaseServiceAccount(env);
+    if (!sa) {
+      return jsonResponse(
+        {
+          errorCode: 'SERVICE_ACCOUNT_REQUIRED',
+          message: 'FIREBASE_SERVICE_ACCOUNT_JSON is required in Cloudflare Pages secrets to update passwords.',
+        },
+        501
+      );
+    }
+
+    const body = await readJsonBody(request);
+    if (!body) return jsonResponse({ message: 'Invalid JSON body.' }, 400);
+
+    const mode = body.mode === 'change' ? 'change' : 'forgot';
+    const prefix = kvDirPrefix(env);
+    let targetUid = '';
+    let targetEmail = '';
+    let displayName = 'there';
+    let purpose: OtpPurpose = 'reset';
+
+    if (mode === 'change') {
+      const decoded = await verifyBearerToken(request, env);
+      if (!decoded) {
+        return jsonResponse({ message: 'Authentication required.' }, 401);
+      }
+      if (!(await checkRateLimit(env, `pw_otp_uid:${decoded.uid}`, 10, 15 * 60 * 1000))) {
+        return jsonResponse({ message: 'Too many requests. Please try again later.' }, 429);
+      }
+      targetUid = decoded.uid;
+      purpose = 'change_password';
+
+      const uidDirs = await getUidUsernames(kv, decoded.uid, prefix);
+      for (const uname of uidDirs) {
+        const entry = await getDirEntry(kv, uname, prefix);
+        if (entry?.uid === decoded.uid && entry.email) {
+          targetEmail = entry.email.trim().toLowerCase();
+          displayName = entry.displayName || entry.username || 'there';
+          break;
+        }
+      }
+      if (!targetEmail && decoded.email) {
+        targetEmail = decoded.email.trim().toLowerCase();
+      }
+      if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+        return jsonResponse({ message: 'Your account does not have a valid email address.' }, 400);
+      }
+    } else {
+      const ip = getClientIp(request);
+      if (!(await checkRateLimit(env, `pw_otp_ip:${ip}`, 10, 15 * 60 * 1000))) {
+        return jsonResponse({ message: 'Too many requests. Please try again in 15 minutes.' }, 429);
+      }
+      const rawUsername = typeof body.username === 'string' ? body.username.trim().replace(/^@+/, '') : '';
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (!/^[a-zA-Z0-9_]{3,24}$/.test(rawUsername) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return jsonResponse({ ok: false, message: 'Username and email do not match.' }, 400);
+      }
+      const entry = await getDirEntry(kv, rawUsername.toLowerCase(), prefix);
+      if (!entry) {
+        return jsonResponse({ ok: false, message: 'Username and email do not match.' }, 400);
+      }
+      const realMatch = timingSafeEqualStr(entry.email.trim().toLowerCase(), email);
+      const authMatch = entry.authEmail
+        ? timingSafeEqualStr(entry.authEmail.trim().toLowerCase(), email)
+        : false;
+      if (!realMatch && !authMatch) {
+        return jsonResponse({ ok: false, message: 'Username and email do not match.' }, 400);
+      }
+      targetUid = entry.uid;
+      targetEmail = entry.email.trim().toLowerCase();
+      displayName = entry.displayName || entry.username || 'there';
+      purpose = 'reset';
+    }
+
+    const otpKey = `otp:pw:${targetEmail}`;
+    const now = Date.now();
+    const rawExisting = await kv.get(otpKey);
+    const existing = rawExisting ? (JSON.parse(rawExisting) as OtpRecord) : null;
+    const oneHourAgo = now - 60 * 60 * 1000;
+    const recentSends = (existing?.sendTimestamps || []).filter((ts) => ts > oneHourAgo);
+
+    if (existing && now - existing.lastSentAt < RESEND_COOLDOWN_MS) {
+      const waitSeconds = Math.ceil((RESEND_COOLDOWN_MS - (now - existing.lastSentAt)) / 1000);
+      return jsonResponse(
+        {
+          errorCode: 'RESEND_COOLDOWN',
+          retryAfterSeconds: waitSeconds,
+          message: `Please wait ${waitSeconds}s before requesting a new code.`,
+        },
+        429
+      );
+    }
+
+    if (recentSends.length >= MAX_OTP_SENDS_PER_HOUR) {
+      return jsonResponse(
+        {
+          errorCode: 'RATE_LIMITED',
+          message: 'Too many verification code requests. Please try again later.',
+        },
+        429
+      );
+    }
+
+    const otpCode = randomOtp6();
+    const salt = randomHex(16);
+    const otpHash = await hashOtp(otpSecret, otpCode, salt);
+
+    const dispatch = await sendOtpEmail(env, targetEmail, otpCode, displayName, purpose);
+    if (!dispatch.ok) {
+      if (dispatch.error === 'EMAIL_PROVIDER_NOT_CONFIGURED') {
+        return jsonResponse(
+          {
+            errorCode: 'EMAIL_PROVIDER_NOT_CONFIGURED',
+            message:
+              'Email OTP provider is not configured. Add GMAIL_RELAY_URL (or RESEND_API_KEY / SENDGRID_API_KEY) in Cloudflare Pages environment secrets.',
+          },
+          503
+        );
+      }
+      return jsonResponse(
+        {
+          errorCode: 'EMAIL_DISPATCH_FAILED',
+          message: 'Unable to deliver verification email right now. Please check email provider settings.',
+        },
+        502
+      );
+    }
+
+    const record: OtpRecord = {
+      emailLower: targetEmail,
+      otpHash,
+      salt,
+      purpose,
+      targetUid,
+      expiresAt: now + OTP_TTL_MS,
+      used: false,
+      attempts: 0,
+      lastSentAt: now,
+      sendTimestamps: [...recentSends, now],
+    };
+    await kv.put(otpKey, JSON.stringify(record), { expirationTtl: 3600 });
+
+    return jsonResponse({
+      sent: true,
+      maskedEmail: maskEmail(targetEmail),
+      expiresInSeconds: OTP_TTL_MS / 1000,
+      cooldownSeconds: RESEND_COOLDOWN_MS / 1000,
+    });
+  }
+
+  // POST /api/auth/reset-password-otp (resets password using 6-digit email OTP)
+  if (method === 'POST' && path === '/api/auth/reset-password-otp') {
+    const kv = requireKv(env);
+    const otpSecret = env.OTP_SIGNING_SECRET?.trim();
+    const sa = parseFirebaseServiceAccount(env);
+    if (!kv || !otpSecret) {
+      return jsonResponse({ message: 'OTP service is not configured.' }, 503);
+    }
+    if (!sa) {
+      return jsonResponse(
+        {
+          errorCode: 'SERVICE_ACCOUNT_REQUIRED',
+          message: 'FIREBASE_SERVICE_ACCOUNT_JSON is required in Cloudflare Pages secrets to reset passwords.',
+        },
+        501
+      );
+    }
+
+    const ip = getClientIp(request);
+    if (!(await checkRateLimit(env, `pw_reset_submit:${ip}`, 15, 15 * 60 * 1000))) {
+      return jsonResponse({ message: 'Too many attempts. Please try again in 15 minutes.' }, 429);
+    }
+
+    const body = await readJsonBody(request);
+    if (!body) return jsonResponse({ message: 'Invalid JSON body.' }, 400);
+
+    const rawUsername = typeof body.username === 'string' ? body.username.trim().replace(/^@+/, '') : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const otp = typeof body.otp === 'string' ? body.otp.trim() : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    if (!/^[a-zA-Z0-9_]{3,24}$/.test(rawUsername) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return jsonResponse({ message: 'Username and email do not match.' }, 400);
+    }
+    if (!/^\d{6}$/.test(otp)) {
+      return jsonResponse({ message: 'Please enter a valid 6-digit verification code.' }, 400);
+    }
+    const pwErr = validateServerPasswordStrength(newPassword);
+    if (pwErr) {
+      return jsonResponse({ message: pwErr }, 400);
+    }
+
+    const prefix = kvDirPrefix(env);
+    const entry = await getDirEntry(kv, rawUsername.toLowerCase(), prefix);
+    if (!entry) {
+      return jsonResponse({ message: 'Username and email do not match.' }, 400);
+    }
+    const realMatch = timingSafeEqualStr(entry.email.trim().toLowerCase(), email);
+    const authMatch = entry.authEmail
+      ? timingSafeEqualStr(entry.authEmail.trim().toLowerCase(), email)
+      : false;
+    if (!realMatch && !authMatch) {
+      return jsonResponse({ message: 'Username and email do not match.' }, 400);
+    }
+
+    const otpKey = `otp:pw:${entry.email.trim().toLowerCase()}`;
+    const raw = await kv.get(otpKey);
+    if (!raw) {
+      return jsonResponse({ message: 'No active verification code found. Please request a new code.' }, 400);
+    }
+    const record = JSON.parse(raw) as OtpRecord;
+    if (record.purpose !== 'reset' || record.targetUid !== entry.uid) {
+      return jsonResponse({ message: 'Verification code does not match this password reset request.' }, 400);
+    }
+    if (record.used) {
+      return jsonResponse({ message: 'This verification code has already been used. Please request a new one.' }, 400);
+    }
+    if (Date.now() > record.expiresAt) {
+      await kv.delete(otpKey);
+      return jsonResponse({ message: 'This verification code has expired. Please request a new code.' }, 400);
+    }
+    if (record.attempts >= MAX_OTP_ATTEMPTS) {
+      record.used = true;
+      await kv.put(otpKey, JSON.stringify(record), { expirationTtl: 3600 });
+      return jsonResponse({ message: 'Too many invalid attempts. Please request a new verification code.' }, 429);
+    }
+
+    const candidateHash = await hashOtp(otpSecret, otp, record.salt);
+    if (!timingSafeEqualStr(candidateHash, record.otpHash)) {
+      record.attempts += 1;
+      await kv.put(otpKey, JSON.stringify(record), { expirationTtl: 3600 });
+      const remaining = MAX_OTP_ATTEMPTS - record.attempts;
+      return jsonResponse(
+        {
+          message:
+            remaining > 0
+              ? `Incorrect verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+              : 'Too many invalid attempts. Please request a new verification code.',
+        },
+        400
+      );
+    }
+
+    record.used = true;
+    await kv.put(otpKey, JSON.stringify(record), { expirationTtl: 3600 });
+
+    try {
+      await updateFirebaseUserPassword(env, sa, entry.uid, newPassword);
+      return jsonResponse({ ok: true });
+    } catch {
+      return jsonResponse({ message: 'Failed to update password. Please try again.' }, 500);
+    }
+  }
+
+  // POST /api/auth/change-password-otp (changes or sets password for the authenticated user via 6-digit email OTP)
+  if (method === 'POST' && path === '/api/auth/change-password-otp') {
+    const decoded = await verifyBearerToken(request, env);
+    if (!decoded) {
+      return jsonResponse({ message: 'Authentication required.' }, 401);
+    }
+    const kv = requireKv(env);
+    const otpSecret = env.OTP_SIGNING_SECRET?.trim();
+    const sa = parseFirebaseServiceAccount(env);
+    if (!kv || !otpSecret) {
+      return jsonResponse({ message: 'OTP service is not configured.' }, 503);
+    }
+    if (!sa) {
+      return jsonResponse(
+        {
+          errorCode: 'SERVICE_ACCOUNT_REQUIRED',
+          message: 'FIREBASE_SERVICE_ACCOUNT_JSON is required in Cloudflare Pages secrets to update passwords.',
+        },
+        501
+      );
+    }
+
+    if (!(await checkRateLimit(env, `pw_change_submit:${decoded.uid}`, 15, 15 * 60 * 1000))) {
+      return jsonResponse({ message: 'Too many attempts. Please try again later.' }, 429);
+    }
+
+    const body = await readJsonBody(request);
+    if (!body) return jsonResponse({ message: 'Invalid JSON body.' }, 400);
+
+    const otp = typeof body.otp === 'string' ? body.otp.trim() : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (!/^\d{6}$/.test(otp)) {
+      return jsonResponse({ message: 'Please enter a valid 6-digit verification code.' }, 400);
+    }
+    const pwErr = validateServerPasswordStrength(newPassword);
+    if (pwErr) {
+      return jsonResponse({ message: pwErr }, 400);
+    }
+
+    const prefix = kvDirPrefix(env);
+    let targetEmail = '';
+    const uidDirs = await getUidUsernames(kv, decoded.uid, prefix);
+    for (const uname of uidDirs) {
+      const entry = await getDirEntry(kv, uname, prefix);
+      if (entry?.uid === decoded.uid && entry.email) {
+        targetEmail = entry.email.trim().toLowerCase();
+        break;
+      }
+    }
+    if (!targetEmail && decoded.email) {
+      targetEmail = decoded.email.trim().toLowerCase();
+    }
+    if (!targetEmail) {
+      return jsonResponse({ message: 'Your account does not have an email address.' }, 400);
+    }
+
+    const otpKey = `otp:pw:${targetEmail}`;
+    const raw = await kv.get(otpKey);
+    if (!raw) {
+      return jsonResponse({ message: 'No active verification code found. Please request a new code.' }, 400);
+    }
+    const record = JSON.parse(raw) as OtpRecord;
+    if (record.purpose !== 'change_password' || record.targetUid !== decoded.uid) {
+      return jsonResponse({ message: 'Verification code does not match this account.' }, 400);
+    }
+    if (record.used) {
+      return jsonResponse({ message: 'This verification code has already been used. Please request a new one.' }, 400);
+    }
+    if (Date.now() > record.expiresAt) {
+      await kv.delete(otpKey);
+      return jsonResponse({ message: 'This verification code has expired. Please request a new code.' }, 400);
+    }
+    if (record.attempts >= MAX_OTP_ATTEMPTS) {
+      record.used = true;
+      await kv.put(otpKey, JSON.stringify(record), { expirationTtl: 3600 });
+      return jsonResponse({ message: 'Too many invalid attempts. Please request a new verification code.' }, 429);
+    }
+
+    const candidateHash = await hashOtp(otpSecret, otp, record.salt);
+    if (!timingSafeEqualStr(candidateHash, record.otpHash)) {
+      record.attempts += 1;
+      await kv.put(otpKey, JSON.stringify(record), { expirationTtl: 3600 });
+      const remaining = MAX_OTP_ATTEMPTS - record.attempts;
+      return jsonResponse(
+        {
+          message:
+            remaining > 0
+              ? `Incorrect verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+              : 'Too many invalid attempts. Please request a new verification code.',
+        },
+        400
+      );
+    }
+
+    record.used = true;
+    await kv.put(otpKey, JSON.stringify(record), { expirationTtl: 3600 });
+
+    try {
+      await updateFirebaseUserPassword(env, sa, decoded.uid, newPassword);
+      const customToken = await signFirebaseCustomToken(sa, decoded.uid).catch(() => undefined);
+      return jsonResponse({ ok: true, ...(customToken ? { customToken } : {}) });
+    } catch {
+      return jsonResponse({ message: 'Failed to update password. Please try again.' }, 500);
+    }
+  }
+
   // POST /api/auth/sync-directory
   if (method === 'POST' && path === '/api/auth/sync-directory') {
     const decoded = await verifyBearerToken(request, env);
@@ -1396,7 +1907,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
         const sameBase = baseEmailOf(authEmailLower) === baseEmailOf(realLower);
         const proofOk =
           verificationProof && otpSecret
-            ? await verifyProofToken(otpSecret, verificationProof, rawRealEmail)
+            ? await verifyProofToken(otpSecret, verificationProof, rawRealEmail, ['register', 'verify'])
             : false;
         if (!sameBase && !proofOk) {
           return jsonResponse({ message: 'Email does not match the authenticated account.' }, 403);
@@ -1416,8 +1927,8 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
     const isVerified =
       Boolean(decoded.email_verified) ||
       (verificationProof && otpSecret
-        ? (await verifyProofToken(otpSecret, verificationProof, canonicalEmail)) ||
-          (await verifyProofToken(otpSecret, verificationProof, authEmail))
+        ? (await verifyProofToken(otpSecret, verificationProof, canonicalEmail, ['register', 'verify'])) ||
+          (await verifyProofToken(otpSecret, verificationProof, authEmail, ['register', 'verify']))
         : false);
 
     const uidDirs = new Set(await getUidUsernames(kv, decoded.uid, prefix));

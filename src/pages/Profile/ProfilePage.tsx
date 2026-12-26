@@ -12,6 +12,10 @@ import {
   QrCode,
   Users,
   Plus,
+  Eye,
+  EyeOff,
+  KeyRound,
+  RefreshCw,
 } from 'lucide-react';
 import { Avatar } from '../../components/common/Avatar';
 import { AvatarCropModal, type AvatarOutputSize } from '../../components/common/AvatarCropModal';
@@ -30,7 +34,12 @@ import {
   updateStatusNote,
   updateUserProfile,
 } from '../../services/users/userService';
-import { changeCurrentPassword, logoutCurrentUser } from '../../services/auth/authService';
+import {
+  changeCurrentPassword,
+  changePasswordWithOtp,
+  logoutCurrentUser,
+  sendChangePasswordOtp,
+} from '../../services/auth/authService';
 import {
   ALLOWED_IMAGE_TYPES,
   evaluatePasswordStrength,
@@ -67,10 +76,20 @@ export default function ProfilePage() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
 
+  const [pwMethod, setPwMethod] = useState<'current' | 'otp'>('current');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmNewPw, setShowConfirmNewPw] = useState(false);
+  const [otpStep, setOtpStep] = useState<'idle' | 'sent'>('idle');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpMaskedEmail, setOtpMaskedEmail] = useState('');
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [sendingOtp, setSendingOtp] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
+  const [pwError, setPwError] = useState('');
   const [error, setError] = useState('');
   const [qrOpen, setQrOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -83,11 +102,18 @@ export default function ProfilePage() {
     setStatusNote(isStatusNoteActive(profile) ? profile.statusNote || '' : '');
   }, [profile]);
 
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const timer = window.setTimeout(() => setOtpCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [otpCooldown]);
+
   if (!profile) return null;
 
   const isPasswordProvider =
     privateInfo?.provider === 'password' ||
     Boolean(firebaseUser?.providerData.some((p) => p.providerId === 'password'));
+  const activePwMethod: 'current' | 'otp' = isPasswordProvider ? pwMethod : 'otp';
   const strength = evaluatePasswordStrength(newPassword);
   const activeNote = isStatusNoteActive(profile);
   const isVi = language === 'vi';
@@ -219,13 +245,13 @@ export default function ProfilePage() {
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setPwError('');
     if (!strength.valid) {
-      setError(t('auth.pwRules'));
+      setPwError(t('auth.pwRules'));
       return;
     }
     if (newPassword !== confirmNewPassword) {
-      setError(t('auth.pwsDontMatch'));
+      setPwError(t('auth.pwsDontMatch'));
       return;
     }
 
@@ -237,7 +263,64 @@ export default function ProfilePage() {
       setConfirmNewPassword('');
       showToast(t('profile.pwChanged'), 'success');
     } catch (err: unknown) {
-      setError((err as Error).message || t('profile.pwChangeFailed'));
+      setPwError((err as Error).message || t('profile.pwChangeFailed'));
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  const handleSendPasswordOtp = async () => {
+    if (otpCooldown > 0 || sendingOtp) return;
+    setPwError('');
+    setSendingOtp(true);
+    try {
+      const res = await sendChangePasswordOtp();
+      setOtpMaskedEmail(res.maskedEmail || privateInfo?.email || firebaseUser?.email || '');
+      setOtpCooldown(res.cooldownSeconds || 120);
+      setOtpStep('sent');
+      showToast(t('auth.codeSentTitle'), 'success', t('auth.codeSentDesc', { email: res.maskedEmail }));
+    } catch (err: unknown) {
+      const customErr = err as Error & { errorCode?: string; retryAfterSeconds?: number };
+      if (customErr.retryAfterSeconds) {
+        setOtpCooldown(customErr.retryAfterSeconds);
+      }
+      if (customErr.errorCode === 'EMAIL_PROVIDER_NOT_CONFIGURED') {
+        setPwError(t('auth.emailProviderDesc'));
+      } else {
+        setPwError(customErr.message || t('profile.pwChangeFailed'));
+      }
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleOtpPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError('');
+    const cleanOtp = otpCode.replace(/\D+/g, '');
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setPwError(t('auth.fpCodeRequired'));
+      return;
+    }
+    if (!strength.valid) {
+      setPwError(t('auth.pwRules'));
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPwError(t('auth.pwsDontMatch'));
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      await changePasswordWithOtp({ otp: cleanOtp, newPassword });
+      setOtpCode('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setOtpStep('idle');
+      showToast(t('profile.pwChanged'), 'success');
+    } catch (err: unknown) {
+      setPwError((err as Error).message || t('profile.pwChangeFailed'));
     } finally {
       setSavingPassword(false);
     }
@@ -492,39 +575,111 @@ export default function ProfilePage() {
           </form>
         </section>
 
-        {/* Change Password */}
-        {isPasswordProvider && (
-          <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 sm:p-8">
-            <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0] mb-5">
-              {t('profile.changePassword')}
-            </h2>
+        {/* Change / Set Password (Current Password or 6-Digit Email Code) */}
+        <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 sm:p-8 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-[#141413] dark:text-[#F5F4F0] flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
+                {isPasswordProvider ? t('profile.changePassword') : t('profile.setPassword')}
+              </h2>
+              {!isPasswordProvider && (
+                <p className="text-xs text-[#6E6E68] dark:text-[#9A9A92] mt-1">
+                  {t('profile.googleNoPwDesc')}
+                </p>
+              )}
+            </div>
+
+            {isPasswordProvider && (
+              <div className="inline-flex rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] p-1 self-start">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPwMethod('current');
+                    setPwError('');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    activePwMethod === 'current'
+                      ? 'bg-white dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] shadow-xs'
+                      : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                  }`}
+                >
+                  {t('profile.pwMethodCurrent')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPwMethod('otp');
+                    setPwError('');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    activePwMethod === 'otp'
+                      ? 'bg-white dark:bg-[#181816] text-[#141413] dark:text-[#F5F4F0] shadow-xs'
+                      : 'text-[#6E6E68] dark:text-[#9A9A92] hover:text-[#141413] dark:hover:text-[#F5F4F0]'
+                  }`}
+                >
+                  {t('profile.pwMethodOtp')}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {pwError && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-3.5 text-sm text-rose-700 dark:text-rose-300 max-w-md">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{pwError}</span>
+            </div>
+          )}
+
+          {activePwMethod === 'current' ? (
             <form onSubmit={handlePasswordChange} className="space-y-4 max-w-md">
               <div>
                 <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
                   {t('profile.currentPassword')}
                 </label>
-                <input
-                  type="password"
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
-                />
+                <div className="relative">
+                  <input
+                    type={showCurrentPw ? 'text' : 'password'}
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrentPw((prev) => !prev)}
+                    aria-label={showCurrentPw ? t('auth.hidePassword') : t('auth.showPassword')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] cursor-pointer"
+                  >
+                    {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
                   {t('profile.newPassword')}
                 </label>
-                <input
-                  type="password"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
-                />
+                <div className="relative">
+                  <input
+                    type={showNewPw ? 'text' : 'password'}
+                    required
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder={t('auth.pwMinPlaceholder')}
+                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPw((prev) => !prev)}
+                    aria-label={showNewPw ? t('auth.hidePassword') : t('auth.showPassword')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] cursor-pointer"
+                  >
+                    {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
                 {newPassword && (
                   <p className="mt-1 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
-                    {t('auth.strengthLabel', { label: strength.label })}
+                    {t('auth.strengthLabel', { label: strength.label })} · {t('auth.pwHint')}
                   </p>
                 )}
               </div>
@@ -532,13 +687,23 @@ export default function ProfilePage() {
                 <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
                   {t('profile.confirmNewPassword')}
                 </label>
-                <input
-                  type="password"
-                  required
-                  value={confirmNewPassword}
-                  onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
-                />
+                <div className="relative">
+                  <input
+                    type={showConfirmNewPw ? 'text' : 'password'}
+                    required
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmNewPw((prev) => !prev)}
+                    aria-label={showConfirmNewPw ? t('auth.hidePassword') : t('auth.showPassword')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] cursor-pointer"
+                  >
+                    {showConfirmNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <button
                 type="submit"
@@ -548,8 +713,126 @@ export default function ProfilePage() {
                 {savingPassword ? t('profile.updating') : t('profile.updatePassword')}
               </button>
             </form>
-          </section>
-        )}
+          ) : otpStep === 'idle' ? (
+            <div className="max-w-md space-y-3">
+              <button
+                type="button"
+                disabled={sendingOtp || otpCooldown > 0}
+                onClick={handleSendPasswordOtp}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                <Mail className="w-4 h-4" />
+                {sendingOtp
+                  ? t('profile.pwOtpSending')
+                  : otpCooldown > 0
+                    ? t('profile.pwOtpResendCooldown', { seconds: otpCooldown })
+                    : privateInfo?.email || firebaseUser?.email
+                      ? t('profile.pwOtpSendBtn', {
+                          email: privateInfo?.email || firebaseUser?.email || '',
+                        })
+                      : t('profile.pwOtpSendNoEmail')}
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleOtpPasswordSubmit} className="space-y-4 max-w-md">
+              <div className="rounded-xl border border-[#16A34A]/30 bg-[#16A34A]/8 p-3.5 text-xs text-[#15803D] dark:text-emerald-300 space-y-2">
+                <p>
+                  {t('profile.pwOtpSentBanner', {
+                    email: otpMaskedEmail || privateInfo?.email || firebaseUser?.email || '',
+                  })}
+                </p>
+                <button
+                  type="button"
+                  disabled={otpCooldown > 0 || sendingOtp}
+                  onClick={handleSendPasswordOtp}
+                  className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-2 disabled:opacity-60 disabled:no-underline cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${sendingOtp ? 'animate-spin' : ''}`} />
+                  {otpCooldown > 0
+                    ? t('profile.pwOtpResendCooldown', { seconds: otpCooldown })
+                    : t('profile.pwOtpResend')}
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
+                  {t('profile.pwOtpCodeLabel')}
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                  placeholder={t('profile.pwOtpCodePlaceholder')}
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 py-2.5 text-base font-mono tracking-[0.28em] text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
+                  {t('profile.newPassword')}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showNewPw ? 'text' : 'password'}
+                    required
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder={t('auth.pwMinPlaceholder')}
+                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPw((prev) => !prev)}
+                    aria-label={showNewPw ? t('auth.hidePassword') : t('auth.showPassword')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] cursor-pointer"
+                  >
+                    {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {newPassword && (
+                  <p className="mt-1 text-xs text-[#6E6E68] dark:text-[#9A9A92]">
+                    {t('auth.strengthLabel', { label: strength.label })} · {t('auth.pwHint')}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-[#141413] dark:text-[#F5F4F0] mb-1.5">
+                  {t('profile.confirmNewPassword')}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showConfirmNewPw ? 'text' : 'password'}
+                    required
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmNewPw((prev) => !prev)}
+                    aria-label={showConfirmNewPw ? t('auth.hidePassword') : t('auth.showPassword')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847E] cursor-pointer"
+                  >
+                    {showConfirmNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingPassword}
+                className="px-5 py-2.5 rounded-xl bg-[#141413] dark:bg-[#F5F4F0] text-[#F5F4F0] dark:text-[#141413] text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {savingPassword ? t('profile.updating') : t('profile.updatePassword')}
+              </button>
+            </form>
+          )}
+        </section>
         {/* Independent accounts sharing the same email */}
         <section className="rounded-2xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] p-6 sm:p-8 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

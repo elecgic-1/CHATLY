@@ -6,7 +6,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import { getApps, getApp, initializeApp } from 'firebase-admin/app';
+import { cert, getApps, getApp, initializeApp, type ServiceAccount } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { createServer as createViteServer } from 'vite';
 import {
@@ -25,11 +25,44 @@ const firebaseConfig = fs.existsSync(firebaseConfigPath)
   ? JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf-8'))
   : { projectId: '', apiKey: '' };
 
+function parseServiceAccountEnv(): (ServiceAccount & { project_id?: string }) | null {
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as ServiceAccount & {
+      client_email?: string;
+      private_key?: string;
+      project_id?: string;
+    };
+    if (
+      typeof parsed.client_email === 'string' &&
+      parsed.client_email.includes('@') &&
+      typeof parsed.private_key === 'string' &&
+      parsed.private_key.includes('PRIVATE KEY')
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+const parsedServiceAccount = parseServiceAccountEnv();
+const hasServiceAccountCredentials = Boolean(
+  parsedServiceAccount || process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()
+);
+
 const adminApp =
   firebaseConfig.projectId && firebaseConfig.projectId !== 'remixed-project-id'
     ? getApps().length
       ? getApp()
-      : initializeApp({ projectId: firebaseConfig.projectId })
+      : parsedServiceAccount
+        ? initializeApp({
+            credential: cert(parsedServiceAccount),
+            projectId: firebaseConfig.projectId || parsedServiceAccount.project_id,
+          })
+        : initializeApp({ projectId: firebaseConfig.projectId })
     : null;
 
 const OTP_SECRET = process.env.OTP_SIGNING_SECRET || crypto.randomBytes(32).toString('hex');
@@ -71,11 +104,14 @@ function baseEmailOf(email: string): string {
   return `${baseLocal}@${domain}`;
 }
 
+type OtpPurpose = 'register' | 'verify' | 'reset' | 'change_password';
+
 interface OtpRecord {
   emailLower: string;
   otpHash: string;
   salt: string;
-  purpose: 'register' | 'verify';
+  purpose: OtpPurpose;
+  targetUid?: string;
   expiresAt: number;
   used: boolean;
   attempts: number;
@@ -89,6 +125,7 @@ interface RateLimitBucket {
 }
 
 const otpStore = new Map<string, OtpRecord>();
+const passwordOtpStore = new Map<string, OtpRecord>();
 const loginRateLimits = new Map<string, RateLimitBucket>();
 
 function ensureDataDir(): void {
@@ -124,7 +161,26 @@ function signProofToken(payload: { email: string; purpose: string; verifiedAt: n
   return `${body}.${sig}`;
 }
 
-function verifyProofToken(token: string, expectedEmail: string): boolean {
+function validateServerPasswordStrength(password: string): string | null {
+  if (typeof password !== 'string' || password.length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (password.length > 128) {
+    return 'Password must not exceed 128 characters.';
+  }
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
+    return 'Password must include uppercase, lowercase, and a number.';
+  }
+  return null;
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+}
+
+function verifyProofToken(token: string, expectedEmail: string, expectedPurposes?: OtpPurpose[]): boolean {
   const parts = token.split('.');
   if (parts.length !== 2) return false;
   const [body, sig] = parts;
@@ -135,7 +191,18 @@ function verifyProofToken(token: string, expectedEmail: string): boolean {
     return false;
   }
   try {
-    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf-8'));
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf-8')) as {
+      email?: string;
+      purpose?: string;
+      verifiedAt?: number;
+    };
+    if (
+      expectedPurposes &&
+      expectedPurposes.length > 0 &&
+      (typeof parsed.purpose !== 'string' || !expectedPurposes.includes(parsed.purpose as OtpPurpose))
+    ) {
+      return false;
+    }
     const ageMs = Date.now() - Number(parsed.verifiedAt || 0);
     return (
       typeof parsed.email === 'string' &&
@@ -169,21 +236,44 @@ function maskEmail(email: string): string {
   return `${visible}${'*'.repeat(Math.max(2, local.length - visible.length))}@${domain}`;
 }
 
-async function sendOtpEmail(toEmail: string, otpCode: string, displayName: string): Promise<{ ok: boolean; error?: string }> {
+async function sendOtpEmail(
+  toEmail: string,
+  otpCode: string,
+  displayName: string,
+  purpose: OtpPurpose = 'register'
+): Promise<{ ok: boolean; error?: string }> {
   const gmailRelayUrl = process.env.GMAIL_RELAY_URL?.trim();
   const gmailRelaySecret = process.env.GMAIL_RELAY_SECRET?.trim();
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const sendgridKey = process.env.SENDGRID_API_KEY?.trim();
   const fromAddress = process.env.EMAIL_FROM?.trim() || 'Chatly <onboarding@resend.dev>';
 
-  const subject = `${otpCode} is your Chatly verification code`;
-  const plainText = `Hi ${displayName}, your Chatly verification code is ${otpCode}. This code expires in 15 minutes.`;
+  const safeDisplayName = displayName.replace(/[<>&"']/g, '').slice(0, 60) || 'there';
+  const subject =
+    purpose === 'reset'
+      ? `${otpCode} is your Chatly password reset code`
+      : purpose === 'change_password'
+        ? `${otpCode} is your Chatly password change code`
+        : `${otpCode} is your Chatly verification code`;
+  const heading =
+    purpose === 'reset'
+      ? 'Reset your password'
+      : purpose === 'change_password'
+        ? 'Confirm password change'
+        : 'Verify your email address';
+  const introText =
+    purpose === 'reset'
+      ? `Hi ${safeDisplayName}, use the 6-digit verification code below to reset your Chatly password. This code expires in 15 minutes.`
+      : purpose === 'change_password'
+        ? `Hi ${safeDisplayName}, use the 6-digit verification code below to set or update your Chatly password. This code expires in 15 minutes.`
+        : `Hi ${safeDisplayName}, use the 6-digit verification code below to finish setting up your Chatly account. This code expires in 15 minutes.`;
+  const plainText = introText.replace('use the 6-digit verification code below', `your code is ${otpCode} — use it`);
   const htmlContent = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px 24px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
       <div style="font-size: 22px; font-weight: 700; color: #2563EB; letter-spacing: -0.02em; margin-bottom: 16px;">Chatly</div>
-      <h1 style="font-size: 20px; font-weight: 600; color: #0f172a; margin: 0 0 8px;">Verify your email address</h1>
+      <h1 style="font-size: 20px; font-weight: 600; color: #0f172a; margin: 0 0 8px;">${heading}</h1>
       <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 24px;">
-        Hi ${displayName.replace(/[<>&"']/g, '')}, use the 6-digit verification code below to finish setting up your Chatly account. This code expires in 15 minutes.
+        ${introText}
       </p>
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; text-align: center; margin-bottom: 24px;">
         <span style="font-family: 'JetBrains Mono', monospace; font-size: 32px; font-weight: 700; letter-spacing: 0.28em; color: #0f172a;">${otpCode}</span>
@@ -498,9 +588,12 @@ async function startServer() {
     const hasResend = Boolean(process.env.RESEND_API_KEY?.trim());
     const hasSendgrid = Boolean(process.env.SENDGRID_API_KEY?.trim());
     const hasTurn = Boolean(process.env.TURN_URL?.trim());
+    const hasEmail = hasGmailRelay || hasResend || hasSendgrid;
     res.json({
-      emailOtpConfigured: hasGmailRelay || hasResend || hasSendgrid,
+      emailOtpConfigured: hasEmail,
       emailProvider: hasGmailRelay ? 'gmail_relay' : hasResend ? 'resend' : hasSendgrid ? 'sendgrid' : null,
+      passwordOtpConfigured: Boolean(adminApp && hasServiceAccountCredentials && hasEmail),
+      serviceAccountConfigured: Boolean(adminApp && hasServiceAccountCredentials),
       turnConfigured: hasTurn,
       firebaseProjectId: firebaseConfig.projectId || null,
     });
@@ -590,7 +683,7 @@ async function startServer() {
         byUid.set(entry.uid, entry);
       }
     }
-    const canSwitchWithoutPassword = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim());
+    const canSwitchWithoutPassword = Boolean(adminApp && hasServiceAccountCredentials);
     const accounts = Array.from(byUid.values())
       .map((entry) => ({
         uid: entry.uid,
@@ -617,7 +710,7 @@ async function startServer() {
       res.status(403).json({ message: 'A verified email session is required to switch accounts.' });
       return;
     }
-    if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim() || !adminApp) {
+    if (!adminApp || !hasServiceAccountCredentials) {
       res.status(501).json({
         errorCode: 'SWITCH_REQUIRES_SERVICE_ACCOUNT',
         message:
@@ -793,6 +886,326 @@ async function startServer() {
     res.json({ verified: true, verificationProof });
   });
 
+  // Send 6-digit OTP for forgot password or in-app password change/set
+  app.post('/api/auth/send-password-otp', async (req, res) => {
+    if (!adminApp || !hasServiceAccountCredentials) {
+      res.status(501).json({
+        errorCode: 'SERVICE_ACCOUNT_REQUIRED',
+        message: 'FIREBASE_SERVICE_ACCOUNT_JSON is required to update passwords.',
+      });
+      return;
+    }
+
+    const mode = req.body?.mode === 'change' ? 'change' : 'forgot';
+    const dir = readDirectory();
+    let targetUid = '';
+    let targetEmail = '';
+    let displayName = 'there';
+    let purpose: OtpPurpose = 'reset';
+
+    if (mode === 'change') {
+      const decoded = await verifyBearerToken(req);
+      if (!decoded) {
+        res.status(401).json({ message: 'Authentication required.' });
+        return;
+      }
+      if (!checkRateLimit(`pw_otp_uid:${decoded.uid}`, 10, 15 * 60 * 1000)) {
+        res.status(429).json({ message: 'Too many requests. Please try again later.' });
+        return;
+      }
+      targetUid = decoded.uid;
+      purpose = 'change_password';
+      const entry = Object.values(dir).find((e) => e?.uid === decoded.uid && e.email);
+      if (entry) {
+        targetEmail = entry.email.trim().toLowerCase();
+        displayName = entry.displayName || entry.username || 'there';
+      } else if (decoded.email) {
+        targetEmail = decoded.email.trim().toLowerCase();
+      }
+      if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+        res.status(400).json({ message: 'Your account does not have a valid email address.' });
+        return;
+      }
+    } else {
+      const ip = req.ip || 'unknown';
+      if (!checkRateLimit(`pw_otp_ip:${ip}`, 10, 15 * 60 * 1000)) {
+        res.status(429).json({ message: 'Too many requests. Please try again in 15 minutes.' });
+        return;
+      }
+      const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim().replace(/^@+/, '') : '';
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      if (!/^[a-zA-Z0-9_]{3,24}$/.test(rawUsername) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400).json({ ok: false, message: 'Username and email do not match.' });
+        return;
+      }
+      const entry = dir[rawUsername.toLowerCase()];
+      if (!entry) {
+        res.status(400).json({ ok: false, message: 'Username and email do not match.' });
+        return;
+      }
+      const realMatch = timingSafeEqualStr(entry.email.trim().toLowerCase(), email);
+      const authMatch = entry.authEmail
+        ? timingSafeEqualStr(entry.authEmail.trim().toLowerCase(), email)
+        : false;
+      if (!realMatch && !authMatch) {
+        res.status(400).json({ ok: false, message: 'Username and email do not match.' });
+        return;
+      }
+      targetUid = entry.uid;
+      targetEmail = entry.email.trim().toLowerCase();
+      displayName = entry.displayName || entry.username || 'there';
+      purpose = 'reset';
+    }
+
+    const now = Date.now();
+    const existing = passwordOtpStore.get(targetEmail);
+    const oneHourAgo = now - 60 * 60 * 1000;
+    const recentSends = (existing?.sendTimestamps || []).filter((ts) => ts > oneHourAgo);
+
+    if (existing && now - existing.lastSentAt < RESEND_COOLDOWN_MS) {
+      const waitSeconds = Math.ceil((RESEND_COOLDOWN_MS - (now - existing.lastSentAt)) / 1000);
+      res.status(429).json({
+        errorCode: 'RESEND_COOLDOWN',
+        retryAfterSeconds: waitSeconds,
+        message: `Please wait ${waitSeconds}s before requesting a new code.`,
+      });
+      return;
+    }
+
+    if (recentSends.length >= MAX_OTP_SENDS_PER_HOUR) {
+      res.status(429).json({
+        errorCode: 'RATE_LIMITED',
+        message: 'Too many verification code requests. Please try again later.',
+      });
+      return;
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 1000000));
+    const salt = crypto.randomBytes(16).toString('hex');
+    const otpHash = hashOtp(otpCode, salt);
+
+    const dispatch = await sendOtpEmail(targetEmail, otpCode, displayName, purpose);
+    if (!dispatch.ok) {
+      if (dispatch.error === 'EMAIL_PROVIDER_NOT_CONFIGURED') {
+        res.status(503).json({
+          errorCode: 'EMAIL_PROVIDER_NOT_CONFIGURED',
+          message:
+            'Email OTP provider is not configured. Add GMAIL_RELAY_URL (or RESEND_API_KEY / SENDGRID_API_KEY) in server environment secrets.',
+        });
+        return;
+      }
+      res.status(502).json({
+        errorCode: 'EMAIL_DISPATCH_FAILED',
+        message: 'Unable to deliver verification email right now. Please check email provider settings.',
+      });
+      return;
+    }
+
+    passwordOtpStore.set(targetEmail, {
+      emailLower: targetEmail,
+      otpHash,
+      salt,
+      purpose,
+      targetUid,
+      expiresAt: now + OTP_TTL_MS,
+      used: false,
+      attempts: 0,
+      lastSentAt: now,
+      sendTimestamps: [...recentSends, now],
+    });
+
+    res.json({
+      sent: true,
+      maskedEmail: maskEmail(targetEmail),
+      expiresInSeconds: OTP_TTL_MS / 1000,
+      cooldownSeconds: RESEND_COOLDOWN_MS / 1000,
+    });
+  });
+
+  // Reset password using 6-digit email OTP
+  app.post('/api/auth/reset-password-otp', async (req, res) => {
+    if (!adminApp || !hasServiceAccountCredentials) {
+      res.status(501).json({
+        errorCode: 'SERVICE_ACCOUNT_REQUIRED',
+        message: 'FIREBASE_SERVICE_ACCOUNT_JSON is required to reset passwords.',
+      });
+      return;
+    }
+
+    const ip = req.ip || 'unknown';
+    if (!checkRateLimit(`pw_reset_submit:${ip}`, 15, 15 * 60 * 1000)) {
+      res.status(429).json({ message: 'Too many attempts. Please try again in 15 minutes.' });
+      return;
+    }
+
+    const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim().replace(/^@+/, '') : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const otp = typeof req.body?.otp === 'string' ? req.body.otp.trim() : '';
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+
+    if (!/^[a-zA-Z0-9_]{3,24}$/.test(rawUsername) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ message: 'Username and email do not match.' });
+      return;
+    }
+    if (!/^\d{6}$/.test(otp)) {
+      res.status(400).json({ message: 'Please enter a valid 6-digit verification code.' });
+      return;
+    }
+    const pwErr = validateServerPasswordStrength(newPassword);
+    if (pwErr) {
+      res.status(400).json({ message: pwErr });
+      return;
+    }
+
+    const dir = readDirectory();
+    const entry = dir[rawUsername.toLowerCase()];
+    if (!entry) {
+      res.status(400).json({ message: 'Username and email do not match.' });
+      return;
+    }
+    const realMatch = timingSafeEqualStr(entry.email.trim().toLowerCase(), email);
+    const authMatch = entry.authEmail
+      ? timingSafeEqualStr(entry.authEmail.trim().toLowerCase(), email)
+      : false;
+    if (!realMatch && !authMatch) {
+      res.status(400).json({ message: 'Username and email do not match.' });
+      return;
+    }
+
+    const targetEmail = entry.email.trim().toLowerCase();
+    const record = passwordOtpStore.get(targetEmail);
+    if (!record) {
+      res.status(400).json({ message: 'No active verification code found. Please request a new code.' });
+      return;
+    }
+    if (record.purpose !== 'reset' || record.targetUid !== entry.uid) {
+      res.status(400).json({ message: 'Verification code does not match this password reset request.' });
+      return;
+    }
+    if (record.used) {
+      res.status(400).json({ message: 'This verification code has already been used. Please request a new one.' });
+      return;
+    }
+    if (Date.now() > record.expiresAt) {
+      passwordOtpStore.delete(targetEmail);
+      res.status(400).json({ message: 'This verification code has expired. Please request a new code.' });
+      return;
+    }
+    if (record.attempts >= MAX_OTP_ATTEMPTS) {
+      record.used = true;
+      res.status(429).json({ message: 'Too many invalid attempts. Please request a new verification code.' });
+      return;
+    }
+
+    const candidateHash = hashOtp(otp, record.salt);
+    if (!timingSafeEqualStr(candidateHash, record.otpHash)) {
+      record.attempts += 1;
+      const remaining = MAX_OTP_ATTEMPTS - record.attempts;
+      res.status(400).json({
+        message:
+          remaining > 0
+            ? `Incorrect verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+            : 'Too many invalid attempts. Please request a new verification code.',
+      });
+      return;
+    }
+
+    record.used = true;
+    try {
+      await getAuth(adminApp).updateUser(entry.uid, { password: newPassword });
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ message: 'Failed to update password. Please try again.' });
+    }
+  });
+
+  // Change or set password for authenticated user via 6-digit email OTP
+  app.post('/api/auth/change-password-otp', async (req, res) => {
+    const decoded = await verifyBearerToken(req);
+    if (!decoded) {
+      res.status(401).json({ message: 'Authentication required.' });
+      return;
+    }
+    if (!adminApp || !hasServiceAccountCredentials) {
+      res.status(501).json({
+        errorCode: 'SERVICE_ACCOUNT_REQUIRED',
+        message: 'FIREBASE_SERVICE_ACCOUNT_JSON is required to update passwords.',
+      });
+      return;
+    }
+    if (!checkRateLimit(`pw_change_submit:${decoded.uid}`, 15, 15 * 60 * 1000)) {
+      res.status(429).json({ message: 'Too many attempts. Please try again later.' });
+      return;
+    }
+
+    const otp = typeof req.body?.otp === 'string' ? req.body.otp.trim() : '';
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+    if (!/^\d{6}$/.test(otp)) {
+      res.status(400).json({ message: 'Please enter a valid 6-digit verification code.' });
+      return;
+    }
+    const pwErr = validateServerPasswordStrength(newPassword);
+    if (pwErr) {
+      res.status(400).json({ message: pwErr });
+      return;
+    }
+
+    const dir = readDirectory();
+    const entry = Object.values(dir).find((e) => e?.uid === decoded.uid && e.email);
+    const targetEmail = (entry?.email || decoded.email || '').trim().toLowerCase();
+    if (!targetEmail) {
+      res.status(400).json({ message: 'Your account does not have an email address.' });
+      return;
+    }
+
+    const record = passwordOtpStore.get(targetEmail);
+    if (!record) {
+      res.status(400).json({ message: 'No active verification code found. Please request a new code.' });
+      return;
+    }
+    if (record.purpose !== 'change_password' || record.targetUid !== decoded.uid) {
+      res.status(400).json({ message: 'Verification code does not match this account.' });
+      return;
+    }
+    if (record.used) {
+      res.status(400).json({ message: 'This verification code has already been used. Please request a new one.' });
+      return;
+    }
+    if (Date.now() > record.expiresAt) {
+      passwordOtpStore.delete(targetEmail);
+      res.status(400).json({ message: 'This verification code has expired. Please request a new code.' });
+      return;
+    }
+    if (record.attempts >= MAX_OTP_ATTEMPTS) {
+      record.used = true;
+      res.status(429).json({ message: 'Too many invalid attempts. Please request a new verification code.' });
+      return;
+    }
+
+    const candidateHash = hashOtp(otp, record.salt);
+    if (!timingSafeEqualStr(candidateHash, record.otpHash)) {
+      record.attempts += 1;
+      const remaining = MAX_OTP_ATTEMPTS - record.attempts;
+      res.status(400).json({
+        message:
+          remaining > 0
+            ? `Incorrect verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+            : 'Too many invalid attempts. Please request a new verification code.',
+      });
+      return;
+    }
+
+    record.used = true;
+    try {
+      const authAdmin = getAuth(adminApp);
+      await authAdmin.updateUser(decoded.uid, { password: newPassword });
+      const customToken = await authAdmin.createCustomToken(decoded.uid).catch(() => undefined);
+      res.json({ ok: true, ...(customToken ? { customToken } : {}) });
+    } catch {
+      res.status(500).json({ message: 'Failed to update password. Please try again.' });
+    }
+  });
+
   // Sync username -> email lookup directory (authenticated with Firebase ID token)
   app.post('/api/auth/sync-directory', async (req, res) => {
     const decoded = await verifyBearerToken(req);
@@ -838,7 +1251,7 @@ async function startServer() {
         canonicalEmail = rawRealEmail;
       } else {
         const sameBase = baseEmailOf(authEmailLower) === baseEmailOf(realLower);
-        const proofOk = verificationProof ? verifyProofToken(verificationProof, rawRealEmail) : false;
+        const proofOk = verificationProof ? verifyProofToken(verificationProof, rawRealEmail, ['register', 'verify']) : false;
         if (!sameBase && !proofOk) {
           res.status(403).json({ message: 'Email does not match the authenticated account.' });
           return;
@@ -856,7 +1269,8 @@ async function startServer() {
     const isVerified =
       Boolean(decoded.email_verified) ||
       (verificationProof
-        ? verifyProofToken(verificationProof, canonicalEmail) || verifyProofToken(verificationProof, authEmail)
+        ? verifyProofToken(verificationProof, canonicalEmail, ['register', 'verify']) ||
+          verifyProofToken(verificationProof, authEmail, ['register', 'verify'])
         : false);
 
     // Remove previous username mapping owned by this UID if renamed

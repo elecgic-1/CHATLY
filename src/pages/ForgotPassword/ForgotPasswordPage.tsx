@@ -3,16 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, AlertCircle, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { AuthSplitShell } from '../../components/auth/AuthSplitShell';
 import {
-  completePasswordReset,
-  extractResetCode,
-  sendForgotPasswordEmail,
-  verifyForgotPasswordPair,
+  resetPasswordWithOtp,
+  sendPasswordResetOtp,
 } from '../../services/auth/authService';
 import { EMAIL_REGEX, evaluatePasswordStrength } from '../../utils/validation';
 import { useToast } from '../../contexts/ToastContext';
 import { useLanguage } from '../../contexts/LanguageContext';
-
-const RESEND_COOLDOWN_SECONDS = 60;
 
 export default function ForgotPasswordPage() {
   const navigate = useNavigate();
@@ -22,14 +18,15 @@ export default function ForgotPasswordPage() {
   const [step, setStep] = useState<'request' | 'reset'>('request');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
-  const [targetAuthEmail, setTargetAuthEmail] = useState('');
-  const [resetCode, setResetCode] = useState('');
+  const [maskedEmail, setMaskedEmail] = useState('');
+  const [otp, setOtp] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState('');
+  const [providerNotice, setProviderNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
 
@@ -41,9 +38,10 @@ export default function ForgotPasswordPage() {
     return () => window.clearTimeout(timer);
   }, [cooldown]);
 
-  const handleSendEmail = async (e: React.FormEvent) => {
+  const handleSendCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setProviderNotice('');
     const trimmedUsername = username.trim().replace(/^@+/, '');
     const trimmedEmail = email.trim();
     if (!/^[a-zA-Z0-9_]{3,24}$/.test(trimmedUsername)) {
@@ -57,16 +55,23 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     try {
-      const { authEmail } = await verifyForgotPasswordPair({
+      const res = await sendPasswordResetOtp({
         username: trimmedUsername,
         email: trimmedEmail,
       });
-      setTargetAuthEmail(authEmail);
-      await sendForgotPasswordEmail(authEmail);
+      setMaskedEmail(res.maskedEmail || trimmedEmail);
+      setCooldown(res.cooldownSeconds || 120);
       setStep('reset');
-      setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err: unknown) {
-      setError((err as Error).message || t('auth.fpFailed'));
+      const customErr = err as Error & { errorCode?: string; retryAfterSeconds?: number };
+      if (customErr.errorCode === 'EMAIL_PROVIDER_NOT_CONFIGURED') {
+        setProviderNotice(t('auth.emailProviderDesc'));
+      } else {
+        if (customErr.retryAfterSeconds) {
+          setCooldown(customErr.retryAfterSeconds);
+        }
+        setError(customErr.message || t('auth.fpFailed'));
+      }
     } finally {
       setLoading(false);
     }
@@ -75,13 +80,22 @@ export default function ForgotPasswordPage() {
   const handleResend = async () => {
     if (cooldown > 0 || resending) return;
     setError('');
+    setProviderNotice('');
     setResending(true);
     try {
-      await sendForgotPasswordEmail(targetAuthEmail || email.trim());
-      setCooldown(RESEND_COOLDOWN_SECONDS);
+      const res = await sendPasswordResetOtp({
+        username: username.trim().replace(/^@+/, ''),
+        email: email.trim(),
+      });
+      setMaskedEmail(res.maskedEmail || email.trim());
+      setCooldown(res.cooldownSeconds || 120);
       showToast(t('auth.fpSentTitle'), 'success');
     } catch (err: unknown) {
-      setError((err as Error).message || t('auth.fpFailed'));
+      const customErr = err as Error & { errorCode?: string; retryAfterSeconds?: number };
+      if (customErr.retryAfterSeconds) {
+        setCooldown(customErr.retryAfterSeconds);
+      }
+      setError(customErr.message || t('auth.fpFailed'));
     } finally {
       setResending(false);
     }
@@ -91,8 +105,8 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     setError('');
 
-    const parsedCode = extractResetCode(resetCode);
-    if (!parsedCode) {
+    const cleanOtp = otp.replace(/\D+/g, '');
+    if (!/^\d{6}$/.test(cleanOtp)) {
       setError(t('auth.fpCodeRequired'));
       return;
     }
@@ -107,19 +121,16 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     try {
-      await completePasswordReset(parsedCode, password);
+      await resetPasswordWithOtp({
+        username: username.trim().replace(/^@+/, ''),
+        email: email.trim(),
+        otp: cleanOtp,
+        newPassword: password,
+      });
       showToast(t('auth.rpUpdatedToast'), 'success', t('auth.rpUpdatedToastDesc'));
       navigate('/login', { replace: true });
     } catch (err: unknown) {
-      const code = (err as { code?: string })?.code;
-      if (
-        code === 'auth/expired-action-code' ||
-        code === 'auth/invalid-action-code'
-      ) {
-        setError(t('auth.fpInvalidCode'));
-      } else {
-        setError((err as Error).message || t('auth.rpFailed'));
-      }
+      setError((err as Error).message || t('auth.rpFailed'));
     } finally {
       setLoading(false);
     }
@@ -150,8 +161,15 @@ export default function ForgotPasswordPage() {
           </div>
         )}
 
+        {providerNotice && (
+          <div className="rounded-xl border border-[#D97706]/35 bg-[#D97706]/10 p-3.5 text-xs text-[#92400E] dark:text-amber-200 leading-relaxed">
+            <p className="font-semibold mb-1">{t('auth.emailProviderTitle')}</p>
+            <p>{providerNotice}</p>
+          </div>
+        )}
+
         {step === 'request' ? (
-          <form onSubmit={handleSendEmail} className="space-y-4">
+          <form onSubmit={handleSendCode} className="space-y-4">
             <div>
               <label
                 htmlFor="fp-username"
@@ -210,7 +228,7 @@ export default function ForgotPasswordPage() {
               <div className="min-w-0 space-y-2">
                 <p className="font-semibold">{t('auth.fpSentTitle')}</p>
                 <p className="text-xs leading-relaxed opacity-90">
-                  {t('auth.fpSentDesc', { email: email.trim() })}
+                  {t('auth.fpSentDesc', { email: maskedEmail || email.trim() })}
                 </p>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
@@ -229,8 +247,8 @@ export default function ForgotPasswordPage() {
                     onClick={() => {
                       setStep('request');
                       setError('');
-                      setTargetAuthEmail('');
-                      setResetCode('');
+                      setMaskedEmail('');
+                      setOtp('');
                       setPassword('');
                       setConfirmPassword('');
                     }}
@@ -253,11 +271,14 @@ export default function ForgotPasswordPage() {
                 <input
                   id="fp-code"
                   type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
                   required
-                  value={resetCode}
-                  onChange={(e) => setResetCode(e.target.value)}
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D+/g, '').slice(0, 6))}
                   placeholder={t('auth.fpCodePlaceholder')}
-                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 py-2.5 text-sm font-mono text-[#141413] dark:text-[#F5F4F0] placeholder:font-sans placeholder:text-[#85847E] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                  className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 py-2.5 text-base font-mono tracking-[0.28em] text-[#141413] dark:text-[#F5F4F0] placeholder:font-sans placeholder:tracking-normal placeholder:text-sm placeholder:text-[#85847E] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                 />
               </div>
 
@@ -276,7 +297,8 @@ export default function ForgotPasswordPage() {
                     autoComplete="new-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                    placeholder={t('auth.pwMinPlaceholder')}
+                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#85847E] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                   />
                   <button
                     type="button"
@@ -287,10 +309,29 @@ export default function ForgotPasswordPage() {
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-                {password && (
-                  <p className="mt-1.5 text-xs text-[#85847E]">
-                    {t('auth.strengthLabel', { label: strength.label })}
-                  </p>
+                {password.length > 0 && (
+                  <div className="mt-2 space-y-1">
+                    <div className="flex items-center gap-1">
+                      {[0, 1, 2, 3].map((stepIdx) => (
+                        <div
+                          key={stepIdx}
+                          className={`h-1 flex-1 rounded-full transition-colors ${
+                            stepIdx <= strength.score
+                              ? strength.score <= 1
+                                ? 'bg-[#DC2626]'
+                                : strength.score === 2
+                                  ? 'bg-[#D97706]'
+                                  : 'bg-[#16A34A]'
+                              : 'bg-[#E4E4E0] dark:bg-[#282825]'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-[#85847E]">
+                      <span>{t('auth.strengthLabel', { label: strength.label })}</span>
+                      <span>{t('auth.pwHint')}</span>
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -309,7 +350,8 @@ export default function ForgotPasswordPage() {
                     autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                    placeholder={t('auth.reenterPwPlaceholder')}
+                    className="w-full rounded-xl border border-[#E4E4E0] dark:border-[#282825] bg-white dark:bg-[#181816] px-3.5 pr-10 py-2.5 text-sm text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#85847E] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                   />
                   <button
                     type="button"

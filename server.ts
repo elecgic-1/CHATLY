@@ -9,6 +9,10 @@ import dotenv from 'dotenv';
 import { getApps, getApp, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { createServer as createViteServer } from 'vite';
+import {
+  HISTORICAL_DESKTOP_BUILDS,
+  inferVersionFromBuildCode,
+} from './src/constants/desktopBuildsArchive.ts';
 
 dotenv.config();
 
@@ -1860,6 +1864,9 @@ async function startServer() {
     if (fallback.buildCode) {
       addBuild(fallback.buildCode, fallback.version, 0);
     }
+    for (const hist of HISTORICAL_DESKTOP_BUILDS) {
+      addBuild(hist.formatCode, hist.version, hist.publishedAtMs);
+    }
     try {
       const historyPath = path.resolve(__dirname, 'desktop', 'build-history.json');
       if (fs.existsSync(historyPath)) {
@@ -1867,7 +1874,12 @@ async function startServer() {
         if (Array.isArray(parsed)) {
           for (const item of parsed) {
             if (typeof item === 'string' && item.trim()) {
-              addBuild(item.trim(), item.trim() === fallback.buildCode ? fallback.version : '', 0);
+              const clean = item.trim();
+              const inferred =
+                clean === fallback.buildCode
+                  ? fallback.version
+                  : inferVersionFromBuildCode(clean);
+              addBuild(clean, inferred, 0);
             }
           }
         }

@@ -18,6 +18,10 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase/config';
+import {
+  HISTORICAL_DESKTOP_BUILDS,
+  inferVersionFromBuildCode,
+} from '../../constants/desktopBuildsArchive';
 import type {
   AdminAppConfig,
   AdminAuditLog,
@@ -393,17 +397,98 @@ export async function fetchDesktopReleaseHistory(): Promise<{
 }
 
 export async function syncDesktopBuildsFromGithubAdmin(
-  actorUid: string
+  actorUid: string,
+  existingBuilds: DesktopBuildRecord[] = []
 ): Promise<{ syncedCount: number; githubCount: number; builds: ReleasedDesktopBuildItem[] }> {
-  const history = await fetchDesktopReleaseHistory();
-  const versioned = history.builds.filter((b) => b.formatCode?.trim() && b.version?.trim());
-  for (const item of versioned) {
-    await upsertDesktopBuildAdmin(actorUid, item.version, item.formatCode);
+  let historyRepo = 'elecgic-1/CHATLY';
+  let githubCount = 0;
+  let remoteBuilds: ReleasedDesktopBuildItem[] = [];
+  try {
+    const history = await fetchDesktopReleaseHistory();
+    historyRepo = history.repo;
+    githubCount = history.githubCount;
+    remoteBuilds = history.builds;
+  } catch {
+    // Fall back to bundled historical archive if GitHub API / endpoint is unreachable
   }
+
+  const merged = new Map<string, ReleasedDesktopBuildItem>();
+  const registerItem = (rawCode: string, rawVersion: string, publishedAtMs = 0) => {
+    const cleanCode = sanitizeNoticeParam(rawCode);
+    if (!cleanCode) return;
+    const key = cleanCode.toLowerCase();
+    const cleanVer = (rawVersion || inferVersionFromBuildCode(cleanCode))
+      .trim()
+      .replace(/^v/i, '')
+      .slice(0, 32);
+    if (!cleanVer) return;
+    const prev = merged.get(key);
+    if (prev) {
+      if (!prev.version && cleanVer) prev.version = cleanVer;
+      if (publishedAtMs > 0 && (prev.publishedAtMs === 0 || publishedAtMs < prev.publishedAtMs)) {
+        prev.publishedAtMs = publishedAtMs;
+      }
+      return;
+    }
+    merged.set(key, {
+      formatCode: cleanCode,
+      version: cleanVer,
+      publishedAtMs,
+    });
+  };
+
+  for (const item of remoteBuilds) {
+    registerItem(item.formatCode, item.version, item.publishedAtMs);
+  }
+  for (const hist of HISTORICAL_DESKTOP_BUILDS) {
+    registerItem(hist.formatCode, hist.version, hist.publishedAtMs);
+  }
+
+  const existingMap = new Map<string, DesktopBuildRecord>();
+  for (const b of existingBuilds) {
+    if (b.formatCode?.trim()) {
+      existingMap.set(b.formatCode.trim().toLowerCase(), b);
+    }
+  }
+
+  const allItems = Array.from(merged.values());
+  const toWrite = allItems.filter((item) => {
+    const prev = existingMap.get(item.formatCode.toLowerCase());
+    if (!prev) return true;
+    const prevVer = (prev.version || '').trim().replace(/^v/i, '');
+    return !prevVer;
+  });
+
+  if (toWrite.length > 0) {
+    const chunkSize = 400;
+    for (let i = 0; i < toWrite.length; i += chunkSize) {
+      const slice = toWrite.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      for (const item of slice) {
+        const docId = toBuildDocId(item.formatCode);
+        if (!docId) continue;
+        const prev = existingMap.get(item.formatCode.toLowerCase());
+        const createdAtVal =
+          prev?.createdAt ||
+          (item.publishedAtMs > 0 ? Timestamp.fromMillis(item.publishedAtMs) : serverTimestamp());
+        batch.set(doc(db, 'desktopBuilds', docId), {
+          formatCode: item.formatCode,
+          version: item.version,
+          createdBy: actorUid,
+          createdAt: createdAtVal,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit().catch((err) => {
+        console.warn('Desktop build batch sync skipped:', err);
+      });
+    }
+  }
+
   return {
-    syncedCount: versioned.length,
-    githubCount: history.githubCount,
-    builds: history.builds,
+    syncedCount: toWrite.length || allItems.length,
+    githubCount: githubCount || historyRepo.length ? githubCount : 0,
+    builds: allItems,
   };
 }
 

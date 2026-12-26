@@ -23,6 +23,7 @@ import {
   MessageSquare,
   Moon,
   PhoneCall,
+  Plus,
   RefreshCw,
   Search,
   Send,
@@ -79,7 +80,13 @@ import {
   setUserUnlimitedNameChangeAdmin,
   syncDesktopBuildsFromGithubAdmin,
   unbanUserAdmin,
+  upsertDesktopBuildAdmin,
 } from '../../services/admin/adminService';
+import {
+  HISTORICAL_DESKTOP_BUILDS,
+  getHistoricalTimestampMs,
+  inferVersionFromBuildCode,
+} from '../../constants/desktopBuildsArchive';
 import desktopBuildHistory from '../../../desktop/build-history.json';
 import desktopBuildInfo from '../../../desktop/build-info.json';
 import {
@@ -190,6 +197,10 @@ export function AdminPage() {
   const [savingConfig, setSavingConfig] = useState(false);
   const [fetchingRelease, setFetchingRelease] = useState(false);
   const [syncingBuilds, setSyncingBuilds] = useState(false);
+  const [showAddBuildForm, setShowAddBuildForm] = useState(false);
+  const [manualBuildCode, setManualBuildCode] = useState('');
+  const [manualBuildVersion, setManualBuildVersion] = useState('');
+  const [addingManualBuild, setAddingManualBuild] = useState(false);
   const [publishingNotice, setPublishingNotice] = useState(false);
   const [showUpdatePreview, setShowUpdatePreview] = useState(false);
   const [detectedDesktopVersion, setDetectedDesktopVersion] = useState<string>('');
@@ -298,9 +309,25 @@ export function AdminPage() {
         noticeId: (cfg.updateNoticeId ?? '').trim(),
       });
 
-      // Auto-recover release build history on a brand-new Firestore database
-      if (builds.length === 0 && actor && !isManualRefresh) {
-        syncDesktopBuildsFromGithubAdmin(actor)
+      // Auto-recover release & CHLY build history when a new Firestore DB is missing any archived builds
+      const storedBuildVersions = new Map<string, string>();
+      for (const b of builds) {
+        if (b.formatCode?.trim()) {
+          storedBuildVersions.set(
+            b.formatCode.trim().toLowerCase(),
+            (b.version || '').trim().replace(/^v/i, '')
+          );
+        }
+      }
+      const needsBuildBackfill =
+        builds.length === 0 ||
+        HISTORICAL_DESKTOP_BUILDS.some((hist) => {
+          const existingVer = storedBuildVersions.get(hist.formatCode.toLowerCase());
+          return !existingVer;
+        });
+
+      if (needsBuildBackfill && actor && !isManualRefresh) {
+        syncDesktopBuildsFromGithubAdmin(actor, builds)
           .then(async (res) => {
             if (res.syncedCount > 0) {
               const updatedBuilds = await fetchDesktopBuildsAdmin(200).catch(() => [] as DesktopBuildRecord[]);
@@ -474,12 +501,17 @@ export function AdminPage() {
       const cleanCode = formatCode.trim();
       if (!cleanCode) return;
       const key = cleanCode.toLowerCase();
-      const cleanVer = version.trim().replace(/^v/i, '');
+      const rawVer = version.trim().replace(/^v/i, '');
+      const cleanVer = rawVer || inferVersionFromBuildCode(cleanCode);
+      const effectiveCreatedMs = createdMs > 0 ? createdMs : getHistoricalTimestampMs(cleanCode);
       const existing = byCode.get(key);
       if (existing) {
         if (!existing.version && cleanVer) existing.version = cleanVer;
-        if (createdMs > 0 && (existing.createdMs === 0 || createdMs < existing.createdMs)) {
-          existing.createdMs = createdMs;
+        if (
+          effectiveCreatedMs > 0 &&
+          (existing.createdMs === 0 || effectiveCreatedMs < existing.createdMs)
+        ) {
+          existing.createdMs = effectiveCreatedMs;
         }
         if (sortMs > existing.sortMs) existing.sortMs = sortMs;
         if (key === activeCodeLower) existing.isActive = true;
@@ -491,7 +523,7 @@ export function AdminPage() {
         isLegacy: key === LEGACY_NO_CODE_LOCK_KEY.toLowerCase(),
         isActive: key === activeCodeLower && Boolean(activeCodeLower),
         isLocked: lockedCodesSet.has(key),
-        createdMs,
+        createdMs: effectiveCreatedMs,
         sortMs,
       });
     };
@@ -500,6 +532,10 @@ export function AdminPage() {
       const created = b.createdAt?.toMillis?.() || 0;
       const updated = b.updatedAt?.toMillis?.() || created;
       register(b.formatCode, b.version, created, updated);
+    }
+
+    for (const hist of HISTORICAL_DESKTOP_BUILDS) {
+      register(hist.formatCode, hist.version, hist.publishedAtMs, hist.publishedAtMs);
     }
 
     for (const entry of logs) {
@@ -520,7 +556,7 @@ export function AdminPage() {
     for (const code of config.lockedFormatCodes ?? []) {
       const clean = String(code || '').trim();
       if (clean && clean.toLowerCase() !== LEGACY_NO_CODE_LOCK_KEY.toLowerCase()) {
-        register(clean, '', 0, 0);
+        register(clean, inferVersionFromBuildCode(clean), 0, 0);
       }
     }
 
@@ -533,7 +569,8 @@ export function AdminPage() {
       desktopBuildHistory.forEach((rawCode, idx) => {
         if (typeof rawCode !== 'string' || !rawCode.trim()) return;
         const clean = rawCode.trim();
-        register(clean, clean === bundledBuild ? bundledVersion : '', 0, idx + 1);
+        const inferred = clean === bundledBuild ? bundledVersion : inferVersionFromBuildCode(clean);
+        register(clean, inferred, 0, idx + 1);
       });
     }
 
@@ -997,7 +1034,7 @@ export function AdminPage() {
     if (!actorUid || syncingBuilds) return;
     setSyncingBuilds(true);
     try {
-      const res = await syncDesktopBuildsFromGithubAdmin(actorUid);
+      const res = await syncDesktopBuildsFromGithubAdmin(actorUid, desktopBuilds);
       const updatedBuilds = await fetchDesktopBuildsAdmin(200).catch(() => [] as DesktopBuildRecord[]);
       if (updatedBuilds.length > 0) {
         setDesktopBuilds(updatedBuilds);
@@ -1010,6 +1047,37 @@ export function AdminPage() {
       showToast(t('admin.syncBuildsFailedToast'), 'error');
     } finally {
       setSyncingBuilds(false);
+    }
+  };
+
+  const handleAddManualBuild = async () => {
+    if (!actorUid || addingManualBuild) return;
+    const cleanCode = sanitizeNoticeParam(manualBuildCode);
+    const cleanVer = (manualBuildVersion || inferVersionFromBuildCode(cleanCode))
+      .trim()
+      .replace(/^v/i, '');
+    if (!cleanCode || !cleanVer) {
+      showToast(t('admin.addBuildMissingFields'), 'error');
+      return;
+    }
+    setAddingManualBuild(true);
+    try {
+      await upsertDesktopBuildAdmin(actorUid, cleanVer, cleanCode);
+      const updatedBuilds = await fetchDesktopBuildsAdmin(200).catch(() => [] as DesktopBuildRecord[]);
+      if (updatedBuilds.length > 0) {
+        setDesktopBuilds(updatedBuilds);
+      }
+      showToast(
+        t('admin.addBuildSuccessToast', { code: cleanCode, version: cleanVer }),
+        'success'
+      );
+      setManualBuildCode('');
+      setManualBuildVersion('');
+      setShowAddBuildForm(false);
+    } catch (err) {
+      showToast(t('admin.configSaveFailed'), 'error', err instanceof Error ? err.message : undefined);
+    } finally {
+      setAddingManualBuild(false);
     }
   };
 
@@ -2391,7 +2459,15 @@ export function AdminPage() {
                             {t('admin.versionLockDesc')}
                           </p>
                         </div>
-                        <div className="flex items-center gap-2.5 shrink-0 mt-0.5">
+                        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0 mt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setShowAddBuildForm((prev) => !prev)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#F7F7F5] dark:bg-[#0C0C0B] hover:border-[#2563EB] dark:hover:border-[#60A5FA] text-[11px] font-medium text-[#141413] dark:text-[#F5F4F0] transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            {t('admin.addBuildBtn')}
+                          </button>
                           <button
                             type="button"
                             disabled={syncingBuilds}
@@ -2409,6 +2485,41 @@ export function AdminPage() {
                           </span>
                         </div>
                       </div>
+
+                      {showAddBuildForm && (
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2.5 rounded-xl border border-[#E4E4E0] dark:border-[#242421] bg-[#F7F7F5] dark:bg-[#0C0C0B]">
+                          <input
+                            type="text"
+                            value={manualBuildCode}
+                            onChange={(e) => {
+                              const nextCode = e.target.value;
+                              setManualBuildCode(nextCode);
+                              const inferred = inferVersionFromBuildCode(nextCode);
+                              if (inferred) {
+                                setManualBuildVersion(inferred);
+                              }
+                            }}
+                            placeholder={t('admin.addBuildCodePlaceholder')}
+                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#141413] font-mono text-xs text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#85847E] focus:outline-none focus:border-[#2563EB]"
+                          />
+                          <input
+                            type="text"
+                            value={manualBuildVersion}
+                            onChange={(e) => setManualBuildVersion(e.target.value)}
+                            placeholder={t('admin.addBuildVersionPlaceholder')}
+                            className="sm:w-32 px-2.5 py-1.5 rounded-lg border border-[#E4E4E0] dark:border-[#2C2C28] bg-[#FFFFFF] dark:bg-[#141413] font-mono text-xs text-[#141413] dark:text-[#F5F4F0] placeholder:text-[#85847E] focus:outline-none focus:border-[#2563EB]"
+                          />
+                          <button
+                            type="button"
+                            disabled={addingManualBuild}
+                            onClick={handleAddManualBuild}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                          >
+                            {addingManualBuild && <Loader2 className="w-3 h-3 animate-spin" />}
+                            {t('admin.addBuildSaveBtn')}
+                          </button>
+                        </div>
+                      )}
 
                       {activePublishedNotice.noticeId &&
                         lockedCodesSet.has(activePublishedNotice.noticeId.toLowerCase()) && (

@@ -2,6 +2,10 @@ import firebaseConfig from '../firebase-applet-config.json';
 import { version as desktopPkgVersion } from '../desktop/package.json';
 import desktopBuildInfo from '../desktop/build-info.json';
 import desktopBuildHistory from '../desktop/build-history.json';
+import {
+  HISTORICAL_DESKTOP_BUILDS,
+  inferVersionFromBuildCode,
+} from '../src/constants/desktopBuildsArchive.ts';
 
 export interface KVNamespaceLike {
   get(key: string): Promise<string | null>;
@@ -2045,10 +2049,16 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
     if (fallback.buildCode) {
       addBuild(fallback.buildCode, fallback.version, 0);
     }
+    for (const hist of HISTORICAL_DESKTOP_BUILDS) {
+      addBuild(hist.formatCode, hist.version, hist.publishedAtMs);
+    }
     if (Array.isArray(desktopBuildHistory)) {
       for (const item of desktopBuildHistory) {
         if (typeof item === 'string' && item.trim()) {
-          addBuild(item.trim(), item.trim() === fallback.buildCode ? fallback.version : '', 0);
+          const clean = item.trim();
+          const inferred =
+            clean === fallback.buildCode ? fallback.version : inferVersionFromBuildCode(clean);
+          addBuild(clean, inferred, 0);
         }
       }
     }

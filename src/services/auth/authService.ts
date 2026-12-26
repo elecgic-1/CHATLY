@@ -64,7 +64,7 @@ export async function fetchAccountsByEmail(): Promise<EmailLinkedAccount[]> {
   const user = auth.currentUser;
   if (!user) return [];
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 5000);
+  const timer = window.setTimeout(() => controller.abort(), 10000);
   try {
     const idToken = await user.getIdToken();
     const resp = await fetch('/api/auth/accounts-by-email', {
@@ -257,11 +257,16 @@ export async function verifyEmailOtpAndCompleteSignup(params: {
   });
 }
 
+export type LoginOutcome =
+  | { status: 'signed_in' }
+  | { status: 'multiple'; accounts: EmailLinkedAccount[] };
+
 export async function loginWithUsernameAndPassword(params: {
   username: string;
   password: string;
   rememberMe: boolean;
-}): Promise<void> {
+  targetUid?: string;
+}): Promise<LoginOutcome> {
   await setPersistence(auth, params.rememberMe ? browserLocalPersistence : browserSessionPersistence);
 
   const rawIdentifier = params.username.trim();
@@ -269,25 +274,82 @@ export async function loginWithUsernameAndPassword(params: {
     throw new Error('Invalid username or password.');
   }
 
-  // If the user enters an email address directly, authenticate with Firebase Auth without requiring the KV directory
+  // If the user enters an email address directly, check all accounts sharing that email + matching password
   if (rawIdentifier.includes('@') && !rawIdentifier.startsWith('@')) {
+    let backendFallback = false;
     try {
-      await signInWithEmailAndPassword(auth, rawIdentifier, params.password);
-      return;
+      const resp = await fetch('/api/auth/login-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: rawIdentifier,
+          password: params.password,
+          ...(params.targetUid ? { targetUid: params.targetUid } : {}),
+        }),
+      });
+      if (resp.status === 404 || resp.status === 500 || resp.status === 502 || resp.status === 503) {
+        backendFallback = true;
+      } else {
+        const data = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          mode?: 'single' | 'multiple';
+          email?: string;
+          maskedEmail?: string;
+          errorCode?: string;
+          message?: string;
+          accounts?: EmailLinkedAccount[];
+        };
+        if (!resp.ok) {
+          const err = new Error(data.message || 'Invalid email or password.') as Error & {
+            errorCode?: string;
+            email?: string;
+            maskedEmail?: string;
+          };
+          err.errorCode = data.errorCode;
+          err.email = data.email;
+          err.maskedEmail = data.maskedEmail;
+          throw err;
+        }
+        if (data.mode === 'multiple' && Array.isArray(data.accounts) && data.accounts.length >= 2) {
+          return { status: 'multiple', accounts: data.accounts };
+        }
+        if (data.email) {
+          await signInWithEmailAndPassword(auth, data.email, params.password);
+          return { status: 'signed_in' };
+        }
+        backendFallback = true;
+      }
     } catch (err: unknown) {
-      const code = (err as { code?: string })?.code;
+      if ((err as Error & { errorCode?: string })?.errorCode) throw err;
+      const msg = (err as Error)?.message || '';
       if (
-        code === 'auth/invalid-credential' ||
-        code === 'auth/wrong-password' ||
-        code === 'auth/user-not-found' ||
-        code === 'auth/invalid-email'
+        msg === 'Invalid email or password.' ||
+        msg.includes('Too many login attempts')
       ) {
-        throw new Error('Invalid email or password.');
+        throw err;
       }
-      if (code === 'auth/too-many-requests') {
-        throw new Error('Too many login attempts. Please try again later.');
+      backendFallback = true;
+    }
+
+    if (backendFallback) {
+      try {
+        await signInWithEmailAndPassword(auth, rawIdentifier, params.password);
+        return { status: 'signed_in' };
+      } catch (err: unknown) {
+        const code = (err as { code?: string })?.code;
+        if (
+          code === 'auth/invalid-credential' ||
+          code === 'auth/wrong-password' ||
+          code === 'auth/user-not-found' ||
+          code === 'auth/invalid-email'
+        ) {
+          throw new Error('Invalid email or password.');
+        }
+        if (code === 'auth/too-many-requests') {
+          throw new Error('Too many login attempts. Please try again later.');
+        }
+        throw err;
       }
-      throw err;
     }
   }
 
@@ -315,6 +377,7 @@ export async function loginWithUsernameAndPassword(params: {
   }
 
   await signInWithEmailAndPassword(auth, data.email, params.password);
+  return { status: 'signed_in' };
 }
 
 export function isDesktopExternalAuthAvailable(): boolean {

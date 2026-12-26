@@ -104,6 +104,69 @@ function baseEmailOf(email: string): string {
   return `${baseLocal}@${domain}`;
 }
 
+function canonicalEmailKey(email: string): string {
+  const base = baseEmailOf(email);
+  const atIdx = base.lastIndexOf('@');
+  if (atIdx <= 0) return base;
+  let local = base.slice(0, atIdx);
+  let domain = base.slice(atIdx + 1);
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') {
+    local = local.replace(/\./g, '');
+  }
+  return `${local}@${domain}`;
+}
+
+async function findLinkedEntriesForEmail(email: string, callerUid?: string): Promise<DirectoryEntry[]> {
+  const emailLower = email.trim().toLowerCase();
+  const baseEmail = baseEmailOf(emailLower);
+  const targetCanonical = canonicalEmailKey(emailLower);
+  const dir = readDirectory();
+  const byUid = new Map<string, DirectoryEntry>();
+
+  const upsert = (entry: DirectoryEntry) => {
+    const prev = byUid.get(entry.uid);
+    if (!prev || (entry.updatedAt || 0) >= (prev.updatedAt || 0)) {
+      byUid.set(entry.uid, entry);
+    }
+  };
+
+  for (const entry of Object.values(dir)) {
+    if (!entry) continue;
+    const entryCanonical = canonicalEmailKey(entry.email || entry.authEmail || '');
+    if (entryCanonical !== targetCanonical && (!callerUid || entry.uid !== callerUid)) continue;
+    upsert(entry);
+  }
+
+  if (adminApp && hasServiceAccountCredentials && byUid.size < 2) {
+    try {
+      const listed = await getAuth(adminApp).listUsers(500);
+      for (const u of listed.users) {
+        if (!u.email || byUid.has(u.uid)) continue;
+        if (canonicalEmailKey(u.email) !== targetCanonical) continue;
+        const fallbackName = u.displayName || u.email.split('@')[0] || u.uid.slice(0, 8);
+        const username = fallbackName.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 24) || u.uid.slice(0, 8);
+        upsert({
+          uid: u.uid,
+          username,
+          usernameLowercase: username.toLowerCase(),
+          email: baseEmail,
+          authEmail: u.email,
+          displayName: fallbackName,
+          avatar: u.photoURL || '',
+          emailVerified: Boolean(u.emailVerified),
+          provider: 'password',
+          updatedAt: 0,
+        });
+      }
+    } catch {
+      // Keep directory results if Admin Auth lookup fails
+    }
+  }
+
+  return Array.from(byUid.values());
+}
+
 type OtpPurpose = 'register' | 'verify' | 'reset' | 'change_password';
 
 interface OtpRecord {
@@ -671,20 +734,9 @@ async function startServer() {
       res.json({ accounts: [] });
       return;
     }
-    const baseEmail = baseEmailOf(decoded.email);
-    const dir = readDirectory();
-    const byUid = new Map<string, DirectoryEntry>();
-    for (const entry of Object.values(dir)) {
-      if (!entry) continue;
-      const entryBase = baseEmailOf(entry.email || entry.authEmail || '');
-      if (entryBase !== baseEmail && entry.uid !== decoded.uid) continue;
-      const prev = byUid.get(entry.uid);
-      if (!prev || (entry.updatedAt || 0) >= (prev.updatedAt || 0)) {
-        byUid.set(entry.uid, entry);
-      }
-    }
+    const linked = await findLinkedEntriesForEmail(decoded.email, decoded.uid);
     const canSwitchWithoutPassword = Boolean(adminApp && hasServiceAccountCredentials);
-    const accounts = Array.from(byUid.values())
+    const accounts = linked
       .map((entry) => ({
         uid: entry.uid,
         username: entry.username || entry.usernameLowercase,
@@ -723,13 +775,13 @@ async function startServer() {
       res.status(400).json({ message: 'Invalid target account ID.' });
       return;
     }
-    const baseEmail = baseEmailOf(decoded.email);
-    const dir = readDirectory();
-    const matched = Object.values(dir).find(
+    const targetCanonical = canonicalEmailKey(decoded.email);
+    const linked = await findLinkedEntriesForEmail(decoded.email, decoded.uid);
+    const matched = linked.find(
       (entry) =>
-        entry &&
         entry.uid === targetUid &&
-        baseEmailOf(entry.email || entry.authEmail || '') === baseEmail
+        (canonicalEmailKey(entry.email || entry.authEmail || '') === targetCanonical ||
+          entry.uid === decoded.uid)
     );
     if (!matched && targetUid !== decoded.uid) {
       res.status(403).json({ message: 'This account is not linked to your verified email.' });
@@ -741,6 +793,163 @@ async function startServer() {
     } catch {
       res.status(500).json({ message: 'Failed to create sign-in token.' });
     }
+  });
+
+  // Email + Password login that checks all linked accounts sharing the same email
+  app.post('/api/auth/login-email', async (req, res) => {
+    const ip = req.ip || 'unknown';
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const emailLower = rawEmail.toLowerCase();
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const targetUid = typeof req.body?.targetUid === 'string' ? req.body.targetUid.trim() : '';
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) || !password) {
+      res.status(400).json({ message: 'Invalid email or password.' });
+      return;
+    }
+    if (targetUid && !/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
+      res.status(400).json({ message: 'Invalid target account ID.' });
+      return;
+    }
+
+    const targetCanonical = canonicalEmailKey(emailLower);
+    if (
+      !checkRateLimit(`login_email:${ip}:${targetCanonical}`, 10, 15 * 60 * 1000) ||
+      !checkRateLimit(`login_email_ip:${ip}`, 30, 15 * 60 * 1000)
+    ) {
+      res.status(429).json({ message: 'Too many login attempts. Please try again in 15 minutes.' });
+      return;
+    }
+
+    if (!firebaseConfig.apiKey) {
+      res.status(500).json({ message: 'Firebase Web API key is not configured.' });
+      return;
+    }
+
+    const linked = await findLinkedEntriesForEmail(rawEmail);
+
+    const verifyPasswordEmail = async (authEmailCandidate: string): Promise<{ uid?: string; ok: boolean }> => {
+      try {
+        const resp = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: authEmailCandidate,
+              password,
+              returnSecureToken: true,
+            }),
+          }
+        );
+        if (!resp.ok) return { ok: false };
+        const json = (await resp.json()) as { localId?: string };
+        return { ok: true, uid: json.localId };
+      } catch {
+        return { ok: false };
+      }
+    };
+
+    const candidates: Array<{ entry: DirectoryEntry; authEmail: string }> = [];
+    const seenAuthEmails = new Set<string>();
+    for (const entry of linked) {
+      if (targetUid && entry.uid !== targetUid) continue;
+      const authEmail = (entry.authEmail || entry.email || '').trim().toLowerCase();
+      if (!authEmail || seenAuthEmails.has(authEmail)) continue;
+      seenAuthEmails.add(authEmail);
+      candidates.push({ entry, authEmail });
+    }
+
+    const preVerifiedResults: Array<{ item: { entry: DirectoryEntry; authEmail: string }; res: { uid?: string; ok: boolean } }> = [];
+    if (!targetUid && !seenAuthEmails.has(emailLower)) {
+      const exactResult = await verifyPasswordEmail(rawEmail);
+      if (exactResult.ok && exactResult.uid) {
+        preVerifiedResults.push({
+          item: {
+            entry: {
+              uid: exactResult.uid,
+              username: rawEmail.split('@')[0],
+              usernameLowercase: rawEmail.split('@')[0].toLowerCase(),
+              email: rawEmail,
+              authEmail: rawEmail,
+              displayName: rawEmail.split('@')[0],
+              avatar: '',
+              emailVerified: true,
+              provider: 'password',
+              updatedAt: 0,
+            },
+            authEmail: rawEmail,
+          },
+          res: exactResult,
+        });
+      }
+    }
+
+    const results = [
+      ...preVerifiedResults,
+      ...(await Promise.all(
+        candidates.slice(0, 10).map(async (item) => ({
+          item,
+          res: await verifyPasswordEmail(item.authEmail),
+        }))
+      )),
+    ];
+
+    const verifiedMatches: Array<{ entry: DirectoryEntry; authEmail: string }> = [];
+    const unverifiedMatches: Array<{ entry: DirectoryEntry; authEmail: string }> = [];
+    const matchedUids = new Set<string>();
+    for (const { item, res: authRes } of results) {
+      if (!authRes.ok) continue;
+      const effectiveUid = authRes.uid || item.entry.uid;
+      if (matchedUids.has(effectiveUid)) continue;
+      matchedUids.add(effectiveUid);
+      const entry = { ...item.entry, uid: effectiveUid };
+      if (entry.emailVerified) {
+        verifiedMatches.push({ entry, authEmail: item.authEmail });
+      } else {
+        unverifiedMatches.push({ entry, authEmail: item.authEmail });
+      }
+    }
+
+    if (verifiedMatches.length === 0) {
+      if (unverifiedMatches.length > 0) {
+        const first = unverifiedMatches[0].entry;
+        res.status(403).json({
+          errorCode: 'EMAIL_NOT_VERIFIED',
+          email: first.email,
+          maskedEmail: maskEmail(first.email),
+          message: 'Please verify your email address before signing in.',
+        });
+        return;
+      }
+      res.status(401).json({ message: 'Invalid email or password.' });
+      return;
+    }
+
+    if (verifiedMatches.length === 1 || targetUid) {
+      const chosen = verifiedMatches[0];
+      res.json({
+        ok: true,
+        mode: 'single',
+        email: chosen.authEmail,
+        realEmail: chosen.entry.email,
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      mode: 'multiple',
+      accounts: verifiedMatches.map(({ entry }) => ({
+        uid: entry.uid,
+        username: entry.username || entry.usernameLowercase,
+        displayName: entry.displayName || entry.username || entry.usernameLowercase,
+        avatar: entry.avatar || '',
+        requiresPassword: false,
+        canSwitchWithoutPassword: false,
+        isPrimary: false,
+      })),
+    });
   });
 
   // Request or resend 6-digit OTP email

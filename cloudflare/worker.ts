@@ -11,6 +11,11 @@ export interface KVNamespaceLike {
   get(key: string): Promise<string | null>;
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
+  list?(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{
+    keys: Array<{ name: string }>;
+    list_complete: boolean;
+    cursor?: string;
+  }>;
 }
 
 export interface FetcherLike {
@@ -595,6 +600,244 @@ function baseEmailOf(email: string): string {
   const plusIdx = local.indexOf('+');
   const baseLocal = plusIdx > 0 ? local.slice(0, plusIdx) : local;
   return `${baseLocal}@${domain}`;
+}
+
+function canonicalEmailKey(email: string): string {
+  const base = baseEmailOf(email);
+  const atIdx = base.lastIndexOf('@');
+  if (atIdx <= 0) return base;
+  let local = base.slice(0, atIdx);
+  let domain = base.slice(atIdx + 1);
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') {
+    local = local.replace(/\./g, '');
+  }
+  return `${local}@${domain}`;
+}
+
+interface AuthUserSummary {
+  localId?: string;
+  email?: string;
+  emailVerified?: boolean;
+  displayName?: string;
+  photoUrl?: string;
+}
+
+async function listFirebaseAuthUsersMatchingEmail(
+  env: Env,
+  sa: FirebaseServiceAccount,
+  targetCanonical: string,
+  maxPages = 2
+): Promise<{ users: AuthUserSummary[]; accessToken: string }> {
+  const { projectId } = getFirebaseMeta(env);
+  const effectiveProject = sa.project_id || projectId;
+  if (!effectiveProject) return { users: [], accessToken: '' };
+  const accessToken = await getFirebaseAdminAccessToken(sa);
+  const matched: AuthUserSummary[] = [];
+  let nextPageToken = '';
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const query = new URLSearchParams({ maxResults: '500' });
+    if (nextPageToken) query.set('nextPageToken', nextPageToken);
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(effectiveProject)}/accounts:batchGet?${query.toString()}`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+    if (!resp.ok) break;
+    const data = (await resp.json()) as {
+      users?: AuthUserSummary[];
+      nextPageToken?: string;
+    };
+    const users = Array.isArray(data.users) ? data.users : [];
+    for (const u of users) {
+      if (!u?.localId || !u?.email) continue;
+      if (canonicalEmailKey(u.email) === targetCanonical) {
+        matched.push(u);
+      }
+    }
+    if (!data.nextPageToken) break;
+    nextPageToken = data.nextPageToken;
+  }
+
+  return { users: matched, accessToken };
+}
+
+async function fetchFirestorePublicProfileAdmin(
+  env: Env,
+  sa: FirebaseServiceAccount,
+  accessToken: string,
+  uid: string
+): Promise<{ username?: string; displayName?: string; avatar?: string } | null> {
+  const { projectId, databaseId } = getFirebaseMeta(env);
+  const effectiveProject = sa.project_id || projectId;
+  if (!effectiveProject || !accessToken || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) return null;
+  try {
+    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(effectiveProject)}/databases/${encodeURIComponent(databaseId)}/documents/users/${encodeURIComponent(uid)}`;
+    const resp = await fetch(docUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as {
+      fields?: {
+        username?: { stringValue?: string };
+        displayName?: { stringValue?: string };
+        avatar?: { stringValue?: string };
+      };
+    };
+    if (!json.fields) return null;
+    return {
+      username: json.fields.username?.stringValue,
+      displayName: json.fields.displayName?.stringValue,
+      avatar: json.fields.avatar?.stringValue,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function findLinkedEntriesForEmail(
+  env: Env,
+  kv: KVNamespaceLike | null,
+  email: string,
+  callerUid?: string
+): Promise<DirectoryEntry[]> {
+  const prefix = kvDirPrefix(env);
+  const emailLower = email.trim().toLowerCase();
+  const baseEmail = baseEmailOf(emailLower);
+  const targetCanonical = canonicalEmailKey(emailLower);
+  const byUid = new Map<string, DirectoryEntry>();
+  const candidateUsernames = new Set<string>();
+
+  const upsert = (entry: DirectoryEntry) => {
+    const prev = byUid.get(entry.uid);
+    if (!prev || (entry.updatedAt || 0) >= (prev.updatedAt || 0)) {
+      byUid.set(entry.uid, entry);
+    }
+  };
+
+  if (kv) {
+    const lookupKeys = new Set<string>([baseEmail]);
+    if (targetCanonical !== baseEmail) lookupKeys.add(targetCanonical);
+
+    const [indexLists, ownerUid, canonicalOwnerUid, callerDirs] = await Promise.all([
+      Promise.all(Array.from(lookupKeys).map((k) => getEmailAccounts(kv, k, prefix))),
+      getEmailOwner(kv, emailLower, prefix),
+      targetCanonical !== emailLower ? getEmailOwner(kv, targetCanonical, prefix) : Promise.resolve(null),
+      callerUid ? getUidUsernames(kv, callerUid, prefix) : Promise.resolve([]),
+    ]);
+
+    for (const list of indexLists) {
+      for (const u of list) candidateUsernames.add(u.toLowerCase());
+    }
+    for (const u of callerDirs) candidateUsernames.add(u.toLowerCase());
+
+    const ownerUids = new Set<string>();
+    if (ownerUid && ownerUid !== callerUid) ownerUids.add(ownerUid);
+    if (canonicalOwnerUid && canonicalOwnerUid !== callerUid) ownerUids.add(canonicalOwnerUid);
+    if (ownerUids.size > 0) {
+      const ownerDirLists = await Promise.all(
+        Array.from(ownerUids).map((uid) => getUidUsernames(kv, uid, prefix))
+      );
+      for (const list of ownerDirLists) {
+        for (const u of list) candidateUsernames.add(u.toLowerCase());
+      }
+    }
+
+    const entries = await Promise.all(
+      Array.from(candidateUsernames).map((uname) => getDirEntry(kv, uname, prefix))
+    );
+    for (const entry of entries) {
+      if (!entry) continue;
+      const entryCanonical = canonicalEmailKey(entry.email || entry.authEmail || '');
+      if (entryCanonical !== targetCanonical && (!callerUid || entry.uid !== callerUid)) continue;
+      upsert(entry);
+    }
+
+    // Self-heal if KV list is available and index keys missed any dir: records
+    if (byUid.size < 2 && typeof kv.list === 'function') {
+      const dirPrefix = `${prefix}dir:`;
+      let cursor: string | undefined;
+      let scanned = 0;
+      const backfilledUsernames: string[] = [];
+      for (let page = 0; page < 4 && scanned < 2000; page += 1) {
+        const listed = await kv.list({ prefix: dirPrefix, cursor, limit: 500 });
+        const keys = listed.keys || [];
+        scanned += keys.length;
+        const missingUsernames = keys
+          .map((k) => k.name.slice(dirPrefix.length).toLowerCase())
+          .filter((u) => u && !candidateUsernames.has(u));
+
+        for (let i = 0; i < missingUsernames.length; i += 25) {
+          const chunk = missingUsernames.slice(i, i + 25);
+          const chunkEntries = await Promise.all(chunk.map((u) => getDirEntry(kv, u, prefix)));
+          for (const entry of chunkEntries) {
+            if (!entry) continue;
+            const entryCanonical = canonicalEmailKey(entry.email || entry.authEmail || '');
+            if (entryCanonical === targetCanonical || (callerUid && entry.uid === callerUid)) {
+              upsert(entry);
+              backfilledUsernames.push(entry.usernameLowercase);
+            }
+          }
+        }
+
+        if (listed.list_complete || !listed.cursor) break;
+        cursor = listed.cursor;
+      }
+      if (backfilledUsernames.length > 0) {
+        await Promise.all(
+          backfilledUsernames.map((u) => addEmailAccount(kv, targetCanonical, u, prefix).catch(() => {}))
+        );
+      }
+    }
+  }
+
+  // Fallback: inspect Firebase Auth users via Service Account if still < 2 accounts found
+  const sa = parseFirebaseServiceAccount(env);
+  if (sa && byUid.size < 2) {
+    try {
+      const { users: authUsers, accessToken } = await listFirebaseAuthUsersMatchingEmail(
+        env,
+        sa,
+        targetCanonical
+      );
+      const missingAuthUsers = authUsers.filter((u) => u.localId && !byUid.has(u.localId));
+      const hydrated = await Promise.all(
+        missingAuthUsers.slice(0, 12).map(async (u) => {
+          const uid = u.localId as string;
+          const profile = await fetchFirestorePublicProfileAdmin(env, sa, accessToken, uid);
+          const fallbackName =
+            profile?.displayName ||
+            u.displayName ||
+            (u.email ? u.email.split('@')[0] : uid.slice(0, 8));
+          const username =
+            profile?.username ||
+            fallbackName.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 24) ||
+            uid.slice(0, 8);
+          return {
+            uid,
+            username,
+            usernameLowercase: username.toLowerCase(),
+            email: baseEmail,
+            authEmail: u.email,
+            displayName: fallbackName,
+            avatar: profile?.avatar || u.photoUrl || '',
+            emailVerified: Boolean(u.emailVerified || profile?.username),
+            provider: 'password',
+            updatedAt: 0,
+          } satisfies DirectoryEntry;
+        })
+      );
+      for (const entry of hydrated) {
+        upsert(entry);
+      }
+    } catch {
+      // Keep KV results if Admin Auth lookup fails
+    }
+  }
+
+  return Array.from(byUid.values());
 }
 
 async function getEmailAccounts(
@@ -1185,46 +1428,14 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
     const decoded = await verifyBearerToken(request, env);
     if (!decoded) return jsonResponse({ message: 'Authentication required.' }, 401);
 
-    const kv = requireKv(env);
-    if (!kv) return jsonResponse({ accounts: [] });
-
     if (!decoded.email || !decoded.email_verified) {
       return jsonResponse({ accounts: [] });
     }
 
-    const prefix = kvDirPrefix(env);
-    const baseEmail = baseEmailOf(decoded.email);
-    const emailLower = decoded.email.trim().toLowerCase();
-    const candidateUsernames = new Set<string>();
-
-    const [indexedList, ownerUid, callerDirs] = await Promise.all([
-      getEmailAccounts(kv, baseEmail, prefix),
-      getEmailOwner(kv, emailLower, prefix),
-      getUidUsernames(kv, decoded.uid, prefix),
-    ]);
-    for (const u of indexedList) candidateUsernames.add(u.toLowerCase());
-    for (const u of callerDirs) candidateUsernames.add(u.toLowerCase());
-    if (ownerUid && ownerUid !== decoded.uid) {
-      const ownerDirs = await getUidUsernames(kv, ownerUid, prefix);
-      for (const u of ownerDirs) candidateUsernames.add(u.toLowerCase());
-    }
-
-    const byUid = new Map<string, DirectoryEntry>();
-    const entries = await Promise.all(
-      Array.from(candidateUsernames).map((uname) => getDirEntry(kv, uname, prefix))
-    );
-    for (const entry of entries) {
-      if (!entry) continue;
-      const entryBase = baseEmailOf(entry.email || entry.authEmail || '');
-      if (entryBase !== baseEmail && entry.uid !== decoded.uid) continue;
-      const prev = byUid.get(entry.uid);
-      if (!prev || (entry.updatedAt || 0) >= (prev.updatedAt || 0)) {
-        byUid.set(entry.uid, entry);
-      }
-    }
-
+    const kv = requireKv(env);
+    const linked = await findLinkedEntriesForEmail(env, kv, decoded.email, decoded.uid);
     const canSwitchWithoutPassword = Boolean(parseFirebaseServiceAccount(env));
-    const accounts = Array.from(byUid.values())
+    const accounts = linked
       .map((entry) => ({
         uid: entry.uid,
         username: entry.username || entry.usernameLowercase,
@@ -1259,40 +1470,19 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
       );
     }
 
-    const kv = requireKv(env);
-    if (!kv) return jsonResponse({ message: 'CHATLY_KV binding is not configured.' }, 503);
-
     const body = await readJsonBody(request);
     const targetUid = typeof body?.targetUid === 'string' ? body.targetUid.trim() : '';
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
       return jsonResponse({ message: 'Invalid target account ID.' }, 400);
     }
 
-    const prefix = kvDirPrefix(env);
-    const baseEmail = baseEmailOf(decoded.email);
-    const emailLower = decoded.email.trim().toLowerCase();
-    const candidateUsernames = new Set<string>();
-
-    const [indexedList, ownerUid, callerDirs] = await Promise.all([
-      getEmailAccounts(kv, baseEmail, prefix),
-      getEmailOwner(kv, emailLower, prefix),
-      getUidUsernames(kv, decoded.uid, prefix),
-    ]);
-    for (const u of indexedList) candidateUsernames.add(u.toLowerCase());
-    for (const u of callerDirs) candidateUsernames.add(u.toLowerCase());
-    if (ownerUid && ownerUid !== decoded.uid) {
-      const ownerDirs = await getUidUsernames(kv, ownerUid, prefix);
-      for (const u of ownerDirs) candidateUsernames.add(u.toLowerCase());
-    }
-
-    const entries = await Promise.all(
-      Array.from(candidateUsernames).map((uname) => getDirEntry(kv, uname, prefix))
-    );
-    const matched = entries.find(
+    const kv = requireKv(env);
+    const linked = await findLinkedEntriesForEmail(env, kv, decoded.email, decoded.uid);
+    const targetCanonical = canonicalEmailKey(decoded.email);
+    const matched = linked.find(
       (entry) =>
-        entry &&
         entry.uid === targetUid &&
-        (baseEmailOf(entry.email || entry.authEmail || '') === baseEmail ||
+        (canonicalEmailKey(entry.email || entry.authEmail || '') === targetCanonical ||
           entry.uid === decoded.uid)
     );
     if (!matched && targetUid !== decoded.uid) {
@@ -1305,6 +1495,168 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
     } catch {
       return jsonResponse({ message: 'Failed to create sign-in token.' }, 500);
     }
+  }
+
+  // POST /api/auth/login-email (checks all accounts sharing the email when password matches)
+  if (method === 'POST' && path === '/api/auth/login-email') {
+    const body = await readJsonBody(request);
+    if (!body) return jsonResponse({ message: 'Invalid JSON body.' }, 400);
+
+    const ip = getClientIp(request);
+    const rawEmail = typeof body.email === 'string' ? body.email.trim() : '';
+    const emailLower = rawEmail.toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+    const targetUid = typeof body.targetUid === 'string' ? body.targetUid.trim() : '';
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) || !password) {
+      return jsonResponse({ message: 'Invalid email or password.' }, 400);
+    }
+    if (targetUid && !/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
+      return jsonResponse({ message: 'Invalid target account ID.' }, 400);
+    }
+
+    const targetCanonical = canonicalEmailKey(emailLower);
+    const [okIpEmail, okIp] = await Promise.all([
+      checkRateLimit(env, `login_email:${ip}:${targetCanonical}`, 10, 15 * 60 * 1000),
+      checkRateLimit(env, `login_email_ip:${ip}`, 30, 15 * 60 * 1000),
+    ]);
+    if (!okIpEmail || !okIp) {
+      return jsonResponse({ message: 'Too many login attempts. Please try again in 15 minutes.' }, 429);
+    }
+
+    const { apiKey } = getFirebaseMeta(env);
+    if (!apiKey) {
+      return jsonResponse({ message: 'Firebase Web API key is not configured.' }, 500);
+    }
+
+    const kv = requireKv(env);
+    const linked = await findLinkedEntriesForEmail(env, kv, rawEmail);
+
+    const verifyPasswordEmail = async (authEmailCandidate: string): Promise<{ uid?: string; ok: boolean }> => {
+      try {
+        const resp = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: authEmailCandidate,
+              password,
+              returnSecureToken: true,
+            }),
+          }
+        );
+        if (!resp.ok) return { ok: false };
+        const json = (await resp.json()) as { localId?: string };
+        return { ok: true, uid: json.localId };
+      } catch {
+        return { ok: false };
+      }
+    };
+
+    const candidates: Array<{ entry: DirectoryEntry; authEmail: string }> = [];
+    const seenAuthEmails = new Set<string>();
+    for (const entry of linked) {
+      if (targetUid && entry.uid !== targetUid) continue;
+      const authEmail = (entry.authEmail || entry.email || '').trim().toLowerCase();
+      if (!authEmail || seenAuthEmails.has(authEmail)) continue;
+      seenAuthEmails.add(authEmail);
+      candidates.push({ entry, authEmail });
+    }
+
+    // If user typed an exact email not present in candidates (e.g., fresh unsynced account), test it once
+    const preVerifiedResults: Array<{ item: { entry: DirectoryEntry; authEmail: string }; res: { uid?: string; ok: boolean } }> = [];
+    if (!targetUid && !seenAuthEmails.has(emailLower)) {
+      const exactResult = await verifyPasswordEmail(rawEmail);
+      if (exactResult.ok && exactResult.uid) {
+        preVerifiedResults.push({
+          item: {
+            entry: {
+              uid: exactResult.uid,
+              username: rawEmail.split('@')[0],
+              usernameLowercase: rawEmail.split('@')[0].toLowerCase(),
+              email: rawEmail,
+              authEmail: rawEmail,
+              displayName: rawEmail.split('@')[0],
+              avatar: '',
+              emailVerified: true,
+              provider: 'password',
+              updatedAt: 0,
+            },
+            authEmail: rawEmail,
+          },
+          res: exactResult,
+        });
+      }
+    }
+
+    const cappedCandidates = candidates.slice(0, 10);
+    const verifiedMatches: Array<{ entry: DirectoryEntry; authEmail: string }> = [];
+    const unverifiedMatches: Array<{ entry: DirectoryEntry; authEmail: string }> = [];
+    const matchedUids = new Set<string>();
+
+    const results = [
+      ...preVerifiedResults,
+      ...(await Promise.all(
+        cappedCandidates.map(async (item) => ({
+          item,
+          res: await verifyPasswordEmail(item.authEmail),
+        }))
+      )),
+    ];
+
+    for (const { item, res } of results) {
+      if (!res.ok) continue;
+      const effectiveUid = res.uid || item.entry.uid;
+      if (matchedUids.has(effectiveUid)) continue;
+      matchedUids.add(effectiveUid);
+      const entry = { ...item.entry, uid: effectiveUid };
+      if (entry.emailVerified) {
+        verifiedMatches.push({ entry, authEmail: item.authEmail });
+      } else {
+        unverifiedMatches.push({ entry, authEmail: item.authEmail });
+      }
+    }
+
+    if (verifiedMatches.length === 0) {
+      if (unverifiedMatches.length > 0) {
+        const first = unverifiedMatches[0].entry;
+        return jsonResponse(
+          {
+            errorCode: 'EMAIL_NOT_VERIFIED',
+            email: first.email,
+            maskedEmail: maskEmail(first.email),
+            message: 'Please verify your email address before signing in.',
+          },
+          403
+        );
+      }
+      return jsonResponse({ message: 'Invalid email or password.' }, 401);
+    }
+
+    if (verifiedMatches.length === 1 || targetUid) {
+      const chosen = verifiedMatches[0];
+      return jsonResponse({
+        ok: true,
+        mode: 'single',
+        email: chosen.authEmail,
+        realEmail: chosen.entry.email,
+      });
+    }
+
+    return jsonResponse({
+      ok: true,
+      mode: 'multiple',
+      accounts: verifiedMatches.map(({ entry }) => ({
+        uid: entry.uid,
+        username: entry.username || entry.usernameLowercase,
+        displayName: entry.displayName || entry.username || entry.usernameLowercase,
+        avatar: entry.avatar || '',
+        requiresPassword: false,
+        canSwitchWithoutPassword: false,
+        isPrimary: false,
+      })),
+    });
   }
 
   // POST /api/otp/send
